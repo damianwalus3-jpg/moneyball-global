@@ -55,7 +55,8 @@ export interface PropLineQuote {
   marketName: string;
   selectionId: string;
   selectionLabel: string;
-  selection: "1" | "X" | "2";
+  mappedMarket: "1X2" | "DOUBLE_CHANCE" | "GOALS";
+  selection: string;
   odds: number;
   priceTimestamp: string;
   raw: Row;
@@ -351,14 +352,75 @@ function selectionForOutcome(
   awayTeam: string,
 ): "1" | "X" | "2" | null {
   const side = normalized(outcome["side"]);
-  if (side === "home") return "1";
-  if (side === "draw") return "X";
-  if (side === "away") return "2";
+  if (side === "home" || side === "1") return "1";
+  if (side === "draw" || side === "tie" || side === "x") return "X";
+  if (side === "away" || side === "2") return "2";
   const name = String(outcome["name"] ?? "");
   if (teamNamesMatch(name, homeTeam)) return "1";
   if (teamNamesMatch(name, awayTeam)) return "2";
   if (["draw", "tie", "x"].includes(normalized(name))) return "X";
   return null;
+}
+
+function doubleChanceSelection(
+  outcome: Row,
+  homeTeam: string,
+  awayTeam: string,
+): "1X" | "12" | "X2" | null {
+  const side = normalized(outcome["side"]).replace(/\s+/g, "");
+  const name = normalized(outcome["name"]);
+  const compact = name.replace(/\s+/g, "");
+  if (["1x", "homedraw", "drawhome"].includes(side) ||
+      ["1x", "homedraw", "drawhome"].includes(compact)) return "1X";
+  if (["12", "homeaway", "awayhome"].includes(side) ||
+      ["12", "homeaway", "awayhome"].includes(compact)) return "12";
+  if (["x2", "drawaway", "awaydraw"].includes(side) ||
+      ["x2", "drawaway", "awaydraw"].includes(compact)) return "X2";
+  const hasDraw = /\b(draw|tie)\b/.test(name);
+  const hasHome = teamNamesMatch(String(outcome["name"] ?? ""), homeTeam) ||
+    /\b(home)\b/.test(name);
+  const hasAway = teamNamesMatch(String(outcome["name"] ?? ""), awayTeam) ||
+    /\b(away)\b/.test(name);
+  if (hasHome && hasDraw) return "1X";
+  if (hasHome && hasAway) return "12";
+  if (hasAway && hasDraw) return "X2";
+  return null;
+}
+
+function normalizedTotalLine(value: unknown): string | null {
+  const point = Number(value);
+  if (!Number.isFinite(point) || point < 0.5 || point > 20) return null;
+  return String(Math.round(point * 100) / 100);
+}
+
+function totalSelection(outcome: Row): "OVER" | "UNDER" | null {
+  const side = normalized(outcome["side"]);
+  const name = normalized(outcome["name"]);
+  if (side === "over" || name === "over") return "OVER";
+  if (side === "under" || name === "under") return "UNDER";
+  return null;
+}
+
+function yesNoSelection(outcome: Row): "BTTS_YES" | "BTTS_NO" | null {
+  const side = normalized(outcome["side"]);
+  const name = normalized(outcome["name"]);
+  if (side === "yes" || name === "yes") return "BTTS_YES";
+  if (side === "no" || name === "no") return "BTTS_NO";
+  return null;
+}
+
+function selectOutcome(
+  outcome: Row,
+  nowMs: number,
+  marketUpdatedAt: number,
+): { outcome: Row; odds: number; timestamp: string } | null {
+  const timestamp = String(outcome["last_seen_at"] ?? "");
+  const seenAt = Date.parse(timestamp);
+  if (!Number.isFinite(seenAt) || seenAt > nowMs ||
+      nowMs - seenAt > SIX_HOURS_MS || seenAt + 1000 < marketUpdatedAt) return null;
+  const odds = decimalPrice(outcome);
+  if (odds == null) return null;
+  return { outcome, odds, timestamp: new Date(seenAt).toISOString() };
 }
 
 function responseEvents(payload: unknown): Row[] {
@@ -402,9 +464,10 @@ function eventCandidates(
 }
 
 /**
- * Parse a bulk PropLine /odds response into exact pre-match 1/X/2 bookmaker
- * triplets. It never uses DFS/prediction-market prices, stale withdrawn
- * outcomes, live events, reversed home/away, or ambiguous fixture matches.
+ * Parse one bulk PropLine board into exact, timestamped market selections.
+ * Accept only traditional sportsbooks and complete outcome sets: 1X2 and
+ * Double Chance triples, plus game-total and BTTS pairs. Team totals are
+ * deliberately excluded from the game-total market.
  */
 export function parsePropLineBulkOdds(
   payload: unknown,
@@ -446,81 +509,139 @@ export function parsePropLineBulkOdds(
     targetByEvent.set(event, candidate.target);
   }
 
-  // Keep this list aligned with PropLine's documented bookmaker keys (not its
-  // DFS, exchange, prediction-market, copy-book, or sweepstakes entries).
+  // Traditional sportsbooks only: exclude DFS, exchanges, prediction markets,
+  // copy-books and sweepstakes entries.
   const traditionalSportsbooks = new Set([
-    "admiralbet", "admiralbet_de", "ballybet", "bet105", "bet365", "bet9ja",
-    "bet99", "betathome", "betclic", "betclic_pt", "betmgm", "betonlineag",
-    "betparx", "betr_au", "betrivers", "betus", "betway_za", "betika",
-    "betpoint", "bovada", "caesars", "codere", "coderemx", "danskespil",
-    "draftkings", "eplay24", "eurobet", "fanatics", "fanduel", "fortuna_cz",
-    "fortuna_pl", "genybet", "germania", "hardrock", "heritage", "hollywoodbets",
+    "admiralbet", "admiralbet_de", "ballybet", "bet105", "bet9ja", "bet99",
+    "betathome", "betclic", "betclic_pt", "betmgm", "betonlineag", "betparx",
+    "betr_au", "betrivers", "betus", "betway_za", "betika", "betpoint",
+    "bovada", "caesars", "codere", "coderemx", "danskespil", "draftkings",
+    "eplay24", "eurobet", "fanatics", "fanduel", "fortuna_cz", "fortuna_pl",
+    "genybet", "germania", "hardrock", "heritage", "hollywoodbets",
     "jazzsports", "jouezsport", "ladbrokes", "ladbrokes_be", "livescorebet",
     "lottomatica", "lowvig", "lvbet", "marcaapuestas", "maxbet", "merkurbets",
     "meridianbet", "merkurxbet", "miseojeu", "mozzart", "napoleon", "netbet_ro",
     "norsktipping", "novibet", "olybet", "onexbet", "paddypower", "palmerbet",
-    "pamestoixima", "pinnacle", "placard", "playalberta", "playnow", "playup", "pmu",
-    "psk", "sazka", "sbobet", "snai", "soccerbet", "solverde", "sportium",
-    "sportna", "sportpesa", "sportybet_ng", "starsports", "sts", "stoiximan",
-    "strendus", "superbet_pl", "superbet_ro", "supabets", "supersport", "synot",
-    "tab_au", "teapuesto", "thescorebet", "tipico", "tipp3", "tippmix",
-    "toto", "tonybet", "totalbet", "unibet", "veikkaus", "williamhill_it",
-    "winamax", "winmasters", "wplay", "youwager",
-  ]);  const output: PropLineQuote[] = [];
+    "pamestoixima", "pinnacle", "placard", "playalberta", "playnow", "playup",
+    "pmu", "psk", "sazka", "sbobet", "snai", "soccerbet", "solverde",
+    "sportium", "sportna", "sportpesa", "sportybet_ng", "starsports", "sts",
+    "stoiximan", "strendus", "superbet_pl", "superbet_ro", "supabets",
+    "supersport", "synot", "tab_au", "teapuesto", "thescorebet", "tipico",
+    "tipp3", "tippmix", "toto", "tonybet", "totalbet", "unibet", "veikkaus",
+    "williamhill_it", "winamax", "winmasters", "wplay", "youwager",
+  ]);
+  const output: PropLineQuote[] = [];
+  const expectedSelections: Record<string, string[]> = {
+    h2h: ["1", "X", "2"],
+    double_chance: ["1X", "12", "X2"],
+    both_teams_to_score: ["BTTS_YES", "BTTS_NO"],
+  };
+
   for (const event of events) {
     const fixtureId = String(event["id"] ?? "").trim();
     const target = targetByEvent.get(event);
     if (!fixtureId || !target) continue;
-
     const eventHome = String(event["home_team"] ?? "").trim();
     const eventAway = String(event["away_team"] ?? "").trim();
     const bookmakers = list(event["bookmakers"]).map(object)
       .filter((row): row is Row => row !== null);
+
     for (const bookmaker of bookmakers) {
       const bookmakerKey = String(bookmaker["key"] ?? "").trim().toLowerCase();
       const bookmakerName = String(bookmaker["title"] ?? bookmaker["key"] ?? "").trim();
-      // Fail closed: PropLine also serves exchanges, prediction markets and DFS.
-      // Only keys documented as traditional sportsbooks can supply coupon prices.
       if (!bookmakerKey || !bookmakerName || !traditionalSportsbooks.has(bookmakerKey)) continue;
       const markets = list(bookmaker["markets"]).map(object)
-        .filter((row): row is Row => row !== null)
-        .filter(market => String(market["key"] ?? "").trim().toLowerCase() === "h2h");
+        .filter((row): row is Row => row !== null);
+
       for (const market of markets) {
+        const marketKey = String(market["key"] ?? "").trim().toLowerCase();
+        if (!["h2h", "double_chance", "totals", "both_teams_to_score"].includes(marketKey)) continue;
         if (market["suspended_at"] != null && String(market["suspended_at"]).trim()) continue;
+        // The totals key also carries team totals; only team=null is a game total.
+        if (marketKey === "totals" && market["team"] != null && String(market["team"]).trim()) continue;
         const marketUpdatedAt = Date.parse(String(market["last_update"] ?? ""));
         if (!Number.isFinite(marketUpdatedAt) || marketUpdatedAt > nowMs ||
             nowMs - marketUpdatedAt > SIX_HOURS_MS) continue;
+
         const outcomes = list(market["outcomes"]).map(object)
           .filter((row): row is Row => row !== null);
-        const selected = new Map<string, { outcome: Row; selection: "1" | "X" | "2"; odds: number; timestamp: string }>();
-        for (const outcome of outcomes) {
-          const selection = selectionForOutcome(outcome, eventHome, eventAway);
-          if (!selection || selected.has(selection)) continue;
-          const timestamp = String(outcome["last_seen_at"] ?? "");
-          const seenAt = Date.parse(timestamp);
-          if (!Number.isFinite(seenAt) || seenAt > nowMs ||
-              nowMs - seenAt > SIX_HOURS_MS || seenAt + 1000 < marketUpdatedAt) continue;
-          const odds = decimalPrice(outcome);
-          if (odds == null) continue;
-          selected.set(selection, { outcome, selection, odds, timestamp: new Date(seenAt).toISOString() });
+        const selected = new Map<string, { outcome: Row; odds: number; timestamp: string }>();
+        let mappedMarket: PropLineQuote["mappedMarket"];
+        let marketId = marketKey;
+        let marketName = "Match Winner";
+
+        if (marketKey === "h2h") {
+          mappedMarket = "1X2";
+          marketName = "Match Winner";
+          for (const outcome of outcomes) {
+            const selection = selectionForOutcome(outcome, eventHome, eventAway);
+            if (!selection || selected.has(selection)) continue;
+            const candidate = selectOutcome(outcome, nowMs, marketUpdatedAt);
+            if (candidate) selected.set(selection, candidate);
+          }
+        } else if (marketKey === "double_chance") {
+          mappedMarket = "DOUBLE_CHANCE";
+          marketName = "Double Chance";
+          for (const outcome of outcomes) {
+            const selection = doubleChanceSelection(outcome, eventHome, eventAway);
+            if (!selection || selected.has(selection)) continue;
+            const candidate = selectOutcome(outcome, nowMs, marketUpdatedAt);
+            if (candidate) selected.set(selection, candidate);
+          }
+        } else if (marketKey === "both_teams_to_score") {
+          mappedMarket = "GOALS";
+          marketName = "Both Teams to Score";
+          for (const outcome of outcomes) {
+            const selection = yesNoSelection(outcome);
+            if (!selection || selected.has(selection)) continue;
+            const candidate = selectOutcome(outcome, nowMs, marketUpdatedAt);
+            if (candidate) selected.set(selection, candidate);
+          }
+        } else {
+          mappedMarket = "GOALS";
+          const lineValues = [...new Set(outcomes
+            .map(outcome => normalizedTotalLine(outcome["point"]))
+            .filter((value): value is string => value !== null))];
+          if (lineValues.length !== 1) continue;
+          const line = lineValues[0]!;
+          marketId = "totals_" + line.replace(".", "_");
+          marketName = "Total Goals " + line;
+          for (const outcome of outcomes) {
+            const side = totalSelection(outcome);
+            if (!side || selected.has(side)) continue;
+            const candidate = selectOutcome(outcome, nowMs, marketUpdatedAt);
+            if (candidate) selected.set(side, candidate);
+          }
         }
-        if (selected.size !== 3 || !["1", "X", "2"].every(key => selected.has(key))) continue;
+
+        const required = marketKey === "totals" ? ["OVER", "UNDER"] : expectedSelections[marketKey] ?? [];
+        if (!required.length || selected.size !== required.length ||
+            !required.every(key => selected.has(key))) continue;
         const times = [...selected.values()].map(item => Date.parse(item.timestamp));
         if (Math.max(...times) - Math.min(...times) > ONE_HOUR_MS) continue;
-        for (const selection of ["1", "X", "2"] as const) {
+
+        const totalLine = marketKey === "totals"
+          ? normalizedTotalLine(outcomes[0]?.["point"])
+          : null;
+        if (marketKey === "totals" && !totalLine) continue;
+        for (const selection of required) {
           const item = selected.get(selection)!;
           const outcome = item.outcome;
+          const mappedSelection = marketKey === "totals"
+            ? selection + "_" + totalLine
+            : selection;
           output.push({
             matchId: target.id,
             fixtureId,
             sportKey,
             bookmakerKey,
             bookmaker: bookmakerName,
-            marketId: String(market["key"] ?? "h2h"),
-            marketName: "Match Winner",
-            selectionId: selection,
-            selectionLabel: String(outcome["name"] ?? selection),
-            selection,
+            marketId,
+            marketName,
+            selectionId: mappedSelection,
+            selectionLabel: String(outcome["name"] ?? mappedSelection),
+            mappedMarket,
+            selection: mappedSelection,
             odds: item.odds,
             priceTimestamp: item.timestamp,
             raw: {
@@ -532,11 +653,16 @@ export function parsePropLineBulkOdds(
               live: event["live"] ?? false,
               bookmaker_key: bookmakerKey,
               bookmaker_title: bookmakerName,
-              market_key: market["key"] ?? "h2h",
+              market_key: marketKey,
+              market_id: marketId,
+              market_name: marketName,
+              team: market["team"] ?? null,
+              line: totalLine,
               market_last_update: market["last_update"] ?? null,
               outcome: {
                 name: outcome["name"] ?? null,
                 side: outcome["side"] ?? null,
+                point: outcome["point"] ?? null,
                 american_price: outcome["price"] ?? null,
                 decimal_price: outcome["price_decimal"] ?? null,
                 last_seen_at: outcome["last_seen_at"] ?? null,
