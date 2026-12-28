@@ -19,10 +19,19 @@ export default defineHandler(async (event) => {
       month: "2-digit",
       day: "2-digit",
     }).format(new Date());
-    const [scan, europeScanToday, globalScanToday] = await Promise.all([
-      db.prepare(
+    const requestedDate = new URL(request.url).searchParams.get("date");
+    if (requestedDate && !/^\\d{4}-\\d{2}-\\d{2}$/.test(requestedDate)) {
+      return jsonResponse({ ok: false, error: "INVALID_DATE" }, 400);
+    }
+    const scanQuery = requestedDate
+      ? db.prepare(
+        "SELECT * FROM scan_runs WHERE owner_id = ? AND scan_date = ? ORDER BY started_at DESC, id DESC LIMIT 1",
+      ).bind(user.id, requestedDate)
+      : db.prepare(
         "SELECT * FROM scan_runs WHERE owner_id = ? ORDER BY started_at DESC, id DESC LIMIT 1",
-      ).bind(user.id).first<Record<string, unknown>>(),
+      ).bind(user.id);
+    const [scan, europeScanToday, globalScanToday] = await Promise.all([
+      scanQuery.first<Record<string, unknown>>(),
       db.prepare(
         "SELECT id,started_at,completed_at,status,notes FROM scan_runs WHERE owner_id = ? AND scan_date = ? AND source = ? AND status = 'completed' ORDER BY started_at DESC LIMIT 1",
       ).bind(user.id, today, "API-Football Europe + D1 Poisson").first<{
