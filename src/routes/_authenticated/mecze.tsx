@@ -983,7 +983,7 @@ async function importGlobalG3ManualCsv(){
     // stored G4 quotes even when the most recent API-Football page batch is partial.
     // It still requires a complete production G3 report and a live G4 PASS.
     void runGlobalGeneratorFlow(result.scan_id??null);
-   }else if(canGenerateAutomaticCouponsAfterScan({
+   }else if(result.api_football_odds_complete!==false&&canGenerateAutomaticCouponsAfterScan({
     oddsComplete:result.api_football_odds_complete,
     // The browser history batch supplements the persistent verified D1 + shared
     // Europe archive. Each coupon candidate still has to pass 10 matches/team,
@@ -1075,7 +1075,7 @@ async function importGlobalG3ManualCsv(){
   // The completed scan remains the source run, but later D1 history/quote updates
   // can make new picks eligible without repeating the paid fixture scan. The
   // generator and D1 coupon writer re-check every candidate before any write.
-  if(europeScan?.status==="completed"){
+  if(europeScan?.status==="completed"&&europeScan.automatic_coupon_generation_ready===true){
    void runAutomaticCouponGeneration(europeScan.id);
   }
  },[latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,query.dataUpdatedAt,runAutomaticCouponGeneration]);
