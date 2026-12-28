@@ -23,6 +23,7 @@ export interface D1CouponWriteOptions {
   notes?: string | null;
   targetLegs: 1 | 3;
   scanScope?: "europe" | "global";
+  targetDate?: string;
   bootstrapG6?: boolean;
 }
 
@@ -1333,6 +1334,7 @@ export async function createD1CouponBatch(
         notes: options.notes ?? null,
         targetLegs: options.targetLegs,
         scanScope: options.scanScope ?? "europe",
+        ...(options.targetDate ? { targetDate: options.targetDate } : {}),
         ...(options.bootstrapG6 ? { bootstrapG6: true } : {}),
       },
     }),
