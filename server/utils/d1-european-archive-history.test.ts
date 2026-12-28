@@ -5,10 +5,79 @@ import {
   mergeEuropeanArchiveHistory,
   readD1EuropeanArchiveHistory,
   readD1EuropeanArchiveHistoryPerTarget,
+  readD1EuropeanArchiveLeagueHistory,
 } from "./d1-european-archive-history";
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
 
 describe("shared European archive history integration", () => {
+  it("reads a bounded complete league context for the Elo shadow with strict cutoff", async () => {
+    let capturedSql = "";
+    let capturedBindings: unknown[] = [];
+    const rows = [
+      {
+        fixture_id: 7001, league_id: 39, season: 2026, competition: "Premier League",
+        country: "England", kickoff_at: "2026-11-02T18:00:00.000Z", status_short: "FT",
+        home_team: "Arsenal", away_team: "Manchester City", fulltime_home: 2, fulltime_away: 0,
+      },
+      {
+        fixture_id: 7002, league_id: 40, season: 2026, competition: "FA Cup",
+        country: "England", kickoff_at: "2026-11-01T18:00:00.000Z", status_short: "FT",
+        home_team: "Arsenal", away_team: "Chelsea", fulltime_home: 1, fulltime_away: 0,
+      },
+    ];
+    const db = {
+      prepare(sql: string) {
+        capturedSql = sql;
+        return {
+          bind(...values: unknown[]) {
+            capturedBindings = values;
+            return {
+              async all<T>() {
+                return { success: true, results: rows as T[] };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await readD1EuropeanArchiveLeagueHistory(
+      db,
+      [40, 39, 39, -1, 0],
+      "2026-12-10T20:00:00.000Z",
+      1200,
+    );
+    expect(capturedSql).toContain("ROW_NUMBER() OVER (PARTITION BY league_id");
+    expect(capturedSql).toContain("f.kickoff_at>=?");
+    expect(capturedSql).toContain("f.kickoff_at<?");
+    expect(capturedSql).toContain("league_rank<=?");
+    expect(capturedSql).toContain("mb_european_archive_fixtures_league_season_idx");
+    expect(capturedBindings).toEqual([39, 40, "2025-01-01T00:00:00.000Z", "2026-12-10T20:00:00.000Z", 1200]);
+    expect(result).toMatchObject({
+      league_ids_queried: 2,
+      fixtures_read: 2,
+      maximum_fixtures_per_league: 1200,
+    });
+    expect(result.rows.map(row => row.league_id)).toEqual([39, 40]);
+    expect(result.rows.every(row => row.source_type === "EUROPEAN_ARCHIVE")).toBe(true);
+  });
+
+  it("rejects an invalid Elo archive cutoff and clamps the per-league result limit", async () => {
+    const db = {
+      prepare() {
+        return {
+          bind() {
+            return { async all<T>() { return { success: true, results: [] as T[] }; } };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+    await expect(readD1EuropeanArchiveLeagueHistory(db, [39], "not-a-date"))
+      .rejects.toThrow("EUROPEAN_ARCHIVE_LEAGUE_HISTORY_INVALID_CUTOFF");
+    const result = await readD1EuropeanArchiveLeagueHistory(db, [39], "2026-12-10T20:00:00.000Z", 9999);
+    expect(result.maximum_fixtures_per_league).toBe(1500);
+  });
+
   it("builds a focused country/team search and retains distinctive alias tokens", () => {
     const plan = buildEuropeanArchiveHistorySearchPlan([
       {
