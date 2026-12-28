@@ -859,7 +859,7 @@ async function importGlobalG3ManualCsv(){
      }
     }catch{/* A malformed local report must not affect evidence eligibility. */}
    }
-   if(shouldRefreshEuropeanCouponEvidence({refreshEnabled:evidenceRefreshEnabled,scope,scanRunId,bootstrapG6,targetDate,today})){
+   if(scanRunId&&shouldRefreshEuropeanCouponEvidence({refreshEnabled:evidenceRefreshEnabled,scope,scanRunId,bootstrapG6,targetDate,today})){
     evidenceRefresh=await refreshD1EuropeanCouponEvidence(scanRunId);
     if(evidenceRefresh.predictions_refreshed>0||evidenceRefresh.predictions_created>0){
      await client.invalidateQueries({queryKey:["live-d1-match-page"]});
