@@ -21,7 +21,7 @@ import { brusselsDateKey, clearBrowserApiFootballKey, clearEuropeanHistoryContin
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { getCouponEffectiveBrusselsDay } from "@/lib/coupon-date-filter";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
-import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
+import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -834,7 +834,7 @@ async function importGlobalG3ManualCsv(){
    // optional refresh so a 15-minute query refetch cannot repeat identical work.
    if(autoCouponAttemptedData.current.get(attemptKey)===sourceFingerprint)return;
    let evidenceRefresh:D1EuropeanCouponEvidenceRefreshResult|undefined;
-   if(refreshEvidence&&scope==="europe"&&scanRunId&&!bootstrapG6&&targetDate===today){
+   if(shouldRefreshEuropeanCouponEvidence({refreshEnabled:refreshEvidence,scope,scanRunId,bootstrapG6,targetDate,today})){
     evidenceRefresh=await refreshD1EuropeanCouponEvidence(scanRunId);
     if(evidenceRefresh.predictions_refreshed>0||evidenceRefresh.predictions_created>0){
      await client.invalidateQueries({queryKey:["live-d1-match-page"]});
