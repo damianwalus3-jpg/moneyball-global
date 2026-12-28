@@ -174,10 +174,10 @@ export function bankrollPageQuery() {
   });
 }
 
-export function liveD1MatchPageQuery(date?: string) {
+export function liveD1MatchPageQuery(date?: string, scope?: "europe"|"europe_tomorrow"|"global") {
   return queryOptions({
-    queryKey: ["live-d1-match-page", date ?? "today"] as const,
-    queryFn: () => fetchD1MatchPage(date),
+    queryKey: ["live-d1-match-page", date ?? "today", scope ?? "all"] as const,
+    queryFn: () => fetchD1MatchPage(date, scope),
     retry: false,
     staleTime: 60_000,
     gcTime: 600_000,
