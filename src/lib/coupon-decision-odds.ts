@@ -108,7 +108,8 @@ export function selectFreshDecisionQuoteForCoupon(
   if (!isGlobalLockedSnapshot &&
       String(coverage["coupon_retry_quote_status"] ?? "").toUpperCase() === "FRESH_CONFIRMED" &&
       String(coverage["coupon_retry_quote_market"] ?? "").trim().toUpperCase() === market &&
-      String(coverage["coupon_retry_quote_selection"] ?? "").trim().toUpperCase() === selection) {
+      String(coverage["coupon_retry_quote_selection"] ?? "").trim().toUpperCase() === selection &&
+      String(coverage["coupon_retry_quote_source"] ?? "") === "D1_PROVIDER_ODDS_REFRESH_V1") {
     const checkedAt = String(coverage["coupon_retry_quote_checked_at"] ?? "").trim();
     const checkedMs = Date.parse(checkedAt);
     if (Number.isFinite(checkedMs) && checkedMs <= nowMs && nowMs - checkedMs <= 6 * 60 * 60 * 1000) {
