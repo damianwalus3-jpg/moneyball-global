@@ -1597,7 +1597,7 @@ export async function fetchD1ApiFootballCooldown():Promise<D1ApiFootballCooldown
  };
 }
 
-export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includeGlobalTeamHistory=false,forceIndependentGlobal=false):Promise<D1ScanResult>{
+export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includeTeamHistory=false,forceIndependentGlobal=false):Promise<D1ScanResult>{
  const cooldown=await fetchD1ApiFootballCooldown();
  const localApiKey=readBrowserApiFootballKey();
  // A local browser key can use the phone's own network when Worker egress is
@@ -1710,7 +1710,7 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
   // API history requests are available only as an explicit manual Global Beta opt-in.
   // Normal Europe scanning and automatic daily runs never request per-team history here.
   const providerInput=await prepareBrowserApiFootballScanInput(
-   undefined,undefined,scanScope==="global"&&includeGlobalTeamHistory,scanScope,
+   undefined,undefined,includeTeamHistory,scanScope,
   );
   return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
  }catch(error){
