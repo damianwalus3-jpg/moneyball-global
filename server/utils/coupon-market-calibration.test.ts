@@ -141,6 +141,18 @@ describe("coupon market calibration", () => {
     expect(decision.effective_probability).toBe(82);
   });
 
+  it("does not use a forecast result until its settlement time is strictly before the target kickoff", () => {
+    const base = rows("1X2", "1", 30, 18, 78).map(row => ({
+      ...row,
+      settled_at: new Date(NOW - 60_000).toISOString(),
+    }));
+    base[0]!.settled_at = new Date(NOW + 60_000).toISOString();
+    base[1]!.settled_at = new Date(NOW).toISOString();
+
+    const profiles = buildCouponMarketCalibrationProfiles(base, NOW);
+    expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(28);
+  });
+
   it("uses the latest duplicate forecast for a fixture and excludes invalid or future results", () => {
     const base = rows("GOALS", "OVER_2.5", 30, 15, 80);
     base.push({
