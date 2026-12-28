@@ -397,7 +397,9 @@ jobs:
           if payload.get("schema_ready") is not True:
               raise SystemExit("FAIL: production D1 schema_ready is not true")
           if payload.get("auth_crypto_ready") is not True:
-              raise SystemExit("FAIL: production auth hashing/token primitives are not ready")
+              raise SystemExit("FAIL: production SHA-256/session token primitives are not ready")
+          if payload.get("password_hash_ready") is not True or payload.get("password_hash_iterations") != 100000:
+              raise SystemExit("FAIL: production password hashing is not configured for the supported Cloudflare Workers PBKDF2 ceiling")
           if payload.get("production_cutover") is not False:
               raise SystemExit("FAIL: production_cutover must remain false until authenticated Android E2E and rollback gates pass")
           markers = payload.get("migration_markers")
