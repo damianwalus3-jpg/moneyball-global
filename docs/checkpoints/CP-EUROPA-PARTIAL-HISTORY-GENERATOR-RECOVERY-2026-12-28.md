@@ -19,4 +19,10 @@ The user's 2026-12-28 screenshots showed 50 analyzed European fixtures, 24 appro
 EUROPA only. No GLOBAL behavior, coupon history, saved coupons, predictions, bankroll, settlements, stake or probability/EV thresholds changed.
 
 ## Release state
-Implementation committed on branch `fix/europa-partial-history-generator-recovery-20261228`. CI and production deployment must be checked before calling this fix live.
+- PR #704 merged to `main` as `a17acdce09d4b1f71e20f6e1300e5ddf00d31e5b`.
+- Moneyball CI run `52299166781` / run #4222: SUCCESS (tests, type-check, build and Worker dry-run completed).
+- Cloudflare deployment run `52299166834` / run #1937: SUCCESS.
+- Production deploy step: SUCCESS; post-deploy verification of all four D1 databases and 29 migrations: SUCCESS.
+- Production Worker: `https://moneyball-global.damianwalus3.workers.dev`.
+
+The code release is confirmed live. Actual coupon generation from the user's saved 13:49 scan still requires observing the post-deploy recovery attempt and the resulting EUROPA coupon list; no new coupon or ROI improvement is claimed until then.
