@@ -15,6 +15,7 @@ import {
 } from "@/lib/coupon-analytics";
 import { formatCouponSelection } from "@/lib/coupon-display";
 import { isCouponInCleanHistory } from "@/lib/coupon-history-policy";
+import logo from "@/assets/logo.png";
 
 type Dashboard = {
   ok: boolean;
@@ -163,7 +164,21 @@ function Panel() {
         description="Wyniki, historia i rentowność kuponów MONEYBALL w jednym miejscu."
         actions={<Button variant="outline" onClick={() => { void dashboard.refetch(); void couponQuery.refetch(); }} disabled={dashboard.isFetching || couponQuery.isFetching}><RefreshCw className={dashboard.isFetching || couponQuery.isFetching ? "animate-spin" : ""} /> Odśwież</Button>}
       />
-      <section className="surface-hero mb-5 overflow-hidden p-4 sm:p-6">
+      <section className="surface-hero dashboard-hero mb-5 overflow-hidden p-4 sm:p-6">
+        <div className="dashboard-hero-art" aria-hidden="true">
+          <svg viewBox="0 0 360 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="1" y="1" width="358" height="218" rx="18" stroke="currentColor" strokeOpacity=".36" />
+            <path d="M180 1V219M1 110H359" stroke="currentColor" strokeOpacity=".34" />
+            <circle cx="180" cy="110" r="52" stroke="currentColor" strokeOpacity=".42" />
+            <circle cx="180" cy="110" r="3" fill="currentColor" />
+            <path d="M1 66H48V154H1M359 66H312V154H359" stroke="currentColor" strokeOpacity=".38" />
+            <path d="M1 85H22V135H1M359 85H338V135H359" stroke="currentColor" strokeOpacity=".38" />
+            <path d="M1 18H27V202H1M359 18H333V202H359" stroke="currentColor" strokeOpacity=".18" />
+          </svg>
+          <div className="dashboard-hero-ball"><img src={logo} alt="" /></div>
+          <span className="dashboard-hero-orbit dashboard-hero-orbit--one" />
+          <span className="dashboard-hero-orbit dashboard-hero-orbit--two" />
+        </div>
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
           <div className="max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
