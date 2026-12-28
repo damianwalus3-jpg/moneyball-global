@@ -58,8 +58,12 @@ export default defineHandler(async (event) => {
     return jsonResponse({ ok: false, error: "AUTH_ACCOUNT_LOOKUP_FAILED" }, 503);
   }
 
+  const isEphemeralProbe = /^moneyball-session-probe-\\d+-\\d+@invalid\\.example$/.test(email);
   if (!user || user.disabled) {
-    return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
+    return jsonResponse({
+      ok: false,
+      error: isEphemeralProbe ? "SYNTHETIC_PROBE_OWNER_NOT_FOUND" : "INVALID_CREDENTIALS",
+    }, 401);
   }
 
   if (user.password_hash === OWNER_KEY_AUTH_MARKER &&
@@ -68,7 +72,10 @@ export default defineHandler(async (event) => {
   }
 
   if (!(await verifyPassword(password, user.password_hash, user.password_salt))) {
-    return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
+    return jsonResponse({
+      ok: false,
+      error: isEphemeralProbe ? "SYNTHETIC_PROBE_PASSWORD_HASH_MISMATCH" : "INVALID_CREDENTIALS",
+    }, 401);
   }
 
   try {
