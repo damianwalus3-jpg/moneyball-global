@@ -10,7 +10,7 @@ import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-o
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectGlobalProviderQuoteForMinimumExpectedValue, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
-import { MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../../../../src/lib/european-history-policy";
+import { hasEuropeanCouponHistory, MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../../../../src/lib/european-history-policy";
 import { EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableGlobalPrematchQuoteSnapshotId, stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
@@ -1655,6 +1655,8 @@ export default defineHandler(async(event)=>{
     const marketRejectionBreakdown=createD1ScanMarketRejectionCounts();
     let bwinQuotesSelected=0,belgianAlternativeQuotesSelected=0,otherBookmakerFallbackQuotesSelected=0;
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0,globalAnalysisFixturesNotPreMatch=0;
+    let europeanFixturesWithCouponHistory=0,europeanFixturesBelowCouponHistoryGate=0;
+    const europeanHistoryGateSamples:Array<{country:string;competition:string;home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>=[];
     const withoutHistorySamples:Array<{country:string;competition:string;home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>=[];
     const globalBetaHistoryCoverageRows:Array<{country:string;competition:string;homeMatches:number;awayMatches:number;coveragePercent:number;hasHistory:boolean}>=[];
     const withoutQuoteSamples:Array<{home:string;away:string;competition:string}>=[];
@@ -1674,6 +1676,17 @@ export default defineHandler(async(event)=>{
       const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),coverage=modelCoverage(home,away);
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
       const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
+      if(!globalAnalysisOnly){
+        if(hasEuropeanCouponHistory(home.matches,away.matches,coverage))europeanFixturesWithCouponHistory++;
+        else{
+          europeanFixturesBelowCouponHistoryGate++;
+          if(europeanHistoryGateSamples.length<10)europeanHistoryGateSamples.push({
+            country:match.country,competition:match.competition??"Nieznane rozgrywki",
+            home:match.home_team,away:match.away_team,
+            home_history_matches:home.matches,away_history_matches:away.matches,coverage,
+          });
+        }
+      }
       // Global Beta uses the same strict minimum history floor, but never invents
       // placeholder market rows when a team lacks enough verified same-country results.
       const globalModelPicks=globalAnalysisOnly
@@ -2162,7 +2175,19 @@ export default defineHandler(async(event)=>{
         :"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
       selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
       market_rejection_breakdown:marketRejectionBreakdown,
-      fixture_coverage:{discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples},
+      fixture_coverage:{
+        discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),
+        with_model_picks:fixturesWithModelPicks,without_verified_history:fixturesWithoutHistory,
+        with_fresh_quotes:fixturesWithQuotes,without_fresh_quotes:fixturesWithoutQuotes,
+        without_history_samples:withoutHistorySamples,without_quote_samples:withoutQuoteSamples,
+        european_coupon_history_gate:globalAnalysisOnly?undefined:{
+          minimum_matches_per_team:MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES,
+          minimum_coverage_percent:55,
+          fixtures_ready:europeanFixturesWithCouponHistory,
+          fixtures_blocked:europeanFixturesBelowCouponHistoryGate,
+          blocked_samples:europeanHistoryGateSamples,
+        },
+      },
        archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
        stake_per_coupon:STAKE,history_source:globalAnalysisOnly?"D1 verified owner results + shared public GLOBAL results archive (OpenFootball + CC BY 4.0) · same team + same country; league and domestic cup history combined":"D1 verified match_results + shared European season archive",
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],

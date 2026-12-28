@@ -855,9 +855,12 @@ export function evaluateThreeLegMegaHistoryQualitySweep(
   baselinePicksInput: CouponPackageHistoricalPick[],
   candidatePools: CouponHistoryGatePool[],
   minimumPairedPackagesPerPeriod = 30,
+  baselineMinimumHistoryMatchesPerTeam = 4,
 ): CouponHistoryGateSweep {
-  if (!Number.isSafeInteger(minimumPairedPackagesPerPeriod) || minimumPairedPackagesPerPeriod < 1) {
-    throw new Error("Minimum parowanych kuponów musi być dodatnią liczbą całkowitą.");
+  if (!Number.isSafeInteger(minimumPairedPackagesPerPeriod) || minimumPairedPackagesPerPeriod < 1 ||
+      !Number.isSafeInteger(baselineMinimumHistoryMatchesPerTeam) || baselineMinimumHistoryMatchesPerTeam < 1 ||
+      baselineMinimumHistoryMatchesPerTeam >= 80) {
+    throw new Error("Minimum parowanych kuponów i historii musi być dodatnią liczbą całkowitą.");
   }
   const baselineByDate = normalizedHistoryGatePicks(baselinePicksInput);
   const orderedDates = [...baselineByDate.keys()].sort();
@@ -913,7 +916,7 @@ export function evaluateThreeLegMegaHistoryQualitySweep(
   const candidates = candidatePools
     .filter((pool) =>
       Number.isSafeInteger(pool.minimum_history_matches_per_team) &&
-      pool.minimum_history_matches_per_team > 4)
+      pool.minimum_history_matches_per_team > baselineMinimumHistoryMatchesPerTeam)
     .map((pool): CouponHistoryGateCandidate => {
       const candidateByDate = normalizedHistoryGatePicks(pool.picks);
       return {
@@ -966,7 +969,7 @@ export function evaluateThreeLegMegaHistoryQualitySweep(
     reason = "Filtr poprawił trafność na validation i untouched holdout przy wystarczającej próbie; przed wdrożeniem wymagany jest shadow test z rzeczywistymi świeżymi kursami i EV.";
   }
   return {
-    baseline_minimum_history_matches_per_team: 4,
+    baseline_minimum_history_matches_per_team: baselineMinimumHistoryMatchesPerTeam,
     baseline_eligible_picks: [...baselineByDate.values()].reduce((sum, rows) => sum + rows.length, 0),
     baseline_eligible_days: baselineByDate.size,
     minimum_paired_packages_per_period: minimumPairedPackagesPerPeriod,

@@ -35,7 +35,7 @@ sampled AS (
     COUNT(*) OVER () AS sample_total
   FROM candidates
 )
--- Stratified chronological sample across 2025+; up to 96 targets per league-season, capped at 5,000 fixtures.
+-- Target fixtures stay 2025+; the separate history result set below includes 2024+ for paired sensitivity testing.
 SELECT fixture_id, league_id, season, competition, country, kickoff_at,
   home_team, away_team, fulltime_home, fulltime_away
 FROM sampled
@@ -57,7 +57,7 @@ LEFT JOIN mb_european_archive_fixture_stats xg
   AND xg.home_expected_goals IS NOT NULL
   AND xg.away_expected_goals IS NOT NULL
 WHERE f.season >= 2024
-  AND f.kickoff_at >= '2025-01-01T00:00:00.000Z'
+  AND f.kickoff_at >= '2024-01-01T00:00:00.000Z'
   AND f.kickoff_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')
   AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN')
   AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL

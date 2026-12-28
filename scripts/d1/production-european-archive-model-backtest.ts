@@ -1,6 +1,7 @@
 import { appendFile, readFile } from "node:fs/promises";
 import {
   evaluateEuropeanArchiveHistoryDepthBacktest,
+  evaluateEuropeanArchiveHistoryWindowSensitivity,
   type EuropeanArchiveBacktestTarget,
 } from "../../server/utils/d1-poisson-archive-backtest";
 import type { HistoricalMatchRow } from "../../server/utils/d1-prediction-engine";
@@ -147,6 +148,13 @@ async function main(): Promise<void> {
   const orderedTargets = [...targets].sort((a, b) =>
     Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
   const fullComparison = makeComparison(orderedTargets, true);
+  const historyByTarget = new Map<number, HistoricalMatchRow[]>(
+    orderedTargets.map((target) => [target.fixture_id, archiveRows]),
+  );
+  const historyWindowSensitivity = evaluateEuropeanArchiveHistoryWindowSensitivity(
+    orderedTargets,
+    historyByTarget,
+  );
   // Three chronological blocks: early 60% for candidate selection, the
   // middle 20% for stability checking, and the final 20% as untouched holdout.
   // Never randomize fixtures or let later results leak into earlier histories.
@@ -681,6 +689,29 @@ async function main(): Promise<void> {
     "- Untouched final holdout: **" + holdoutTargets.length + "** latest targets, from " + (holdoutTargets[0]?.kickoff_at ?? "n/a"),
     "- No owner/user tables are read; each target history is strictly before its kickoff.",
     "",
+    "#### Wpływ rozszerzenia historii EUROPA z 2025 do 2024",
+    "- Obie wersje używają tych samych targetów, tego samego modelu Poisson 730 dni, maksymalnie 80 meczów na drużynę, minimum 10 wyników każdej drużyny i ścisłego cutoffu przed kickoffem.",
+    "- Wskaźniki jakości liczone są na tych samych sparowanych fixture'ach; oddzielnie raportowane jest dodatkowe pokrycie 2024.",
+    "| Okres | Pary | Predykcje 2025 | Predykcje 2024+ | Coverage 2025 | Coverage 2024+ | Acc 2025 | Acc 2024+ | Brier 2025 | Brier 2024+ | Typy kuponowe 2025 / 2024+ |",
+    "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ...([
+      ["Development", historyWindowSensitivity.development],
+      ["Validation", historyWindowSensitivity.validation],
+      ["Untouched holdout", historyWindowSensitivity.holdout],
+    ] as const).map(([label, row]) =>
+      "| " + label + " | " + row.paired_fixtures + " | " + row.baseline_2025_predictions + " | " +
+      row.extended_2024_predictions + " | " + percentage(row.baseline_2025_coverage_percent) + " | " +
+      percentage(row.extended_2024_coverage_percent) + " | " +
+      percentage(row.baseline_paired_metrics.accuracy_percent) + " | " +
+      percentage(row.extended_paired_metrics.accuracy_percent) + " | " +
+      metric(row.baseline_paired_metrics.brier_score) + " | " +
+      metric(row.extended_paired_metrics.brier_score) + " | " +
+      row.baseline_coupon.eligible_picks + " / " + row.extended_coupon.eligible_picks + " |"
+    ),
+    "- Bramka diagnostyczna 2024: **" + (historyWindowSensitivity.extension_quality_gate_passed ? "PASS" : "NOT PASSED") +
+      "** — " + historyWindowSensitivity.gate_reason,
+    "- To nie jest test ROI: archiwum publiczne nie zawiera historycznych kursów bukmacherskich.",
+    "",
     "#### Development (earliest 60%; choose candidate here)",
     ...markdownTable(modelRows(development)),
     "",
@@ -825,6 +856,7 @@ async function main(): Promise<void> {
     target_end: lastDate,
     archive_rows_loaded: archiveRows.length,
     archive_rows_with_complete_xg: archiveRowsWithXg,
+    history_window_sensitivity_2025_vs_2024: historyWindowSensitivity,
     development: {
       targets: developmentTargets.length,
       start: developmentTargets[0]?.kickoff_at,

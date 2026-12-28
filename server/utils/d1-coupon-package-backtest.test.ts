@@ -9,6 +9,16 @@ import {
 const date = "2026-03-01T12:00:00.000Z";
 
 describe("three-leg MEGA package benchmark", () => {
+  it("uses the current EUROPA minimum history as the benchmark baseline when requested", () => {
+    const report = evaluateThreeLegMegaHistoryQualitySweep([], [
+      { minimum_history_matches_per_team: 10, picks: [] },
+      { minimum_history_matches_per_team: 12, picks: [] },
+    ], 30, 10);
+    expect(report.baseline_minimum_history_matches_per_team).toBe(10);
+    expect(report.candidates.map(item => item.minimum_history_matches_per_team)).toEqual([12]);
+    expect(report.promotion_gate_passed).toBe(false);
+  });
+
   it("reserves the three MAIN selections before comparing current and league-diverse MEGA grouping", () => {
     const result = evaluateThreeLegMegaPackageBacktest([
       // The three highest-probability picks are reserved for MAIN.

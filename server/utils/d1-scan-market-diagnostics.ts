@@ -1,4 +1,4 @@
-import { MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../src/lib/european-history-policy";
+import { hasEuropeanCouponHistory } from "../../src/lib/european-history-policy";
 
 export type D1ScanMarketRejectionReason =
   | "MODEL_NOT_CALCULATED"
@@ -26,9 +26,7 @@ export function classifyD1ScanMarketDecision(
   if (input.probability == null || !Number.isFinite(input.probability)) {
     return "MODEL_NOT_CALCULATED";
   }
-  if (!Number.isFinite(input.homeMatches) || !Number.isFinite(input.awayMatches) ||
-      Math.min(input.homeMatches, input.awayMatches) < MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES ||
-      !Number.isFinite(input.coveragePercent) || input.coveragePercent < 55) {
+  if (!hasEuropeanCouponHistory(input.homeMatches, input.awayMatches, input.coveragePercent)) {
     return "INSUFFICIENT_HISTORY";
   }
   if (input.probability <= 65 || input.probability > 100) {

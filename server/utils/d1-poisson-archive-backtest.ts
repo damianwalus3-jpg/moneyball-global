@@ -26,12 +26,13 @@ import {
   type PoissonModelOptions,
   type TeamFormSummary,
 } from "./d1-prediction-engine";
+import { MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../src/lib/european-history-policy";
 
 export const EUROPEAN_ARCHIVE_BACKTEST_START_DATE = EUROPEAN_ARCHIVE_HISTORY_START_DATE;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 200;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON = 8;
-const MIN_HISTORY_MATCHES_PER_TEAM = 4;
-// Keep up to 80 chronological results per team, starting with 2025-01-01.
+const MIN_HISTORY_MATCHES_PER_TEAM = MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES;
+// Keep up to 80 chronological verified results per team; the history start is configurable for diagnostics.
 const MAX_ARCHIVE_MATCHES_PER_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
 
 export interface EuropeanArchiveBacktestTarget {
@@ -449,6 +450,7 @@ export function calculateChronologicalLeagueElo(
   historyRows: HistoricalMatchRow[],
   kFactor = 20,
   homeAdvantagePoints = 60,
+  historyStartAt = EUROPEAN_ARCHIVE_HISTORY_START_AT,
 ): ChronologicalLeagueEloSnapshot | null {
   const cutoff = Date.parse(target.kickoff_at);
   if (!Number.isFinite(cutoff) || !Number.isSafeInteger(target.league_id) ||
@@ -477,7 +479,7 @@ export function calculateChronologicalLeagueElo(
     const kickoff = Date.parse(String(row.kickoff_at ?? ""));
     if (!Number.isFinite(kickoff)) continue;
     if (kickoff >= cutoff) break;
-    if (kickoff < Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT)) continue;
+    if (kickoff < Date.parse(historyStartAt)) continue;
     const homeName = normalizeTeamName(row.home_team);
     const awayName = normalizeTeamName(row.away_team);
     if (!homeName || !awayName || homeName === awayName) continue;
@@ -683,7 +685,7 @@ function couponSelectionMetricsForRows(
 }
 
 /**
- * Compare the ten-match baseline with the proposed 80-match 2025+ history
+ * Compare the current ten-match coupon gate with up to 80 verified results
  * on identical chronological target fixtures. Read-only and without look-ahead.
  */
 export function evaluateEuropeanArchiveHistoryDepthBacktest(
@@ -693,6 +695,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     includeLeagueStrength?: boolean;
     includeElo?: boolean;
     includeCouponHistoryQuality?: boolean;
+    history_start_at?: string;
   } = {},
 ): EuropeanArchiveHistoryDepthComparison {
   const targets = [...targetsInput].sort((a, b) =>
@@ -728,6 +731,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     const history = eligibleArchiveHistoryForTarget(
       target,
       archiveHistory.get(target.fixture_id) ?? [],
+      options.history_start_at ?? EUROPEAN_ARCHIVE_HISTORY_START_AT,
     );
     const prepared10 = prepareTeamForms(target, history, 10);
     const prepared80 = prepareTeamForms(target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
@@ -785,7 +789,13 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       if (candidate) xgBlendRows.get(weight)?.push(candidate);
     }
     if (options.includeElo) {
-      const eloSnapshot = calculateChronologicalLeagueElo(target, archiveHistory.get(target.fixture_id) ?? []);
+      const eloSnapshot = calculateChronologicalLeagueElo(
+        target,
+        archiveHistory.get(target.fixture_id) ?? [],
+        20,
+        60,
+        options.history_start_at ?? EUROPEAN_ARCHIVE_HISTORY_START_AT,
+      );
       if (eloSnapshot) {
         eloEligibleTargets += 1;
         for (const weight of eloBlendWeights) {
@@ -1071,7 +1081,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const couponPackagePicks = liveCouponPackagePicks;
   const couponPackageComparison = evaluateThreeLegMegaPackageBacktest(couponPackagePicks);
   const couponPackageThresholdSweep = evaluateThreeLegMegaPackageThresholdSweep(couponPackagePicks);
-  const historyMinimums = [5, 6, 8, 10] as const;
+  const historyMinimums = [12, 15, 20] as const;
   const couponHistoryQualitySweep = options.includeCouponHistoryQuality
     ? evaluateThreeLegMegaHistoryQualitySweep(
         couponPackagePicks,
@@ -1084,6 +1094,8 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
               row.away_history_matches >= minimum);
           }),
         })),
+        30,
+        MIN_HISTORY_MATCHES_PER_TEAM,
       )
     : undefined;
 
@@ -1387,10 +1399,11 @@ function archiveCandidatesByTarget(
 function eligibleArchiveHistoryForTarget(
   target: EuropeanArchiveBacktestTarget,
   rows: HistoricalMatchRow[],
+  historyStartAt = EUROPEAN_ARCHIVE_HISTORY_START_AT,
 ): HistoricalMatchRow[] {
   const cutoff = Date.parse(target.kickoff_at);
-  if (!Number.isFinite(cutoff)) return [];
-  const lowerBound = Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT);
+  const lowerBound = Date.parse(historyStartAt);
+  if (!Number.isFinite(cutoff) || !Number.isFinite(lowerBound)) return [];
   const expectedCountry = normalizeCountry(target.country);
   const seen = new Set<string>();
   const eligible: HistoricalMatchRow[] = [];
@@ -1411,16 +1424,18 @@ function eligibleArchiveHistoryForTarget(
 }
 
 /**
- * Build a deterministic synthetic baseline from at most four prior public
- * archive matches per target team. Relabelling happens in memory only; no
- * database rows or user data are written.
+ * Build a deterministic synthetic baseline from at least the live ten prior
+ * public archive matches per target team, capped at the model's 80-match limit.
+ * Relabelling happens in memory only; no database rows or user data are written.
  */
 export function buildSyntheticLimitedArchiveBaseline(
   targets: EuropeanArchiveBacktestTarget[],
   archiveHistory: Map<number, HistoricalMatchRow[]>,
-  matchesPerTeam = 4,
+  matchesPerTeam = MIN_HISTORY_MATCHES_PER_TEAM,
 ): Map<number, HistoricalMatchRow[]> {
-  const limit = Number.isSafeInteger(matchesPerTeam) ? Math.max(1, Math.min(10, matchesPerTeam)) : 4;
+  const limit = Number.isSafeInteger(matchesPerTeam)
+    ? Math.max(MIN_HISTORY_MATCHES_PER_TEAM, Math.min(MAX_ARCHIVE_MATCHES_PER_TEAM, matchesPerTeam))
+    : MIN_HISTORY_MATCHES_PER_TEAM;
   const result = new Map<number, HistoricalMatchRow[]>();
 
   for (const target of targets) {
@@ -1530,9 +1545,9 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     "Test walk-forward: mecze są oceniane chronologicznie, a historia każdego meczu jest odcinana na jego godzinie rozpoczęcia.",
     "Cele testowe pochodzą ze wszystkich dostępnych zakończonych meczów od 2025-01-01, maksymalnie 8 spotkań na ligę i sezon, do 200 łącznie.",
     args.baselineMode === "synthetic_limited_archive"
-      ? "Wersja bazowa to kontrolowana symulacja: do czterech wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
+      ? "Wersja bazowa to kontrolowana symulacja: do dziesięciu wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
       : "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
-    "Obie wersje stosują minimum 4 wcześniejsze mecze na drużynę, dane od 2025-01-01, limit do 80 meczów na drużynę i ten sam wzór Poissona.",
+    "Obie wersje stosują aktualne minimum 10 wcześniejszych zweryfikowanych meczów na drużynę, dane od 2025-01-01, limit do 80 meczów na drużynę i ten sam wzór Poissona.",
     args.modelOptions?.recency_half_life_days === 730
       ? "Porównanie używa tej samej konfiguracji Poissona co skaner produkcyjny Moneyball: ważenie wykładnicze historii z okresem półtrwania 730 dni."
       : "Porównanie używa domyślnych, równych wag historii; nie jest to konfiguracja produkcyjnego skanera, jeśli przekazano inną wagę świeżości.",
@@ -1779,4 +1794,161 @@ export async function runD1EuropeanArchiveBacktest(
     response.history_read_fallback_batches = historyReadFallbackBatches;
     return response;
   });
+}
+
+
+export interface EuropeanArchiveHistoryWindowBlock {
+  targets: number;
+  baseline_2025_predictions: number;
+  extended_2024_predictions: number;
+  baseline_2025_coverage_percent: number;
+  extended_2024_coverage_percent: number;
+  additional_predictions: number;
+  paired_fixtures: number;
+  baseline_paired_metrics: EuropeanArchiveBacktestMetrics;
+  extended_paired_metrics: EuropeanArchiveBacktestMetrics;
+  baseline_coupon: {
+    eligible_picks: number;
+    wins: number;
+    hit_rate_percent: number | null;
+    brier_score: number | null;
+  };
+  extended_coupon: {
+    eligible_picks: number;
+    wins: number;
+    hit_rate_percent: number | null;
+    brier_score: number | null;
+  };
+  mean_history_matches_per_team_2025: number | null;
+  mean_history_matches_per_team_2024: number | null;
+}
+
+export interface EuropeanArchiveHistoryWindowSensitivity {
+  baseline_start_at: string;
+  extended_start_at: string;
+  development: EuropeanArchiveHistoryWindowBlock;
+  validation: EuropeanArchiveHistoryWindowBlock;
+  holdout: EuropeanArchiveHistoryWindowBlock;
+  eligible_for_review: boolean;
+  extension_quality_gate_passed: boolean;
+  gate_reason: string;
+  production_promotion_allowed: false;
+  note: string;
+}
+
+function couponOutcomeMetrics(rows: readonly ScoredPrediction[]) {
+  const picks = rows.flatMap(row => row.coupon_pick ? [row.coupon_pick] : []);
+  if (!picks.length) return {
+    eligible_picks: 0, wins: 0, hit_rate_percent: null as number | null, brier_score: null as number | null,
+  };
+  const wins = picks.filter(pick => pick.hit).length;
+  const brier = picks.reduce((sum, pick) => sum + (pick.probability - (pick.hit ? 1 : 0)) ** 2, 0) / picks.length;
+  return {
+    eligible_picks: picks.length,
+    wins,
+    hit_rate_percent: Math.round(wins / picks.length * 1000) / 10,
+    brier_score: Math.round(brier * 10000) / 10000,
+  };
+}
+
+function meanTeamHistory(rows: readonly ScoredPrediction[]): number | null {
+  if (!rows.length) return null;
+  const sum = rows.reduce((total, row) => total + row.home_history_matches + row.away_history_matches, 0);
+  return Math.round(sum / (rows.length * 2) * 100) / 100;
+}
+
+/**
+ * Read-only paired sensitivity test for the European archive start date.
+ * It keeps exactly the same target fixtures, 730-day live Poisson parameters,
+ * 80-match cap, ten-match eligibility gate and chronological target cutoffs.
+ * Only the lower history bound changes: 2025-01-01 versus 2024-01-01.
+ * All accuracy/Brier comparisons are paired on fixtures scored by both windows.
+ */
+export function evaluateEuropeanArchiveHistoryWindowSensitivity(
+  targetsInput: EuropeanArchiveBacktestTarget[],
+  archiveHistory: Map<number, HistoricalMatchRow[]>,
+): EuropeanArchiveHistoryWindowSensitivity {
+  const baselineStartAt = EUROPEAN_ARCHIVE_HISTORY_START_AT;
+  const extendedStartAt = "2024-01-01T00:00:00.000Z";
+  const targets = [...targetsInput].sort((a, b) =>
+    Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
+
+  const evaluateBlock = (blockTargets: EuropeanArchiveBacktestTarget[]): EuropeanArchiveHistoryWindowBlock => {
+    const baselineRows: ScoredPrediction[] = [];
+    const extendedRows: ScoredPrediction[] = [];
+    for (const target of blockTargets) {
+      const rows = archiveHistory.get(target.fixture_id) ?? [];
+      const baselineHistory = eligibleArchiveHistoryForTarget(target, rows, baselineStartAt);
+      const extendedHistory = eligibleArchiveHistoryForTarget(target, rows, extendedStartAt);
+      const modelOptions: PoissonModelOptions = {
+        recency_half_life_days: 730,
+        venue_shrinkage_matches: 4,
+      };
+      const baseline = scorePrediction(
+        target.fixture_id, target, baselineHistory, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, modelOptions,
+      );
+      const extended = scorePrediction(
+        target.fixture_id, target, extendedHistory, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, modelOptions,
+      );
+      if (baseline) baselineRows.push(baseline);
+      if (extended) extendedRows.push(extended);
+    }
+    const extendedByFixture = new Map(extendedRows.map(row => [row.fixture_id, row]));
+    const pairedBaseline = baselineRows.filter(row => extendedByFixture.has(row.fixture_id));
+    const pairedExtended = pairedBaseline
+      .map(row => extendedByFixture.get(row.fixture_id))
+      .filter((row): row is ScoredPrediction => row != null);
+    return {
+      targets: blockTargets.length,
+      baseline_2025_predictions: baselineRows.length,
+      extended_2024_predictions: extendedRows.length,
+      baseline_2025_coverage_percent: blockTargets.length
+        ? Math.round(baselineRows.length / blockTargets.length * 10000) / 100
+        : 0,
+      extended_2024_coverage_percent: blockTargets.length
+        ? Math.round(extendedRows.length / blockTargets.length * 10000) / 100
+        : 0,
+      additional_predictions: Math.max(0, extendedRows.length - baselineRows.length),
+      paired_fixtures: pairedBaseline.length,
+      baseline_paired_metrics: metricsFor(pairedBaseline, pairedBaseline.length),
+      extended_paired_metrics: metricsFor(pairedExtended, pairedExtended.length),
+      baseline_coupon: couponOutcomeMetrics(pairedBaseline),
+      extended_coupon: couponOutcomeMetrics(pairedExtended),
+      mean_history_matches_per_team_2025: meanTeamHistory(baselineRows),
+      mean_history_matches_per_team_2024: meanTeamHistory(extendedRows),
+    };
+  };
+
+  const developmentEnd = Math.floor(targets.length * 0.6);
+  const validationEnd = Math.floor(targets.length * 0.8);
+  const development = evaluateBlock(targets.slice(0, developmentEnd));
+  const validation = evaluateBlock(targets.slice(developmentEnd, validationEnd));
+  const holdout = evaluateBlock(targets.slice(validationEnd));
+  const blocks = [validation, holdout];
+  const eligible = blocks.every(block => block.paired_fixtures >= 30);
+  const quality = eligible && blocks.every(block =>
+    block.extended_paired_metrics.brier_score != null &&
+    block.baseline_paired_metrics.brier_score != null &&
+    block.extended_paired_metrics.brier_score <= block.baseline_paired_metrics.brier_score + 0.01 &&
+    block.extended_coupon.hit_rate_percent != null &&
+    block.baseline_coupon.hit_rate_percent != null &&
+    block.extended_coupon.hit_rate_percent >= block.baseline_coupon.hit_rate_percent
+  );
+  const gateReason = !eligible
+    ? "Za mało parowanych prognoz w validation lub untouched holdout (minimum 30 w każdym)."
+    : !quality
+      ? "Rozszerzenie do 2024 nie utrzymało jednocześnie stabilnego Brier i skuteczności kuponowych typów na validation oraz holdoucie."
+      : "Rozszerzenie do 2024 spełnia diagnostyczne kryteria walidacji; wymagany jest jeszcze osobny shadow test ze świeżymi kursami.";
+  return {
+    baseline_start_at: baselineStartAt,
+    extended_start_at: extendedStartAt,
+    development,
+    validation,
+    holdout,
+    eligible_for_review: eligible,
+    extension_quality_gate_passed: quality,
+    gate_reason: gateReason,
+    production_promotion_allowed: false,
+    note: "To porównanie używa tych samych historycznych meczów docelowych i wyłącznie wyników sprzed kickoffu. Brier i trafność są liczone na wspólnych, parowanych fixture'ach. Nie zawiera historycznych kursów, EV, rzeczywistych kuponów ani ROI; nie uruchamia automatycznej zmiany produkcyjnej.",
+  };
 }
