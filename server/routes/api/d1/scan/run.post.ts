@@ -1890,7 +1890,8 @@ export default defineHandler(async(event)=>{
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
           home_form:formSnapshot(home),away_form:formSnapshot(away),history_source:globalAnalysisOnly
-            ?historySyncBase.results_saved>0?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY+API_FOOTBALL_GLOBAL_HISTORY":"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY"
+            ?(historySyncBase.results_saved>0?"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY+API_FOOTBALL_GLOBAL_HISTORY":"D1_VERIFIED_MATCH_RESULTS_SAME_COUNTRY")
+              +((home.archive_matches+away.archive_matches)>0?"+SHARED_GLOBAL_PUBLIC_RESULTS_ARCHIVE":"")
             :(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:getOwnerVerifiedHistoryStartAt(scanScope).slice(0,10),history_matches_per_team:globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
           odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
