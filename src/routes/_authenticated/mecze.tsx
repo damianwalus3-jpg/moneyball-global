@@ -9,13 +9,14 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, refreshD1EuropeanCouponEvidence, type D1EuropeanCouponEvidenceRefreshResult, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1EuropeanOddsAudit, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, refreshD1EuropeanCouponEvidence, type D1EuropeanCouponEvidenceRefreshResult, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, getCouponCandidateDecisionProbability, COUPON_MARKET_CALIBRATION_POLICY, type CouponProbabilityDecision } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
 import { assessFreshCouponDecisionCandidate } from "@/lib/coupon-decision-odds";
 import { buildNoVigCouponMarketBenchmarks, couponMarketBenchmarkKey } from "@/lib/coupon-market-comparison";
 import { calculateConservativeCouponRanking, compareConservativeCouponRankings } from "@/lib/coupon-candidate-ranking";
+import { buildCouponOddsMovementAudit, type CouponOddsMovementAudit } from "@/lib/coupon-market-observation";
 import { isActivePredictionVersion, isActiveCouponGenerationModelVersion, isCouponCandidateForFreshQuote, isGlobalCouponCandidateForFreshQuote, isCouponRejectionGroupSpecific, isEligibleEuropeanMatch, hasSufficientPredictionEvidence, isValidPick, buildSingleCouponBatchSeries, buildCouponBatchSeries, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, buildAutomaticCouponGenerationGroups, dailyCouponPackageRequestId, isCouponCandidateAvailable, couponCandidateMarketSelectionKey, europeanFixtureKey, europeanFixtureMarketSelectionKey } from "@/lib/domain";
 import { hasMinimumEuropeanTeamHistory } from "@/lib/european-history-policy";
 import type { Prediction } from "@/lib/types";
@@ -102,10 +103,14 @@ type CalibratedAutomaticCouponCandidate = Prediction & {
  raw_ev_percent?:number;
  market_bookmaker_snapshots?:number;
  disagreement_haircut_percentage_points?:number;
+ ranking_bookmaker?:string;
 };
 type AutomaticCouponTypeDiagnostics = { evaluated:number; eligible:number; [reason:string]:number; };
 type AutomaticCouponRankingAuditRow = {
  match_id:string;
+ fixture_label:string;
+ competition:string|null;
+ kickoff_at:string|null;
  market:string;
  selection:string;
  model_probability_percent:number;
@@ -127,6 +132,7 @@ type AutomaticCouponDiagnostics = {
   candidates_without_reliable_market:number;
   top_candidates:AutomaticCouponRankingAuditRow[];
  };
+ odds_movement:{status:"LOADED"|"UNAVAILABLE"|"NOT_LOADED";observation_count:number;movement_series_count:number;clv_qualified_count:number;top_movements:CouponOddsMovementAudit[];};
  by_coupon_type: Record<AutomaticCouponType, AutomaticCouponTypeDiagnostics>;
  write_rejections: Record<string, number>;
  persisted_coupons: number;
@@ -170,7 +176,7 @@ const AUTOMATIC_COUPON_REASON_LABELS:Record<string,string>={
 function newAutomaticCouponDiagnostics():AutomaticCouponDiagnostics{
  const by_coupon_type={} as Record<AutomaticCouponType,AutomaticCouponTypeDiagnostics>;
  for(const type of ["MAIN","MEGA","JACKPOT","TADZIA"] as const)by_coupon_type[type]={evaluated:0,eligible:0};
- return {gate_counts:{},selection_ranking:{method:"CONSERVATIVE_EV_V1",candidates_with_two_bookmakers:0,candidates_without_reliable_market:0,top_candidates:[]},by_coupon_type,write_rejections:{},persisted_coupons:0,persisted_legs:0};
+ return {gate_counts:{},selection_ranking:{method:"CONSERVATIVE_EV_V1",candidates_with_two_bookmakers:0,candidates_without_reliable_market:0,top_candidates:[]},odds_movement:{status:"NOT_LOADED",observation_count:0,movement_series_count:0,clv_qualified_count:0,top_movements:[]},by_coupon_type,write_rejections:{},persisted_coupons:0,persisted_legs:0};
 }
 function automaticCouponDataFingerprint(page:CouponPageSnapshot,scope:"europe"|"global"){
  const isGlobal=(prediction:Prediction)=>{
