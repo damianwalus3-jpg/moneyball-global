@@ -15,6 +15,7 @@ import {
   getD1Session,
   runD1ResultsSync,
   runD1DailyScan,
+  canUseManualEuropeanHistoryFallback,
 } from "./d1-api";
 import type { Prediction } from "./types";
 
@@ -194,6 +195,16 @@ describe("D1 coupon write idempotency", () => {
     expect(requestBodies.map((body) => body["request_id"])).toEqual([requestId, requestId]);
     expect(requestBodies.every((body) => (body["options"] as Record<string, unknown>)["stake"] === 5)).toBe(true);
     expect(requestBodies.every((body) => Array.isArray(body["coupons"]))).toBe(true);
+  });
+});
+
+describe("manual EUROPA history fallback during shared egress cooldown", () => {
+  it("allows only a user-initiated Europe history scan with a saved local key", () => {
+    expect(canUseManualEuropeanHistoryFallback("europe", true, true)).toBe(true);
+    expect(canUseManualEuropeanHistoryFallback("europe", false, true)).toBe(false);
+    expect(canUseManualEuropeanHistoryFallback("europe", true, false)).toBe(false);
+    expect(canUseManualEuropeanHistoryFallback("global", true, true)).toBe(false);
+    expect(canUseManualEuropeanHistoryFallback("global", false, true)).toBe(false);
   });
 });
 

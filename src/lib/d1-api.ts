@@ -1597,6 +1597,20 @@ export async function fetchD1ApiFootballCooldown():Promise<D1ApiFootballCooldown
  };
 }
 
+/**
+ * A manual EUROPA history refresh may use the saved browser key from the
+ * user's phone while the shared Cloudflare egress is cooling down. This is
+ * never available to automatic scans, disabled history scans, or GLOBAL.
+ * The browser fetch still checks the provider's actual daily/minute quota.
+ */
+export function canUseManualEuropeanHistoryFallback(
+ scanScope:"europe"|"global",
+ includeTeamHistory:boolean,
+ hasLocalApiKey:boolean,
+):boolean{
+ return scanScope==="europe"&&includeTeamHistory&&hasLocalApiKey;
+}
+
 export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includeTeamHistory=false,forceIndependentGlobal=false):Promise<D1ScanResult>{
  const cooldown=await fetchD1ApiFootballCooldown();
  const localApiKey=readBrowserApiFootballKey();
@@ -1604,6 +1618,9 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
  // rate-limited. Otherwise, GLOBAL prefers the already-configured server key
  // (never sent to the browser) before using the independent PropLine fallback.
  const globalBrowserTransport=scanScope==="global"&&!forceIndependentGlobal&&Boolean(localApiKey);
+ const manualEuropeanHistoryFallback=canUseManualEuropeanHistoryFallback(
+  scanScope,includeTeamHistory,Boolean(localApiKey),
+ );
  let workerApiFootballConfigured=false;
  let workerApiFootballStatusUnavailable=false;
  if(scanScope==="global"&&!forceIndependentGlobal&&!localApiKey&&!cooldown.blocked){
@@ -1672,7 +1689,7 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
    };
    return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(fallbackInput)});
  }
- if(cooldown.blocked&&!globalBrowserTransport){
+ if(cooldown.blocked&&!globalBrowserTransport&&!manualEuropeanHistoryFallback){
   const next=cooldown.blocked_until
    ?new Date(cooldown.blocked_until).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"})
    :"za kilka minut";
