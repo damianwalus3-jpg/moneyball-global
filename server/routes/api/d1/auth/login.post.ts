@@ -32,12 +32,19 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "TOO_MANY_LOGIN_ATTEMPTS" }, 429, { "Retry-After": "600" });
     }
   } catch (error) {
-    console.error("[d1-auth-login] rate_limit_check_failed", error instanceof Error ? error.message : String(error));
-    return jsonResponse({ ok: false, error: "AUTHENTICATION_UNAVAILABLE" }, 503);
+    console.error("[d1-auth-login] rate_limit_check_failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonResponse({ ok: false, error: "AUTH_RATE_LIMIT_UNAVAILABLE" }, 503);
   }
 
+  let user: {
+    id: string;
+    email: string;
+    password_hash: string;
+    password_salt: string;
+    disabled: number;
+  } | null;
   try {
-    const user = await db.prepare(
+    user = await db.prepare(
       "SELECT id, email, password_hash, password_salt, disabled FROM app_users WHERE email = ? COLLATE NOCASE LIMIT 1",
     ).bind(email).first<{
       id: string;
@@ -46,20 +53,25 @@ export default defineHandler(async (event) => {
       password_salt: string;
       disabled: number;
     }>();
+  } catch (error) {
+    console.error("[d1-auth-login] account_lookup_failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonResponse({ ok: false, error: "AUTH_ACCOUNT_LOOKUP_FAILED" }, 503);
+  }
 
-    if (!user || user.disabled) {
-      return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
-    }
+  if (!user || user.disabled) {
+    return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
+  }
 
-    if (user.password_hash === OWNER_KEY_AUTH_MARKER &&
-        user.password_salt === OWNER_KEY_AUTH_MARKER) {
-      return jsonResponse({ ok: false, error: "PASSWORD_SETUP_REQUIRED" }, 409);
-    }
+  if (user.password_hash === OWNER_KEY_AUTH_MARKER &&
+      user.password_salt === OWNER_KEY_AUTH_MARKER) {
+    return jsonResponse({ ok: false, error: "PASSWORD_SETUP_REQUIRED" }, 409);
+  }
 
-    if (!(await verifyPassword(password, user.password_hash, user.password_salt))) {
-      return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
-    }
+  if (!(await verifyPassword(password, user.password_hash, user.password_salt))) {
+    return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
+  }
 
+  try {
     const session = await createSession(db, user.id);
     return jsonResponse(
       { ok: true, user: { id: user.id, email: user.email }, expiresAt: session.expiresAt },
@@ -67,7 +79,7 @@ export default defineHandler(async (event) => {
       { "Set-Cookie": session.cookie },
     );
   } catch (error) {
-    console.error("[d1-auth-login] credential_or_session_operation_failed", error instanceof Error ? error.message : String(error));
-    return jsonResponse({ ok: false, error: "AUTHENTICATION_UNAVAILABLE" }, 503);
+    console.error("[d1-auth-login] session_create_failed", error instanceof Error ? error.name : "UnknownError");
+    return jsonResponse({ ok: false, error: "AUTH_SESSION_CREATE_FAILED" }, 503);
   }
 });
