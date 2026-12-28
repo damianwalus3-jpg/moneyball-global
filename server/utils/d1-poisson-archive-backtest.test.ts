@@ -78,24 +78,24 @@ const TARGET: EuropeanArchiveBacktestTarget = {
 
 function ownerHistory(): HistoricalMatchRow[] {
   return [
-    { id: "a1", home_team: "Arsenal", away_team: "Everton", country: "England", kickoff_at: "2026-12-01T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "a1", home_team: "Arsenal", away_team: "Millwall", country: "England", kickoff_at: "2026-12-01T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
     { id: "a2", home_team: "Arsenal", away_team: "Fulham", country: "England", kickoff_at: "2026-11-25T18:00:00.000Z", home_score: 3, away_score: 1, source_type: "OWNER_VERIFIED" },
     { id: "a3", home_team: "Tottenham", away_team: "Arsenal", country: "England", kickoff_at: "2026-11-18T18:00:00.000Z", home_score: 1, away_score: 2, source_type: "OWNER_VERIFIED" },
-    { id: "a4", home_team: "Arsenal", away_team: "West Ham", country: "England", kickoff_at: "2026-11-11T18:00:00.000Z", home_score: 2, away_score: 1, source_type: "OWNER_VERIFIED" },
+    { id: "a4", home_team: "Arsenal", away_team: "Derby County", country: "England", kickoff_at: "2026-11-11T18:00:00.000Z", home_score: 2, away_score: 1, source_type: "OWNER_VERIFIED" },
     { id: "c1", home_team: "Liverpool", away_team: "Chelsea", country: "England", kickoff_at: "2026-12-02T18:00:00.000Z", home_score: 1, away_score: 0, source_type: "OWNER_VERIFIED" },
     { id: "c2", home_team: "Chelsea", away_team: "Newcastle", country: "England", kickoff_at: "2026-11-24T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
     { id: "c3", home_team: "Brighton", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-17T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "OWNER_VERIFIED" },
     { id: "c4", home_team: "Chelsea", away_team: "Aston Villa", country: "England", kickoff_at: "2026-11-10T18:00:00.000Z", home_score: 1, away_score: 0, source_type: "OWNER_VERIFIED" },
-    { id: "a5", home_team: "Arsenal", away_team: "Leeds", country: "England", kickoff_at: "2026-10-31T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
-    { id: "a6", home_team: "Sunderland", away_team: "Arsenal", country: "England", kickoff_at: "2026-10-24T18:00:00.000Z", home_score: 1, away_score: 2, source_type: "OWNER_VERIFIED" },
-    { id: "a7", home_team: "Arsenal", away_team: "Burnley", country: "England", kickoff_at: "2026-10-17T18:00:00.000Z", home_score: 3, away_score: 0, source_type: "OWNER_VERIFIED" },
-    { id: "a8", home_team: "Fulham", away_team: "Arsenal", country: "England", kickoff_at: "2026-10-10T18:00:00.000Z", home_score: 0, away_score: 2, source_type: "OWNER_VERIFIED" },
-    { id: "a9", home_team: "Arsenal", away_team: "Wolves", country: "England", kickoff_at: "2026-10-03T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "a5", home_team: "Arsenal", away_team: "Luton Town", country: "England", kickoff_at: "2026-10-31T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "a6", home_team: "Middlesbrough", away_team: "Arsenal", country: "England", kickoff_at: "2026-10-24T18:00:00.000Z", home_score: 1, away_score: 2, source_type: "OWNER_VERIFIED" },
+    { id: "a7", home_team: "Arsenal", away_team: "Portsmouth", country: "England", kickoff_at: "2026-10-17T18:00:00.000Z", home_score: 3, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "a8", home_team: "Preston North End", away_team: "Arsenal", country: "England", kickoff_at: "2026-10-10T18:00:00.000Z", home_score: 0, away_score: 2, source_type: "OWNER_VERIFIED" },
+    { id: "a9", home_team: "Arsenal", away_team: "Coventry City", country: "England", kickoff_at: "2026-10-03T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
     { id: "a10", home_team: "Arsenal", away_team: "West Brom", country: "England", kickoff_at: "2026-09-26T18:00:00.000Z", home_score: 1, away_score: 0, source_type: "OWNER_VERIFIED" },
     { id: "c5", home_team: "Chelsea", away_team: "West Ham", country: "England", kickoff_at: "2026-10-30T18:00:00.000Z", home_score: 2, away_score: 1, source_type: "OWNER_VERIFIED" },
-    { id: "c6", home_team: "Burnley", away_team: "Chelsea", country: "England", kickoff_at: "2026-10-23T18:00:00.000Z", home_score: 0, away_score: 2, source_type: "OWNER_VERIFIED" },
-    { id: "c7", home_team: "Chelsea", away_team: "Leeds", country: "England", kickoff_at: "2026-10-16T18:00:00.000Z", home_score: 3, away_score: 0, source_type: "OWNER_VERIFIED" },
-    { id: "c8", home_team: "Sunderland", away_team: "Chelsea", country: "England", kickoff_at: "2026-10-09T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "OWNER_VERIFIED" },
+    { id: "c6", home_team: "Oxford United", away_team: "Chelsea", country: "England", kickoff_at: "2026-10-23T18:00:00.000Z", home_score: 0, away_score: 2, source_type: "OWNER_VERIFIED" },
+    { id: "c7", home_team: "Chelsea", away_team: "Blackburn Rovers", country: "England", kickoff_at: "2026-10-16T18:00:00.000Z", home_score: 3, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "c8", home_team: "Hull City", away_team: "Chelsea", country: "England", kickoff_at: "2026-10-09T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "OWNER_VERIFIED" },
     { id: "c9", home_team: "Chelsea", away_team: "Everton", country: "England", kickoff_at: "2026-10-02T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
     { id: "c10", home_team: "Chelsea", away_team: "Wolves", country: "England", kickoff_at: "2026-09-25T18:00:00.000Z", home_score: 1, away_score: 0, source_type: "OWNER_VERIFIED" },
     // This later result must never be allowed into a 10 December forecast.
@@ -894,7 +894,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(batchCalls).toBe(0);
     expect(result.status).toBe("completed");
     expect(result.target_fixtures).toBe(1);
-    expect(result.archive_history_matches_used).toBe(9);
+    expect(result.archive_history_matches_used).toBe(19);
     expect(result.history_read_strategy).toBe("indexed_candidates");
     expect(result.history_read_fallback_batches).toBe(0);
     expect(result.notes.some((note) => note.includes("konfiguracji Poissona co skaner produkcyjny") &&
