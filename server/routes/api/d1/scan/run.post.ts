@@ -1386,7 +1386,7 @@ export default defineHandler(async(event)=>{
       }
       :null;
     const oddsPapiKeyConfigured=isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
-    const propLineApiKeyConfigured=globalAnalysisOnly&&Boolean(env.PROPLINE_API_KEY?.trim());
+    const propLineApiKeyConfigured=Boolean(env.PROPLINE_API_KEY?.trim());
     if(browserMode&&globalAnalysisOnly&&browserFixtureError){
       // A deliberately skipped odds feed must never hide a real fixture-provider
       // failure. Keep the fixture failure visible while the scan uses FootyNomad.
@@ -1620,8 +1620,19 @@ export default defineHandler(async(event)=>{
         oddsProviderStats = emptyOddsPapiStats;
       }
     } else {
-      // Keep EUROPA's existing data path unchanged; the GLOBAL-only PropLine
-      // fallback is not used for European fixtures.
+      // EUROPA uses PropLine as a secondary exact-market quote source after
+      // the primary provider cache. Country/competition routing is controlled
+      // by the independent European allow-list; GLOBAL rows never enter it.
+      const matchesStillNeedingPropLine = propLineApiKeyConfigured
+        ? findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
+        : [];
+      if (matchesStillNeedingPropLine.length > 0) {
+        propLineProviderStats = await importD1PropLineOdds(
+          env.PROPLINE_API_KEY!, matchesStillNeedingPropLine, oddsDb, false, "europe",
+        );
+        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
+      }
+
       const matchesStillNeedingOddsPapi = oddsPapiKeyConfigured
         ? findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
         : [];
