@@ -72,10 +72,10 @@ function proplineList(value: unknown): Array<Record<string, unknown>> {
 }
 
 /**
- * Optional GLOBAL-only odds fallback. PropLine's free tier supplies bulk soccer
- * odds with a published 1,000-request/day cap. We make one bulk request per
- * supported competition, honour source timestamps, and never query the browser
- * or expose the API key. No historic line-history endpoint is used on Free.
+ * Optional EUROPA/GLOBAL odds fallback. PropLine's free tier supplies bulk
+ * soccer odds with a published 1,000-request/day cap. We make one bulk request
+ * per supported competition, honour source timestamps and never expose the key.
+ * No historic line-history endpoint is used on Free.
  */
 export async function importD1PropLineOdds(
   apiKey: string,
