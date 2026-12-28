@@ -7,11 +7,18 @@ by ddevetak, licensed under
 
 Attribution: **Football Results Dataset by ddevetak, licensed under CC BY 4.0**.
 
-Source files currently allow-listed for GLOBAL supplemental history:
-- India — Indian Super League
-- Kuwait — Kuwait Premier League
-- South Korea — K League 1 and K League 2
-- Thailand — Thai League 1
+Source files currently allow-listed for GLOBAL supplemental history (13 exact league/season datasets):
+- India — Indian Super League (2024-25 and 2025-26)
+- Kuwait — Kuwait Premier League (2024-25 and 2025-26)
+- South Korea — K League 1 and K League 2 (2024 and 2025)
+- Thailand — Thai League 1 (2024-25 and 2025-26)
+- Brazil — Série A and Série B (2024 only; 2025 is already in OpenFootball)
+- China — Super League (2024 only; 2025 is already in OpenFootball)
+- Japan — J1 (2024 only; 2025 is already in OpenFootball) and J2 (2024 and 2025)
+- Saudi Arabia — Pro League (2025-26 only; 2024-25 is in OpenFootball) and First Division (2024-25 and 2025-26)
+- Morocco — Botola Pro (2025-26 only; 2024-25 is in OpenFootball)
+
+Only explicitly missing league-seasons are selected. Each CSV file has a source league key and an exact season-label allow-list so the overlapping source files cannot duplicate fixtures already covered by OpenFootball.
 
 Only completed men's match results with valid full-time scores and an exact UTC
 kickoff timestamp are imported. Seasons beginning before 2024 are excluded.
