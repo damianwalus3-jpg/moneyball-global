@@ -608,6 +608,75 @@ export function parsePropLineBulkOdds(
 
         const outcomes = list(market["outcomes"]).map(object)
           .filter((row): row is Row => row !== null);
+
+        // A provider can return several points (1.5, 2.5, 3.5...) inside one
+        // totals market object. Validate each whole-match line independently
+        // so an incomplete 2.5 line cannot hide a valid 1.5 Over/Under pair.
+        if (marketKey === "totals") {
+          const lineValues = [...new Set(outcomes
+            .map(outcome => normalizedTotalLine(outcome["point"]))
+            .filter((value): value is string => value !== null))].sort((a, b) => Number(a) - Number(b));
+          for (const line of lineValues) {
+            const lineSelected = new Map<string, { outcome: Row; odds: number; timestamp: string }>();
+            for (const outcome of outcomes.filter(row => normalizedTotalLine(row["point"]) === line)) {
+              const selection = totalSelection(outcome);
+              if (!selection || lineSelected.has(selection)) continue;
+              const candidate = selectOutcome(outcome, nowMs, marketUpdatedAt);
+              if (candidate) lineSelected.set(selection, candidate);
+            }
+            if (lineSelected.size !== 2 || !lineSelected.has("OVER") || !lineSelected.has("UNDER")) continue;
+            const times = [...lineSelected.values()].map(item => Date.parse(item.timestamp));
+            if (Math.max(...times) - Math.min(...times) > ONE_HOUR_MS) continue;
+            const lineMarketId = "totals_" + line.replace(".", "_");
+            for (const side of ["OVER", "UNDER"] as const) {
+              const item = lineSelected.get(side)!;
+              const mappedSelection = side + "_" + line;
+              output.push({
+                matchId: target.id,
+                fixtureId,
+                sportKey,
+                bookmakerKey,
+                bookmaker: bookmakerName,
+                marketId: lineMarketId,
+                marketName: "Total Goals " + line,
+                selectionId: mappedSelection,
+                selectionLabel: String(item.outcome["name"] ?? mappedSelection),
+                mappedMarket: "GOALS",
+                selection: mappedSelection,
+                odds: item.odds,
+                priceTimestamp: item.timestamp,
+                raw: {
+                  event_id: fixtureId,
+                  sport_key: sportKey,
+                  commence_time: event["commence_time"] ?? null,
+                  home_team: eventHome,
+                  away_team: eventAway,
+                  live: event["live"] ?? false,
+                  bookmaker_key: bookmakerKey,
+                  bookmaker_title: bookmakerName,
+                  market_key: marketKey,
+                  market_id: lineMarketId,
+                  market_name: "Total Goals " + line,
+                  team: null,
+                  line,
+                  market_last_update: market["last_update"] ?? null,
+                  outcome: {
+                    name: item.outcome["name"] ?? null,
+                    side: item.outcome["side"] ?? null,
+                    point: item.outcome["point"] ?? null,
+                    american_price: item.outcome["price"] ?? null,
+                    decimal_price: item.outcome["price_decimal"] ?? null,
+                    last_seen_at: item.outcome["last_seen_at"] ?? null,
+                    last_change_at: item.outcome["last_change_at"] ?? null,
+                    book_updated_at: item.outcome["book_updated_at"] ?? null,
+                  },
+                },
+              });
+            }
+          }
+          continue;
+        }
+
         const selected = new Map<string, { outcome: Row; odds: number; timestamp: string }>();
         let mappedMarket: PropLineQuote["mappedMarket"];
         let marketId = marketKey;
