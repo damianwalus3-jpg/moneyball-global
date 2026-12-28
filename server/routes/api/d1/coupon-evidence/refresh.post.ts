@@ -742,7 +742,12 @@ export default defineHandler(async event => {
         const slice = batch.slice(offset, offset + 40);
         const results = await store.db.batch(slice);
         if (results.some(result => !result.success)) {
-          return jsonResponse({ ok: false, error: "EUROPA_EVIDENCE_WRITE_FAILED" }, 503);
+          return jsonResponse({
+            ok: false,
+            error: "EUROPA_EVIDENCE_WRITE_FAILED",
+            diagnostic_stage: diagnosticStage,
+            diagnostic_code: "D1_BATCH_FAILED",
+          }, 503);
         }
       }
     }
