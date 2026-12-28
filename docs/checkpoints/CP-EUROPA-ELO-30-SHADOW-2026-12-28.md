@@ -39,8 +39,13 @@ Separately, extending live European archive history from 2025 to 2024 was reject
 - The 2024 live history window remains disabled.
 - No coupon, bankroll, stake, payout or settlement rows are changed.
 
-## Validation
+## Validation — merged and deployed 2026-12-28
 
-- New tests cover exact competition/country matching, per-league isolation, strict pre-kickoff cutoff, minimum three league appearances per side, bounded full-league D1 query and parser league ID mapping.
-- Full Moneyball CI, TypeScript, build, Cron and Wrangler D1 dry-run pending on PR.
-- Cloudflare PR preview pending on PR.
+- PR #694 merged to main: d35fa578c96300d08ad3a1a64a6416c4ca1e2b55.
+- Branch head cc63dda690b2490f72fda3f6b3bb6fc54e842870: **CI SUCCESS**, 1,551 tests across 130 test files; Supabase Edge Function type-check, D1 checks, TypeScript, build, Cron and Wrangler dry-run all passed.
+- Cloudflare PR preview build 5b15b143-b689-4c6c-8cc4-60fe58681fec: **SUCCESS**.
+- Main Cloudflare deploy workflow 52289660194: **SUCCESS**.
+- Production Worker version c88b0df0-a046-4a37-930a-ea9f3e66e60f.
+- Post-deploy D1/index checks: **SUCCESS**. All four production D1 databases are ready at 30/30 migrations with no missing tables.
+- No D1 migration was required for this feature.
+- No post-deploy EUROPA scan has yet populated shadow values for current fixtures. Run the next EUROPA scan to inspect actual per-fixture Elo shadow availability. The shadow remains excluded from live coupon decisions.
