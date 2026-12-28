@@ -180,7 +180,7 @@ export async function importD1PropLineOdds(
           selection: quote.selection,
           source_timestamps: quote.raw,
           observed_at: capturedAt,
-          archive_policy: quote.mappedMarket === "1X2"
+          archive_policy: fixtureScope === "global" && quote.mappedMarket === "1X2"
             ? "FIRST_CONFIRMED_PREMATCH_SNAPSHOT"
             : "REFRESHABLE_LIVE_MARKET_CACHE_ONLY",
         });
@@ -204,7 +204,8 @@ export async function importD1PropLineOdds(
         ));
         // G3 calibration is explicitly a 1X2 evidence gate. Other markets are
         // saved for live analysis/EV, but cannot enter the 1X2 immutable sample.
-        const finalSixHourSnapshotEligible = quote.mappedMarket === "1X2" &&
+        const finalSixHourSnapshotEligible = fixtureScope === "global" &&
+          quote.mappedMarket === "1X2" &&
           isGlobalG3FinalSixHourPrematchSnapshot({
           kickoff_at: String(match.kickoff_at ?? ""),
           price_timestamp: quote.priceTimestamp,
