@@ -72,9 +72,9 @@ function proplineList(value: unknown): Array<Record<string, unknown>> {
 
 /**
  * Optional GLOBAL-only odds fallback. PropLine's free tier supplies bulk soccer
- * odds with a published 1,000-request/day cap. We make one bulk request per
- * supported competition, honour source timestamps, and never query the browser
- * or expose the API key. No historic line-history endpoint is used on Free.
+ * odds with a published 1,000-request/day cap. One bulk request per supported
+ * competition retrieves 1X2, Double Chance, match totals and BTTS. Source
+ * timestamps are honoured; no browser query or historic endpoint is used.
  */
 export async function importD1PropLineOdds(
   apiKey: string,
@@ -142,7 +142,7 @@ export async function importD1PropLineOdds(
       // The endpoint is a one-call bulk snapshot for all upcoming games in the
       // competition. A 30-minute server freshness filter avoids pulling stale boards.
       const payload = await fetchPropLinePayload(
-        "/sports/" + encodeURIComponent(sportKey) + "/odds?markets=h2h&max_age=1800",
+        "/sports/" + encodeURIComponent(sportKey) + "/odds?markets=h2h,double_chance,totals,both_teams_to_score&max_age=1800",
         apiKey,
       );
       requests++;
@@ -160,7 +160,7 @@ export async function importD1PropLineOdds(
           bookmaker: quote.bookmaker,
           marketGroupId: quote.marketId,
           marketId: quote.marketId,
-          mappedMarket: "1X2",
+          mappedMarket: quote.mappedMarket,
           mappedSelection: quote.selection,
         });
         const rawQuote = JSON.stringify({
@@ -194,9 +194,12 @@ export async function importD1PropLineOdds(
           "soccer", quote.marketId, quote.marketId, quote.marketName,
           quote.selectionId, quote.selectionLabel, quote.selection, null, null,
           quote.odds, 0, "prematch", quote.priceTimestamp, capturedAt, capturedAt,
-          rawQuote, "1X2", quote.selection,
+          rawQuote, quote.mappedMarket, quote.selection,
         ));
-        const finalSixHourSnapshotEligible = isGlobalG3FinalSixHourPrematchSnapshot({
+        // G3 calibration is explicitly a 1X2 evidence gate. Other markets are
+        // saved for live analysis/EV, but cannot enter the 1X2 immutable sample.
+        const finalSixHourSnapshotEligible = quote.mappedMarket === "1X2" &&
+          isGlobalG3FinalSixHourPrematchSnapshot({
           kickoff_at: String(match.kickoff_at ?? ""),
           price_timestamp: quote.priceTimestamp,
           provider_polled_at: capturedAt,
@@ -211,7 +214,7 @@ export async function importD1PropLineOdds(
             bookmaker: quote.bookmaker,
             marketGroupId: quote.marketId,
             marketId: quote.marketId,
-            mappedMarket: "1X2",
+            mappedMarket: quote.mappedMarket,
             mappedSelection: quote.selection,
           });
           // One immutable quote is retained only after the provider's source
@@ -226,7 +229,7 @@ export async function importD1PropLineOdds(
           ).bind(
             snapshotId, match.owner_id, match.id, "PropLine", quote.fixtureId, quote.bookmaker,
             quote.odds, 0, "prematch", quote.priceTimestamp, capturedAt, capturedAt,
-            rawQuote, "1X2", quote.selection, "FINAL_6H_PREMATCH",
+            rawQuote, quote.mappedMarket, quote.selection, "FINAL_6H_PREMATCH",
           ));
         }
         matchedTargets.add(match.id);
