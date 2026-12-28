@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { constantTimeEqual, hashDevicePairingCode, hashPassword, randomDevicePairingCode, randomToken, sha256, verifyPassword } from "../../server/utils/d1-auth";
+import { constantTimeEqual, hashDevicePairingCode, hashPassword, PASSWORD_HASH_ITERATIONS, randomDevicePairingCode, randomToken, sha256, verifyPassword } from "../../server/utils/d1-auth";
 
 describe("D1 access-key authentication primitives", () => {
   afterEach(() => {
@@ -53,6 +53,11 @@ describe("D1 access-key authentication primitives", () => {
     expect(randomToken()).toHaveLength(43);
   });
   
+  it("uses the supported Cloudflare Workers PBKDF2 ceiling", () => {
+    expect(PASSWORD_HASH_ITERATIONS).toBe(100_000);
+    expect(PASSWORD_HASH_ITERATIONS).toBeLessThanOrEqual(100_000);
+  });
+
   it("hashes and verifies owner passwords with PBKDF2-SHA256", async () => {
     vi.stubGlobal("crypto", webcrypto as unknown as Crypto);
 

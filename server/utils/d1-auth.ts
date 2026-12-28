@@ -182,7 +182,10 @@ export async function hashDevicePairingCode(userId: string, code: string): Promi
   return sha256("moneyball-device-pair|" + userId + "|" + code);
 }
 
-const PASSWORD_HASH_ITERATIONS = 120_000;
+// Cloudflare Workers' WebCrypto PBKDF2 implementation rejects counts above 100,000.
+ // Keep this compatibility ceiling explicit; production deploy E2E must verify the
+ // actual Worker can derive and verify hashes with this value.
+ export const PASSWORD_HASH_ITERATIONS = 100_000;
 
 function randomSaltHex(byteLength = 16): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(byteLength)))
