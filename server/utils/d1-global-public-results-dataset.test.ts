@@ -46,9 +46,40 @@ describe("GLOBAL CC BY 4.0 public results dataset", () => {
 
   it("keeps Egypt and unsupported competitions out of the manifest", () => {
     const manifest = getGlobalResultsDatasetManifest();
-    expect(manifest.map(row => row.key)).toEqual(["india1", "kuwait", "korea1", "korea2", "thai1"]);
+    expect(manifest.map(row => row.key)).toEqual([
+      "india1", "kuwait", "korea1", "korea2", "thai1",
+      "brazil1-2024", "brazil2-2024", "china-2024", "japan1-2024",
+      "japan2-2024-2025", "saudi1-2025-26", "saudi2-2024-26", "morocco-2025-26",
+    ]);
     expect(manifest.some(row => /egypt/i.test(row.country + row.file + row.competition))).toBe(false);
     expect(manifest.every(row => row.country !== "Europe" && row.country !== "World")).toBe(true);
+    expect(manifest.every(row => row.country.toLowerCase() !== "egypt")).toBe(true);
+    expect(manifest.find(row => row.key === "brazil1-2024")).toMatchObject({
+      source_league_key: "brazil1",
+      season_labels: ["2024"],
+    });
+    expect(manifest.find(row => row.key === "saudi1-2025-26")).toMatchObject({
+      source_league_key: "saudi1",
+      season_labels: ["2025-2026"],
+    });
+  });
+
+  it("uses only the explicitly missing seasons so existing archive coverage is not duplicated", () => {
+    const brazil = getGlobalResultsDatasetManifest().find(row => row.key === "brazil1-2024")!;
+    const brazilCsv = [
+      "league,league_name,country,season,kickoff_utc,home_team,away_team,ht_result,home_goals,away_goals",
+      "brazil1,Serie A Betano,Brazil,2024,2024-04-13T21:00:00Z,Palmeiras,Flamengo,0:0,1,0",
+      "brazil1,Serie A Betano,Brazil,2025,2025-03-29T21:00:00Z,Palmeiras,Flamengo,0:0,1,0",
+    ].join("\\n");
+    expect(parseGlobalPublicResultsCsv(brazilCsv, brazil).map(row => row.season_label)).toEqual(["2024"]);
+
+    const saudi = getGlobalResultsDatasetManifest().find(row => row.key === "saudi1-2025-26")!;
+    const saudiCsv = [
+      "league,league_name,country,season,kickoff_utc,home_team,away_team,ht_result,home_goals,away_goals",
+      "saudi1,Saudi Professional League,Saudi Arabia,2024-2025,2024-08-22T18:00:00Z,Al Ahli SC,Al Hazem,1:0,2,0",
+      "saudi1,Saudi Professional League,Saudi Arabia,2025-2026,2025-08-22T18:00:00Z,Al Ahli SC,Al Hazem,1:0,2,0",
+    ].join("\\n");
+    expect(parseGlobalPublicResultsCsv(saudiCsv, saudi).map(row => row.season_label)).toEqual(["2025-2026"]);
   });
 
   it("imports one CSV per bounded batch and stores CC BY 4.0 provenance", async () => {
@@ -94,7 +125,7 @@ describe("GLOBAL CC BY 4.0 public results dataset", () => {
       ok: true,
       files_imported: 1,
       results_saved: 1,
-      expected_files: 5,
+      expected_files: 13,
       source_license: "CC BY 4.0",
     });
     expect(requested).toEqual([
@@ -103,6 +134,6 @@ describe("GLOBAL CC BY 4.0 public results dataset", () => {
     expect(sqlCalls.some(sql => sql.includes("INSERT INTO mb_global_public_results"))).toBe(true);
     expect(boundCalls.some(values => values.includes("Football Results Dataset by ddevetak") && values.includes("CC BY 4.0") &&
       values.includes("https://creativecommons.org/licenses/by/4.0/") &&
-      values.some(value => String(value).includes("Filtered to five allow-listed senior mens GLOBAL leagues")))).toBe(true);
+      values.some(value => String(value).includes("Filtered to thirteen allow-listed senior mens GLOBAL competitions")))).toBe(true);
   });
 });
