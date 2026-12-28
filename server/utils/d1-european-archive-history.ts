@@ -492,7 +492,7 @@ export async function readD1EuropeanArchiveHistory(
   const from = historyStartAt;
   const before = new Date(latestKickoff).toISOString();
   const includeGlobalPublicResults = sourceType === "GLOBAL_ARCHIVE";
-  const historyBindings: unknown[] = [...plan.countries, from, before, JSON.stringify(plan.search_entries)];
+  const historyBindings: Array<string | number | null> = [...plan.countries, from, before, JSON.stringify(plan.search_entries)];
   if (includeGlobalPublicResults) {
     historyBindings.push(...plan.countries, from, before, JSON.stringify(plan.search_entries));
   }
