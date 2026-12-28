@@ -23,6 +23,10 @@ results, for a combined candidate archive of 5,110 results. Each CSV file has a
 source league key and an exact season-label allow-list so overlapping seasons
 cannot duplicate fixtures already covered by OpenFootball.
 
+Production import progress verified on 2026-12-28: the India CSV has been
+imported successfully (247 results from two seasons). The other twelve dataset
+files remain in the resumable 15-minute queue.
+
 Only completed men's match results with valid full-time scores and an exact UTC
 kickoff timestamp are imported. Seasons beginning before 2024 are excluded.
 Egypt and all women's competitions are excluded. The import normalizes the CSV
