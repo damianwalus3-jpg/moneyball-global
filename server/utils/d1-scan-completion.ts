@@ -11,7 +11,9 @@ export interface D1ScanCompletion {
  * The scan_runs table predates browser odds pagination and records its detail
  * in the durable notes field. Parse that authoritative audit text so a client
  * cannot start coupon generation while the local browser is still fetching
- * pages or while a requested history batch is incomplete.
+ * odds pages. Team-history enrichment is a resumable optional supplement:
+ * every saved EUROPA candidate is independently checked against its own
+ * verified history counts and model coverage by the coupon writer.
  */
 export function readD1ScanCompletion(
   notesValue: unknown,
@@ -37,7 +39,10 @@ export function readD1ScanCompletion(
     oddsPagesFetched,
     oddsPagesTotal,
     analysisOnly,
-    automaticCouponGenerationReady: !analysisOnly && status === "completed" && oddsComplete && historyComplete,
+    // Partial browser history must not block recovery-triggered generation.
+    // The D1 coupon writer still rejects each candidate without sufficient
+    // verified history, model coverage, calibrated probability, fresh odds or EV.
+    automaticCouponGenerationReady: !analysisOnly && status === "completed" && oddsComplete,
   };
 }
 
