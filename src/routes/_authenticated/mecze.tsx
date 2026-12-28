@@ -732,6 +732,7 @@ async function importGlobalG3ManualCsv(){
      clearEuropeanHistoryContinuation(today);
     }else if(result.history_sync.teams_pending>0){
      markEuropeanHistoryContinuation(today);
+     setQuotaClock(Date.now());
      autoEuropeHistoryAttemptedSlot.current=today+":"+Math.floor(Date.now()/(15*60_000));
     }
    }
@@ -902,7 +903,7 @@ async function importGlobalG3ManualCsv(){
  useEffect(()=>{
   if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||autoScanAttemptedDate.current===today)return;
   autoScanAttemptedDate.current=today;
-  const resumeEuropeanHistory=hasPendingEuropeanHistoryContinuation(today);
+  const resumeEuropeanHistory=europeHistoryEnabled&&hasPendingEuropeanHistoryContinuation(today);
   if(shouldRunEuropeDailyScan(latestScanQuery.data,today)||resumeEuropeanHistory){
    const slotKey=today+":"+Math.floor(quotaClock/(15*60_000));
    autoEuropeHistoryAttemptedSlot.current=slotKey;
