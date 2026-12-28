@@ -1836,13 +1836,17 @@ export async function runD1DailyScan(
   throw new Error("Skan API-Football wstrzymany do "+next+": "+reason+". EUROPA pozostaje wstrzymana; GLOBAL może użyć niezależnego źródła terminarza.");
  }
 
- // Check the server-side scan lock BEFORE downloading more odds pages. This
- // avoids spending provider quota on a request that D1 is guaranteed to reject.
- const today=brusselsDateKey();
- const latestScan=await fetchD1LatestScanRun();
- const latestIsGlobal=String(latestScan?.source??"").includes("Global Beta");
- const latestMatchesScope=scanScope==="global"?latestIsGlobal:!latestIsGlobal;
- if(latestMatchesScope&&latestScan?.scan_date===today&&latestScan.status==="started"){
+ // Check the server-side lock for the exact target date/scope before
+ // downloading odds pages. EUROPA tomorrow has an independent D1 run and
+ // pagination cursor; it must not block or rewind today's EUROPA scan.
+ const latestScan=await fetchD1LatestScanRun(targetDate);
+ const latestSource=String(latestScan?.source??"");
+ const latestIsGlobal=latestSource.includes("Global Beta");
+ const latestIsTomorrow=latestSource.includes("Europe Tomorrow");
+ const latestMatchesScope=tomorrowAnalysisOnly
+  ?latestIsTomorrow
+  :scanScope==="global"?latestIsGlobal:!latestIsGlobal&&!latestIsTomorrow;
+ if(latestMatchesScope&&latestScan?.scan_date===targetDate&&latestScan.status==="started"){
   const startedAt=Date.parse(latestScan.started_at);
   const elapsed=Date.now()-startedAt;
   if(Number.isFinite(startedAt)&&elapsed>=0&&elapsed<10*60*1000){
@@ -1851,10 +1855,10 @@ export async function runD1DailyScan(
   }
  }
  reconcileBrowserApiFootballOddsCursor({
-  date:today,
+  date:targetDate,
   status:latestMatchesScope?latestScan?.status??"": "",
   notes:latestMatchesScope?latestScan?.notes??null:null,
-  scope:scanScope,
+  scope:providerScope,
  });
 
  // The provider fetch writes its page cursor incrementally. Treat that cursor
