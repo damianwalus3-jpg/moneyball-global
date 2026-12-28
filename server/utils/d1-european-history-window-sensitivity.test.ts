@@ -31,8 +31,8 @@ function teamHistory(
       id: "EUROPEAN_ARCHIVE:" + fixtureId + ":" + team + ":" + year + ":" + index,
       league_id: -39,
       country: "England",
-      home_team: isHome ? team : "Opponent " + team + " " + year + " " + index,
-      away_team: isHome ? "Opponent " + team + " " + year + " " + index : team,
+      home_team: isHome ? team : "Opponent " + fixtureId + " " + year + " " + index,
+      away_team: isHome ? "Opponent " + fixtureId + " " + year + " " + index : team,
       kickoff_at: kickoff,
       home_score: index % 3 === 0 ? 2 : 1,
       away_score: index % 3 === 0 ? 0 : 1,
@@ -43,8 +43,8 @@ function teamHistory(
 
 describe("EUROPA history window sensitivity", () => {
   it("uses the same ten-match live gate for 2025 and 2024+ windows, and identifies new fixtures made analyzable by 2024 history", () => {
-    const targetWith2025Depth = makeTarget(-9001, "Arsenal", "Chelsea");
-    const targetNeeds2024History = makeTarget(-9002, "Liverpool", "Everton");
+    const targetWith2025Depth = makeTarget(-9002, "Arsenal", "Chelsea");
+    const targetNeeds2024History = makeTarget(-9001, "Liverpool", "Everton");
     const historyByTarget = new Map<number, HistoricalMatchRow[]>([
       [targetWith2025Depth.fixture_id, [
         ...teamHistory(targetWith2025Depth.fixture_id, targetWith2025Depth.home_team, 2025, 10),
