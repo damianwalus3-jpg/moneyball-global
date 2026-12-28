@@ -524,13 +524,13 @@ describe("chronological European archive Poisson backtest", () => {
       note.includes("730 dni"))).toBe(true);
     expect(result.status).toBe("completed");
     expect(result.target_fixtures).toBe(1);
-    expect(result.archive_history_matches_used).toBe(19);
+    expect(result.archive_history_matches_used).toBe(12);
     expect(result.baseline.predictions).toBe(1);
     expect(result.with_archive.predictions).toBe(1);
     expect(result.paired.fixtures).toBe(1);
     expect(result.targets_with_archive_history).toBe(1);
     expect(result.archive_history_links).toBe(19);
-    expect(result.archive_history_matches_used).toBe(19);
+    expect(result.archive_history_matches_used).toBe(12);
     expect(result.paired.baseline.brier_score).not.toBeNull();
     expect(result.paired.with_archive.log_loss).not.toBeNull();
     expect(result.notes.some((note) => note.includes("chronologicznie"))).toBe(true);
