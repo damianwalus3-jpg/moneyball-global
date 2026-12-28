@@ -555,7 +555,7 @@ export function parsePropLineBulkOdds(
   // Traditional sportsbooks only: exclude DFS, exchanges, prediction markets,
   // copy-books and sweepstakes entries.
   const traditionalSportsbooks = new Set([
-    "admiralbet", "admiralbet_de", "ballybet", "bet105", "bet9ja", "bet99",
+    "admiralbet", "admiralbet_de", "ballybet", "bet105", "bet365", "bet9ja", "bet99",
     "betathome", "betclic", "betclic_pt", "betmgm", "betonlineag", "betparx",
     "betr_au", "betrivers", "betus", "betway_za", "betika", "betpoint",
     "bovada", "caesars", "codere", "coderemx", "danskespil", "draftkings",
