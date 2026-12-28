@@ -355,7 +355,7 @@ describe("browser-direct API-Football scan transport", () => {
     expect(result.scan_id).toBe("scan-1");
     expect(fetchMock).toHaveBeenCalledTimes(7);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest?date=" + scanDate);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest?date=" + scanDate + "&scope=europe");
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures?date=" + scanDate);
     expect(String(fixturesUrl)).not.toContain("from=");
@@ -721,7 +721,7 @@ describe("independent GLOBAL scan quota isolation", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest?date=" + scanDate);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest?date=" + scanDate + "&scope=global");
     const [fixtureUrl, fixtureInit] = fetchMock.mock.calls[2] as [string, RequestInit];
         expect(String(fixtureUrl)).toContain("v3.football.api-sports.io/fixtures?date=" + scanDate);
     expect(String(fixtureUrl)).not.toContain("from=");
