@@ -7,6 +7,7 @@ export interface CouponMarketCalibrationRow {
   settlement_status: string;
   verified: boolean | number;
   created_at: string | null;
+  settled_at?: string | null;
   source_class?: string | null;
   competition?: string | null;
   country?: string | null;
@@ -180,6 +181,7 @@ export function buildCouponMarketCalibrationProfiles(
     const probability = finiteProbability(row.probability);
     const status = normalizedKey(row.settlement_status).toLowerCase();
     const createdAt = Date.parse(String(row.created_at ?? ""));
+    const settledAt = Date.parse(String(row.settled_at ?? row.created_at ?? ""));
     const market = normalizedKey(row.market);
     const selection = normalizedKey(row.selection);
     const competition = normalizedCompetition(row.competition);
@@ -189,7 +191,8 @@ export function buildCouponMarketCalibrationProfiles(
         !isVerified(row.verified) || (status !== "won" && status !== "lost") ||
         sourceClass !== "MODEL" ||
         !hasCouponEligibleEuropeanCalibrationEvidence(row.data_coverage) ||
-        !Number.isFinite(createdAt) || createdAt >= nowMs || createdAt < cutoff) continue;
+        !Number.isFinite(createdAt) || createdAt >= nowMs ||
+        !Number.isFinite(settledAt) || settledAt >= nowMs || settledAt < cutoff) continue;
 
     const key = [row.match_id, market, selection].join("|");
     const current = latest.get(key);
