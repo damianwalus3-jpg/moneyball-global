@@ -637,7 +637,7 @@ export default defineHandler(async event => {
           source_class: "MODEL",
         };
         const before = target ? {
-          probability: target.probability,
+          probability: target["probability"],
           confidence: target.confidence,
           verdict: target.verdict,
           rationale: target.rationale,
