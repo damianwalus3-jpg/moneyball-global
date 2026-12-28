@@ -45,6 +45,7 @@ import {
   isKickoffToday,
 } from "../../../../../src/lib/domain";
 import { brusselsDayKey } from "../../../../../src/lib/time";
+import { classifyD1ApiFootballCooldownReadError, getSafeD1ApiFootballCooldownErrorDetail } from "../../../../utils/d1-api-football-circuit-breaker";
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 
 const MODEL_VERSION = "MONEYBALL D1 POISSON 1.0";
@@ -436,6 +437,7 @@ export default defineHandler(async event => {
     return jsonResponse({ ok: false, error: "D1_SHARD_BINDING_UNAVAILABLE" }, 503);
   }
 
+  let diagnosticStage = "SESSION_LOOKUP";
   try {
     const user = await getSessionUser(db, request);
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
@@ -446,6 +448,7 @@ export default defineHandler(async event => {
     const nowMs = Date.now();
     const now = new Date(nowMs).toISOString();
     const today = brusselsDayKey(new Date(nowMs));
+    diagnosticStage = "SCAN_RUN_LOOKUP";
     const scan = await db.prepare(
       "SELECT id,source,status,scan_date,notes FROM scan_runs WHERE owner_id=? AND id=? LIMIT 1",
     ).bind(user.id, scanRunId).first<Record<string, unknown>>();
@@ -456,6 +459,7 @@ export default defineHandler(async event => {
       return jsonResponse({ ok: false, error: "EUROPE_SCAN_NOT_READY" }, 409);
     }
 
+    diagnosticStage = "MATCHES_QUERY";
     const matchResult = await db.prepare(D1_MATCHES_SELECT)
       .bind(user.id, today, today).all<Record<string, unknown>>();
     const matches = (matchResult.results ?? [])
@@ -478,17 +482,27 @@ export default defineHandler(async event => {
       { name: "a", db: predictionsA },
       { name: "b", db: predictionsB },
     ];
-    const [ownerHistory, archiveHistory, predictionRows] = await Promise.all([
-      readVerifiedHistory(db, user.id),
-      readD1EuropeanArchiveHistory(db, matches, "EUROPEAN_ARCHIVE", EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM),
-      readPredictionRows(stores, user.id, matchIds),
-    ]);
+    // Serialize the main-D1 history reads. This endpoint runs immediately
+    // after a scan in some flows; launching the owner history, archive CTE and
+    // main prediction-shard read concurrently can exceed the shared D1
+    // resource window even though every query is individually bounded.
+    diagnosticStage = "OWNER_VERIFIED_HISTORY";
+    const ownerHistory = await readVerifiedHistory(db, user.id);
+    diagnosticStage = "EUROPEAN_ARCHIVE_HISTORY";
+    const archiveHistory = await readD1EuropeanArchiveHistory(
+      db, matches, "EUROPEAN_ARCHIVE", EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+    );
+    diagnosticStage = "PENDING_PREDICTIONS_QUERY";
+    const predictionRows = await readPredictionRows(stores, user.id, matchIds);
     const mergedHistory = mergeEuropeanArchiveHistory(ownerHistory, archiveHistory.rows);
     const history = mergedHistory.rows;
+    diagnosticStage = "CURRENT_QUOTES_QUERY";
     const currentQuotes = await readCurrentQuotes(oddsDb, user.id, matchIds, nowMs);
+    diagnosticStage = "COUPON_LINKS_QUERY";
     const linkedPredictionIds = await readCouponLinkedPredictionIds(
       db, user.id, predictionRows.map(row => row.id),
     );
+    diagnosticStage = "REBUILD_PREDICTIONS";
     const predictionsByKey = new Map<string, Array<PredictionRow & { storage: PredictionStore["name"] }>>();
     const placeholdersByMatchMarket = new Map<string, Array<PredictionRow & { storage: PredictionStore["name"] }>>();
     for (const row of predictionRows) {
@@ -722,6 +736,7 @@ export default defineHandler(async event => {
     }
 
     for (const store of stores) {
+      diagnosticStage = "WRITE_PREDICTIONS_" + store.name.toUpperCase();
       const batch = statementsByStore[store.name];
       for (let offset = 0; offset < batch.length; offset += 40) {
         const slice = batch.slice(offset, offset + 40);
@@ -747,9 +762,18 @@ export default defineHandler(async event => {
       updated_at: now,
     });
   } catch (error) {
+    const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
+    const diagnosticDetail = getSafeD1ApiFootballCooldownErrorDetail(error);
     console.error("[d1-europa-coupon-evidence] refresh failed", {
-      error: error instanceof Error ? error.message : String(error),
+      stage: diagnosticStage,
+      diagnostic_code: diagnosticCode,
+      diagnostic_detail: diagnosticDetail,
     });
-    return jsonResponse({ ok: false, error: "EUROPA_EVIDENCE_REFRESH_FAILED" }, 503);
+    return jsonResponse({
+      ok: false,
+      error: "EUROPA_EVIDENCE_REFRESH_FAILED",
+      diagnostic_stage: diagnosticStage,
+      diagnostic_code: diagnosticCode,
+    }, 503);
   }
 });
