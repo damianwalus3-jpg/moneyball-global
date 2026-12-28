@@ -1702,7 +1702,8 @@ export async function fetchD1MatchPage(date?: string, scope?: "europe"|"europe_t
  const params=new URLSearchParams();
  if(date)params.set("date",date);
  if(scope)params.set("scope",scope);
- const suffix=params.size?"?"+params.toString():"";
+ const query=params.toString();
+ const suffix=query?"?"+query:"";
  return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches"+suffix);
 }
 export interface D1ApiFootballCooldown {
