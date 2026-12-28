@@ -490,8 +490,19 @@ export async function runD1GlobalG3ApiFootballOddsHistoryImport(
   action: "status" | "step" = "step",
 ): Promise<D1GlobalG3ApiFootballOddsHistoryResponse> {
   const endpoint = "/api/d1/scan/global-g3-apifootball-history";
+  const localKey = readBrowserApiFootballKey();
+  if (action === "status") {
+    const status = await d1Request<D1ApiEnvelope & D1GlobalG3ApiFootballOddsHistoryResponse>(
+      endpoint,
+      { method: "POST", body: JSON.stringify({ action }) },
+    );
+    return {
+      ...status,
+      key_configured: status.key_configured || Boolean(localKey),
+      ...(localKey ? { browser_transport: "device_direct" as const } : {}),
+    };
+  }
   if (action === "step") {
-    const localKey = readBrowserApiFootballKey();
     if (localKey) {
       const targetPage = await d1Request<D1ApiEnvelope & {
         ok: boolean;
@@ -505,6 +516,13 @@ export async function runD1GlobalG3ApiFootballOddsHistoryImport(
         body: JSON.stringify({ action: "targets" }),
       });
       const targets = Array.isArray(targetPage.targets) ? targetPage.targets : [];
+      if (targetPage.ok && Number(targetPage.targets_pending ?? targets.length) === 0) {
+        const status = await d1Request<D1ApiEnvelope & D1GlobalG3ApiFootballOddsHistoryResponse>(
+          endpoint,
+          { method: "POST", body: JSON.stringify({ action: "status" }) },
+        );
+        return { ...status, key_configured: true, browser_transport: "device_direct" };
+      }
       if (targets.length > 0) {
         const batch = await fetchBrowserApiFootballHistoryBatch(
           targets.map(target => target.external_id),
