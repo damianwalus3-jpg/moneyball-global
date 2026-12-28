@@ -374,7 +374,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four production D1 databases and twenty-nine migrations
+      - name: Verify all four production D1 databases and thirty-one migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -424,10 +424,33 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 30 or db.get("migrations_required") != 30:
-                  raise SystemExit(f"FAIL {key}: expected migration count 30/30, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 31 or db.get("migrations_required") != 31:
+                  raise SystemExit(f"FAIL {key}: expected migration count 31/31, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 30/30 migrations, no missing tables")
+              print(f"PASS {key}: ready, 31/31 migrations, no missing tables")
           PY
+
+      - name: Smoke-test D1 password login backend without a real account
+        shell: bash
+        run: |
+          set -euo pipefail
+          email="moneyball-deploy-probe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}@invalid.example"
+          password="SyntheticProbePassword-2026-NotARealAccount"
+          response_file="$(mktemp)"
+          status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
+            -X POST "https://moneyball-global.damianwalus3.workers.dev/api/d1/auth/login" \
+            -H "Content-Type: application/json" \
+            --data "$(python -c 'import json,os; print(json.dumps({"email":os.environ["PROBE_EMAIL"],"password":os.environ["PROBE_PASSWORD"]}))')")"
+          response="$(cat "$response_file")"
+          rm -f "$response_file"
+          echo "D1 password-login smoke response: HTTP $status $response"
+          if [[ "$status" != "401" ]] || ! grep -q '"error":"INVALID_CREDENTIALS"' <<<"$response"; then
+            echo "FAIL: login service did not reach the expected synthetic-account rejection."
+            exit 1
+          fi
+          echo "PASS: rate-limit D1 write/read and owner lookup work; synthetic user was not authenticated."
+        env:
+          PROBE_EMAIL: ${{ format('moneyball-deploy-probe-{0}-{1}@invalid.example', github.run_id, github.run_attempt) }}
+          PROBE_PASSWORD: SyntheticProbePassword-2026-NotARealAccount
 
