@@ -1707,8 +1707,8 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
  // as a transaction: restore it if D1 rejects or fails to commit this payload.
  const cursorBefore=snapshotBrowserApiFootballOddsCursor(scanScope);
  try{
-  // API history requests are available only as an explicit manual Global Beta opt-in.
-  // Normal Europe scanning and automatic daily runs never request per-team history here.
+  // Per-team history is an explicit manual opt-in for both scopes.
+  // Daily automatic scans do not spend extra provider requests on history.
   const providerInput=await prepareBrowserApiFootballScanInput(
    undefined,undefined,includeTeamHistory,scanScope,
   );
