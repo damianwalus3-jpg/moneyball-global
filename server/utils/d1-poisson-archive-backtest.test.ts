@@ -86,6 +86,18 @@ function ownerHistory(): HistoricalMatchRow[] {
     { id: "c2", home_team: "Chelsea", away_team: "Newcastle", country: "England", kickoff_at: "2026-11-24T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
     { id: "c3", home_team: "Brighton", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-17T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "OWNER_VERIFIED" },
     { id: "c4", home_team: "Chelsea", away_team: "Aston Villa", country: "England", kickoff_at: "2026-11-10T18:00:00.000Z", home_score: 1, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "a5", home_team: "Arsenal", away_team: "Leeds", country: "England", kickoff_at: "2026-10-31T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "a6", home_team: "Sunderland", away_team: "Arsenal", country: "England", kickoff_at: "2026-10-24T18:00:00.000Z", home_score: 1, away_score: 2, source_type: "OWNER_VERIFIED" },
+    { id: "a7", home_team: "Arsenal", away_team: "Burnley", country: "England", kickoff_at: "2026-10-17T18:00:00.000Z", home_score: 3, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "a8", home_team: "Fulham", away_team: "Arsenal", country: "England", kickoff_at: "2026-10-10T18:00:00.000Z", home_score: 0, away_score: 2, source_type: "OWNER_VERIFIED" },
+    { id: "a9", home_team: "Arsenal", away_team: "Wolves", country: "England", kickoff_at: "2026-10-03T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "a10", home_team: "Arsenal", away_team: "West Brom", country: "England", kickoff_at: "2026-09-26T18:00:00.000Z", home_score: 1, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "c5", home_team: "Chelsea", away_team: "West Ham", country: "England", kickoff_at: "2026-10-30T18:00:00.000Z", home_score: 2, away_score: 1, source_type: "OWNER_VERIFIED" },
+    { id: "c6", home_team: "Burnley", away_team: "Chelsea", country: "England", kickoff_at: "2026-10-23T18:00:00.000Z", home_score: 0, away_score: 2, source_type: "OWNER_VERIFIED" },
+    { id: "c7", home_team: "Chelsea", away_team: "Leeds", country: "England", kickoff_at: "2026-10-16T18:00:00.000Z", home_score: 3, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "c8", home_team: "Sunderland", away_team: "Chelsea", country: "England", kickoff_at: "2026-10-09T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "OWNER_VERIFIED" },
+    { id: "c9", home_team: "Chelsea", away_team: "Everton", country: "England", kickoff_at: "2026-10-02T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "OWNER_VERIFIED" },
+    { id: "c10", home_team: "Chelsea", away_team: "Wolves", country: "England", kickoff_at: "2026-09-25T18:00:00.000Z", home_score: 1, away_score: 0, source_type: "OWNER_VERIFIED" },
     // This later result must never be allowed into a 10 December forecast.
     { id: "future", home_team: "Arsenal", away_team: "Manchester City", country: "England", kickoff_at: "2026-12-11T18:00:00.000Z", home_score: 0, away_score: 5, source_type: "OWNER_VERIFIED" },
   ];
@@ -101,6 +113,16 @@ function archiveHistory(): HistoricalMatchRow[] {
     { id: "EUROPEAN_ARCHIVE:106", home_team: "Leicester", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-28T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
     { id: "EUROPEAN_ARCHIVE:107", home_team: "Chelsea", away_team: "Ipswich", country: "England", kickoff_at: "2026-11-21T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
     { id: "EUROPEAN_ARCHIVE:108", home_team: "Nottingham Forest", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-14T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:111", home_team: "Arsenal", away_team: "Leeds", country: "England", kickoff_at: "2026-10-31T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:112", home_team: "Sunderland", away_team: "Arsenal", country: "England", kickoff_at: "2026-10-24T18:00:00.000Z", home_score: 1, away_score: 2, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:113", home_team: "Arsenal", away_team: "Burnley", country: "England", kickoff_at: "2026-10-17T18:00:00.000Z", home_score: 3, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:114", home_team: "Fulham", away_team: "Arsenal", country: "England", kickoff_at: "2026-10-10T18:00:00.000Z", home_score: 0, away_score: 2, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:115", home_team: "Arsenal", away_team: "Wolves", country: "England", kickoff_at: "2026-10-03T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:116", home_team: "Chelsea", away_team: "West Ham", country: "England", kickoff_at: "2026-10-30T18:00:00.000Z", home_score: 2, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:117", home_team: "Burnley", away_team: "Chelsea", country: "England", kickoff_at: "2026-10-23T18:00:00.000Z", home_score: 0, away_score: 2, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:118", home_team: "Chelsea", away_team: "Leeds", country: "England", kickoff_at: "2026-10-16T18:00:00.000Z", home_score: 3, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:119", home_team: "Sunderland", away_team: "Chelsea", country: "England", kickoff_at: "2026-10-09T18:00:00.000Z", home_score: 0, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
+    { id: "EUROPEAN_ARCHIVE:120", home_team: "Chelsea", away_team: "Everton", country: "England", kickoff_at: "2026-10-02T18:00:00.000Z", home_score: 2, away_score: 0, source_type: "EUROPEAN_ARCHIVE" },
     // A prior head-to-head fixture appears in both teams' form but is counted once.
     { id: "EUROPEAN_ARCHIVE:110", home_team: "Arsenal", away_team: "Chelsea", country: "England", kickoff_at: "2026-11-07T18:00:00.000Z", home_score: 1, away_score: 1, source_type: "EUROPEAN_ARCHIVE" },
     // Same fixture as the target must be removed by the strict kickoff cutoff.
@@ -443,7 +465,7 @@ describe("chronological European archive Poisson backtest", () => {
     const baseline = buildSyntheticLimitedArchiveBaseline(
       [target],
       new Map([[target.fixture_id, archiveHistory()]]),
-      4,
+      10,
     );
     const rows = baseline.get(target.fixture_id) ?? [];
     const homeAppearances = rows.filter((row) =>
@@ -453,9 +475,9 @@ describe("chronological European archive Poisson backtest", () => {
       row.home_team === target.away_team || row.away_team === target.away_team
     ).length;
 
-    expect(rows).toHaveLength(8);
-    expect(homeAppearances).toBe(4);
-    expect(awayAppearances).toBe(4);
+    expect(rows).toHaveLength(19);
+    expect(homeAppearances).toBe(10);
+    expect(awayAppearances).toBe(10);
     expect(rows.every((row) => row.source_type === "OWNER_VERIFIED")).toBe(true);
     expect(rows.every((row) => Date.parse(row.kickoff_at ?? "") < Date.parse(target.kickoff_at))).toBe(true);
     expect(rows.some((row) => row.id === "EUROPEAN_ARCHIVE:9001")).toBe(false);
@@ -465,7 +487,7 @@ describe("chronological European archive Poisson backtest", () => {
   it("produces a paired synthetic limited-history versus full-archive comparison", () => {
     const target = { ...TARGET };
     const archive = new Map([[target.fixture_id, archiveHistory()]]);
-    const baselineHistoryByTarget = buildSyntheticLimitedArchiveBaseline([target], archive, 4);
+    const baselineHistoryByTarget = buildSyntheticLimitedArchiveBaseline([target], archive, 10);
     const result = evaluateChronologicalEuropeanArchiveBacktest({
       targets: [target],
       ownerHistory: [],
@@ -502,13 +524,13 @@ describe("chronological European archive Poisson backtest", () => {
       note.includes("730 dni"))).toBe(true);
     expect(result.status).toBe("completed");
     expect(result.target_fixtures).toBe(1);
-    expect(result.archive_history_matches_used).toBe(9);
+    expect(result.archive_history_matches_used).toBe(19);
     expect(result.baseline.predictions).toBe(1);
     expect(result.with_archive.predictions).toBe(1);
     expect(result.paired.fixtures).toBe(1);
     expect(result.targets_with_archive_history).toBe(1);
-    expect(result.archive_history_links).toBe(9);
-    expect(result.archive_history_matches_used).toBe(9);
+    expect(result.archive_history_links).toBe(19);
+    expect(result.archive_history_matches_used).toBe(19);
     expect(result.paired.baseline.brier_score).not.toBeNull();
     expect(result.paired.with_archive.log_loss).not.toBeNull();
     expect(result.notes.some((note) => note.includes("chronologicznie"))).toBe(true);
