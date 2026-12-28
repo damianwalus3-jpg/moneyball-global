@@ -6,6 +6,10 @@ export interface GlobalResultsDatasetLeague {
   file: string;
   country: string;
   competition: string;
+  /** Optional upstream CSV id when one source file contributes multiple season-scoped rows. */
+  source_league_key?: string;
+  /** Exact season labels to avoid duplicate rows already covered by another public archive. */
+  season_labels?: readonly string[];
 }
 
 export interface GlobalPublicResultRow {
@@ -39,7 +43,7 @@ const SOURCE_KEY = "football-results-dataset";
 const SOURCE_NAME = "Football Results Dataset by ddevetak";
 const SOURCE_LICENSE = "CC BY 4.0" as const;
 const SOURCE_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
-const SOURCE_MODIFICATIONS = "Filtered to five allow-listed senior mens GLOBAL leagues and seasons starting in 2024; normalized to UTC full-time result rows.";
+const SOURCE_MODIFICATIONS = "Filtered to thirteen allow-listed senior mens GLOBAL competitions and exact non-overlapping seasons starting in 2024; normalized to UTC full-time result rows.";
 const IMPORT_DATASET = "football_results_dataset_cc_by4_global_v1";
 const RAW_BASE = "https://raw.githubusercontent.com/ddevetak/football-results-dataset/main/";
 const MAX_FILES_PER_RUN = 1;
@@ -51,6 +55,16 @@ const GLOBAL_RESULTS_LEAGUES: GlobalResultsDatasetLeague[] = [
   { key: "korea1", file: "leagues/south-korea-k-league-1.csv", country: "South Korea", competition: "K League 1" },
   { key: "korea2", file: "leagues/south-korea-k-league-2.csv", country: "South Korea", competition: "K League 2" },
   { key: "thai1", file: "leagues/thailand-thai-league-1.csv", country: "Thailand", competition: "Thai League 1" },
+  // These are exact missing season windows. Seasons already present in OpenFootball
+  // are intentionally excluded so the same fixture cannot be counted twice.
+  { key: "brazil1-2024", source_league_key: "brazil1", season_labels: ["2024"], file: "leagues/brazil-serie-a-betano.csv", country: "Brazil", competition: "Brasileirão Série A" },
+  { key: "brazil2-2024", source_league_key: "brazil2", season_labels: ["2024"], file: "leagues/brazil-serie-b-superbet.csv", country: "Brazil", competition: "Brasileirão Série B" },
+  { key: "china-2024", source_league_key: "china", season_labels: ["2024"], file: "leagues/china-super-league.csv", country: "China", competition: "Chinese Super League" },
+  { key: "japan1-2024", source_league_key: "japan1", season_labels: ["2024"], file: "leagues/japan-j1-league.csv", country: "Japan", competition: "J1 League" },
+  { key: "japan2-2024-2025", source_league_key: "japan2", season_labels: ["2024", "2025"], file: "leagues/japan-j2-league.csv", country: "Japan", competition: "J2 League" },
+  { key: "saudi1-2025-26", source_league_key: "saudi1", season_labels: ["2025-2026"], file: "leagues/saudi-arabia-saudi-professional-league.csv", country: "Saudi Arabia", competition: "Saudi Pro League" },
+  { key: "saudi2-2024-26", source_league_key: "saudi2", season_labels: ["2024-2025", "2025-2026"], file: "leagues/saudi-arabia-division-1.csv", country: "Saudi Arabia", competition: "Saudi First Division League" },
+  { key: "morocco-2025-26", source_league_key: "morocco", season_labels: ["2025-2026"], file: "leagues/morocco-botola-pro.csv", country: "Morocco", competition: "Botola Pro" },
 ];
 
 function safeString(value: unknown): string {
@@ -150,12 +164,12 @@ export function parseGlobalPublicResultsCsv(
 
   for (const record of records.slice(1)) {
     if (record.length < headers.length) continue;
-    if (safeString(value(record, "league")) !== league.key ||
+    if (safeString(value(record, "league")) !== (league.source_league_key ?? league.key) ||
         safeString(value(record, "country")) !== league.country ||
         league.country.toLowerCase() === "egypt") continue;
 
     const season = parseSeason(value(record, "season"));
-    if (!season) continue;
+    if (!season || (league.season_labels && !league.season_labels.includes(season.label))) continue;
     const kickoff = safeString(value(record, "kickoff_utc"));
     // The upstream CSV uses second-precision UTC (..:ssZ), without
     // milliseconds. Accept that exact contract and canonical .sssZ values too.
@@ -351,6 +365,14 @@ export async function runD1GlobalPublicResultsDatasetBatch(
     ).bind(IMPORT_DATASET, league.key, GLOBAL_RESULTS_LEAGUES.length, nowIso).run();
     break;
   }
+
+  // Update row-level transformation metadata when the allow-list grows. This
+  // keeps already imported records attributed to the same current 13-dataset
+  // source policy without refetching or rewriting their scores/kickoff values.
+  await db.prepare(
+    "UPDATE mb_global_public_results SET source_modifications=? " +
+    "WHERE source_key=? AND source_modifications<>?",
+  ).bind(SOURCE_MODIFICATIONS, SOURCE_KEY, SOURCE_MODIFICATIONS).run();
 
   const completed = GLOBAL_RESULTS_LEAGUES.filter(league => freshComplete(league));
   summary.completed_files = completed.length;
