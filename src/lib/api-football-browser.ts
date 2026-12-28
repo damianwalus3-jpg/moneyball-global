@@ -3,6 +3,7 @@ import { isEuropeanFootballCountry } from "../../supabase/functions/_shared/geog
 import { validateApiFootballPaginationPage } from "./api-football-pagination";
 
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
+import { hasSupportedApiFootballMarketQuote } from "./api-football-odds-mapping";
 
 const STORAGE_KEY = "moneyball.apiFootball.browserKey.v1";
 const API_BASE = "https://v3.football.api-sports.io";
@@ -1810,16 +1811,29 @@ function getFixtureOddsProbeCandidates(
   existingOdds: Array<Record<string, unknown>>,
   nowMs = Date.now(),
 ): Array<{ id: number; date: string }> {
-  const existingByFixture = new Map<string, Record<string, unknown>>();
+  // Consider only the newest provider update for each fixture. Some pages can
+  // split equal-timestamp bookmaker groups, so combine supported-market
+  // presence only within that exact update snapshot.
+  const existingByFixture = new Map<string, {
+    updateMs: number | null;
+    hasSupportedMarketQuote: boolean;
+  }>();
   for (const item of existingOdds) {
     const fixture = asFixtureRecord(item["fixture"]) ? item["fixture"] : {};
     const id = String(fixture["id"] ?? "");
     if (!id) continue;
+    const parsedUpdate = Date.parse(String(item["update"] ?? ""));
+    const incomingUpdate = Number.isFinite(parsedUpdate) ? parsedUpdate : null;
+    const incomingHasSupportedQuote = hasSupportedApiFootballMarketQuote(item);
     const current = existingByFixture.get(id);
-    const currentUpdate = Date.parse(String(current?.["update"] ?? ""));
-    const incomingUpdate = Date.parse(String(item["update"] ?? ""));
-    if (!current || (Number.isFinite(incomingUpdate) && (!Number.isFinite(currentUpdate) || incomingUpdate > currentUpdate))) {
-      existingByFixture.set(id, item);
+    if (!current || (incomingUpdate != null &&
+        (current.updateMs == null || incomingUpdate > current.updateMs))) {
+      existingByFixture.set(id, {
+        updateMs: incomingUpdate,
+        hasSupportedMarketQuote: incomingHasSupportedQuote,
+      });
+    } else if (incomingUpdate === current.updateMs) {
+      current.hasSupportedMarketQuote ||= incomingHasSupportedQuote;
     }
   }
 
@@ -1834,9 +1848,8 @@ function getFixtureOddsProbeCandidates(
         !Number.isFinite(kickoff) || kickoff <= nowMs ||
         !["NS", "TBD"].includes(status)) return [];
     const existing = existingByFixture.get(String(id));
-    const bookmakers = Array.isArray(existing?.["bookmakers"]) ? existing["bookmakers"] as unknown[] : [];
-    const update = Date.parse(String(existing?.["update"] ?? ""));
-    const fresh = bookmakers.length > 0 && Number.isFinite(update) &&
+    const update = existing?.updateMs ?? null;
+    const fresh = existing?.hasSupportedMarketQuote === true && update != null &&
       update <= nowMs && nowMs - update <= MAX_FRESH_BOOKMAKER_ODDS_AGE_MS;
     if (fresh) return [];
     return [{ id, date: String(fixture["date"] ?? "") }];
