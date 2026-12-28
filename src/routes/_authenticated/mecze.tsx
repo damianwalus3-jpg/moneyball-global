@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, refreshD1EuropeanCouponEvidence, type D1EuropeanCouponEvidenceRefreshResult, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, getCouponCandidateDecisionProbability, COUPON_MARKET_CALIBRATION_POLICY, type CouponProbabilityDecision } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
@@ -113,6 +113,7 @@ type StoredAutomaticCouponReport = AutomaticCouponReport & {
  date: string;
  generated_at: string;
  scan_run_id: string | null;
+ evidence_refresh?: D1EuropeanCouponEvidenceRefreshResult;
  error?: string;
 };
 type CouponPageSnapshot = Awaited<ReturnType<typeof fetchD1CouponPageData>>;
@@ -817,6 +818,16 @@ async function importGlobalG3ManualCsv(){
   const attemptKey=scope+":"+today+":"+(scanRunId??"latest")+(bootstrapG6?":g6-bootstrap":"");
   autoCouponInFlight.current=true;
   try{
+   let evidenceRefresh:D1EuropeanCouponEvidenceRefreshResult|undefined;
+   if(scope==="europe"&&scanRunId&&!bootstrapG6){
+    // Rebuild only today's pending EUROPA predictions from verified history
+    // and already stored fresh D1 provider prices. This makes later history/odds
+    // imports visible to the generator without re-fetching fixtures or API pages.
+    evidenceRefresh=await refreshD1EuropeanCouponEvidence(scanRunId);
+    if(evidenceRefresh.predictions_refreshed>0||evidenceRefresh.predictions_created>0){
+     await client.invalidateQueries({queryKey:["live-d1-match-page"]});
+    }
+   }
    const sourcePage=await fetchD1CouponPageData();
    const sourceFingerprint=automaticCouponDataFingerprint(sourcePage,scope);
    // Re-run the same completed scan only when its D1 evidence materially changes.
@@ -833,7 +844,7 @@ async function importGlobalG3ManualCsv(){
    }
    if(generated.diagnostics.write_rejections["RETRY_REQUIRED"]!==1)autoCouponAttemptedData.current.set(attemptKey,finalFingerprint);
    else autoCouponAttemptedData.current.delete(attemptKey);
-   const stored:StoredAutomaticCouponReport={...generated,scope,date:today,generated_at:new Date().toISOString(),scan_run_id:scanRunId};
+   const stored:StoredAutomaticCouponReport={...generated,scope,date:today,generated_at:new Date().toISOString(),scan_run_id:scanRunId,...(evidenceRefresh?{evidence_refresh:evidenceRefresh}:{})};
    setCouponGenerationReport(stored);
    try{window.localStorage.setItem(AUTOMATIC_COUPON_REPORT_KEY(scope,today),JSON.stringify(stored));}catch{/* Report remains visible for this page session. */}
    if(generated.created.length){
@@ -1503,6 +1514,7 @@ async function importGlobalG3ManualCsv(){
     <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">Kupony potwierdzone</div><div className="num text-lg font-bold">{couponGenerationReport.diagnostics.persisted_coupons}</div></div>
     <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">Nogi potwierdzone</div><div className="num text-lg font-bold">{couponGenerationReport.diagnostics.persisted_legs}</div></div>
    </div>
+   {couponGenerationReport.evidence_refresh&&<p className="mt-3 rounded-lg border border-border p-2 text-xs leading-5 text-muted-foreground">Odświeżenie dowodów D1 bez ponownego skanu: {couponGenerationReport.evidence_refresh.matches_checked} meczów · {couponGenerationReport.evidence_refresh.predictions_refreshed} prognoz odświeżonych · {couponGenerationReport.evidence_refresh.predictions_created} nowych prognoz · {couponGenerationReport.evidence_refresh.retry_quotes_available} prognoz z nowym świeżym kursem · historia gotowa: {couponGenerationReport.evidence_refresh.history_ready_matches}, zablokowana: {couponGenerationReport.evidence_refresh.history_blocked_matches} · pominięto prognozy połączone z kuponami: {couponGenerationReport.evidence_refresh.predictions_linked_to_coupons_skipped}.</p>}
    <div className="mt-3"><strong className="text-xs">Odrzucenia na kolejnych bramkach</strong><div className="mt-2 grid gap-1 sm:grid-cols-2">{Object.entries(couponGenerationReport.diagnostics.gate_counts).map(([key,count])=><div key={key} className="flex justify-between gap-3 rounded-md bg-muted/40 px-2 py-1 text-xs"><span>{AUTOMATIC_COUPON_GATE_LABELS[key]??key}</span><strong className="num">{count}</strong></div>)}</div></div>
    <div className="mt-3"><strong className="text-xs">Kurs i EV według rodzaju kuponu</strong><div className="mt-2 grid gap-2 sm:grid-cols-2">{(["MAIN","MEGA","JACKPOT","TADZIA"] as const).map(type=><div key={type} className="rounded-lg border border-border p-2"><div className="mb-1 text-xs font-semibold">{type}</div>{Object.entries(couponGenerationReport.diagnostics.by_coupon_type[type]).map(([key,count])=><div key={key} className="flex justify-between gap-2 text-[11px] text-muted-foreground"><span>{AUTOMATIC_COUPON_REASON_LABELS[key]??key}</span><strong className="num text-foreground">{count}</strong></div>)}</div>)}</div></div>
    {Object.keys(couponGenerationReport.diagnostics.write_rejections).length>0&&<div className="mt-3"><strong className="text-xs">Odrzucenia na zapisie D1</strong>{Object.entries(couponGenerationReport.diagnostics.write_rejections).map(([key,count])=><div key={key} className="flex justify-between gap-2 text-xs"><span>{key}</span><strong className="num">{count}</strong></div>)}</div>}
