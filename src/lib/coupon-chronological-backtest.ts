@@ -336,9 +336,9 @@ export function runChronologicalCouponSelectionBacktest(
   const developmentDates = new Set(dates.slice(0, developmentEnd));
   const validationDates = new Set(dates.slice(developmentEnd, validationEnd));
   const holdoutDates = new Set(dates.slice(validationEnd));
-  const developmentRows = validRows.filter(row => developmentDates.has(row.kickoff_at.slice(0, 10)));
-  const validationRows = validRows.filter(row => validationDates.has(row.kickoff_at.slice(0, 10)));
-  const holdoutRows = validRows.filter(row => holdoutDates.has(row.kickoff_at.slice(0, 10)));
+  const developmentRows = validRows.filter(row => developmentDates.has(brusselsDayKey(row.kickoff_at)));
+  const validationRows = validRows.filter(row => validationDates.has(brusselsDayKey(row.kickoff_at)));
+  const holdoutRows = validRows.filter(row => holdoutDates.has(brusselsDayKey(row.kickoff_at)));
 
   if (dates.length < 5 || !developmentRows.length || !validationRows.length || !holdoutRows.length) {
     return {
