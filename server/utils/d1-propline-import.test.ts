@@ -89,7 +89,7 @@ describe("PropLine live catalog discovery", () => {
           headers: { "content-type": "application/json" },
         });
       }
-      expect(url).toBe("https://api.prop-line.com/v1/sports/soccer_mls/odds?markets=h2h&max_age=1800");
+      expect(url).toBe("https://api.prop-line.com/v1/sports/soccer_mls/odds?markets=h2h,double_chance,totals,both_teams_to_score&max_age=1800");
       return new Response(JSON.stringify([event]), {
         status: 200,
         headers: { "content-type": "application/json" },
