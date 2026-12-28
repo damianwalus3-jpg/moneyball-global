@@ -26,6 +26,7 @@ import {
   type PoissonModelOptions,
   type TeamFormSummary,
 } from "./d1-prediction-engine";
+import { MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../src/lib/european-history-policy";
 
 export const EUROPEAN_ARCHIVE_BACKTEST_START_DATE = EUROPEAN_ARCHIVE_HISTORY_START_DATE;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 200;
@@ -449,6 +450,7 @@ export function calculateChronologicalLeagueElo(
   historyRows: HistoricalMatchRow[],
   kFactor = 20,
   homeAdvantagePoints = 60,
+  historyStartAt = EUROPEAN_ARCHIVE_HISTORY_START_AT,
 ): ChronologicalLeagueEloSnapshot | null {
   const cutoff = Date.parse(target.kickoff_at);
   if (!Number.isFinite(cutoff) || !Number.isSafeInteger(target.league_id) ||
@@ -477,7 +479,7 @@ export function calculateChronologicalLeagueElo(
     const kickoff = Date.parse(String(row.kickoff_at ?? ""));
     if (!Number.isFinite(kickoff)) continue;
     if (kickoff >= cutoff) break;
-    if (kickoff < Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT)) continue;
+    if (kickoff < Date.parse(historyStartAt)) continue;
     const homeName = normalizeTeamName(row.home_team);
     const awayName = normalizeTeamName(row.away_team);
     if (!homeName || !awayName || homeName === awayName) continue;
@@ -683,7 +685,7 @@ function couponSelectionMetricsForRows(
 }
 
 /**
- * Compare the ten-match baseline with the proposed 80-match 2025+ history
+ * Compare the current ten-match coupon gate with up to 80 verified results
  * on identical chronological target fixtures. Read-only and without look-ahead.
  */
 export function evaluateEuropeanArchiveHistoryDepthBacktest(
@@ -693,6 +695,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     includeLeagueStrength?: boolean;
     includeElo?: boolean;
     includeCouponHistoryQuality?: boolean;
+    history_start_at?: string;
   } = {},
 ): EuropeanArchiveHistoryDepthComparison {
   const targets = [...targetsInput].sort((a, b) =>
@@ -728,6 +731,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
     const history = eligibleArchiveHistoryForTarget(
       target,
       archiveHistory.get(target.fixture_id) ?? [],
+      options.history_start_at ?? EUROPEAN_ARCHIVE_HISTORY_START_AT,
     );
     const prepared10 = prepareTeamForms(target, history, 10);
     const prepared80 = prepareTeamForms(target, history, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM);
@@ -785,7 +789,13 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
       if (candidate) xgBlendRows.get(weight)?.push(candidate);
     }
     if (options.includeElo) {
-      const eloSnapshot = calculateChronologicalLeagueElo(target, archiveHistory.get(target.fixture_id) ?? []);
+      const eloSnapshot = calculateChronologicalLeagueElo(
+        target,
+        archiveHistory.get(target.fixture_id) ?? [],
+        20,
+        60,
+        options.history_start_at ?? EUROPEAN_ARCHIVE_HISTORY_START_AT,
+      );
       if (eloSnapshot) {
         eloEligibleTargets += 1;
         for (const weight of eloBlendWeights) {
@@ -1071,7 +1081,7 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
   const couponPackagePicks = liveCouponPackagePicks;
   const couponPackageComparison = evaluateThreeLegMegaPackageBacktest(couponPackagePicks);
   const couponPackageThresholdSweep = evaluateThreeLegMegaPackageThresholdSweep(couponPackagePicks);
-  const historyMinimums = [5, 6, 8, 10] as const;
+  const historyMinimums = [12, 15, 20] as const;
   const couponHistoryQualitySweep = options.includeCouponHistoryQuality
     ? evaluateThreeLegMegaHistoryQualitySweep(
         couponPackagePicks,
@@ -1387,10 +1397,11 @@ function archiveCandidatesByTarget(
 function eligibleArchiveHistoryForTarget(
   target: EuropeanArchiveBacktestTarget,
   rows: HistoricalMatchRow[],
+  historyStartAt = EUROPEAN_ARCHIVE_HISTORY_START_AT,
 ): HistoricalMatchRow[] {
   const cutoff = Date.parse(target.kickoff_at);
-  if (!Number.isFinite(cutoff)) return [];
-  const lowerBound = Date.parse(EUROPEAN_ARCHIVE_HISTORY_START_AT);
+  const lowerBound = Date.parse(historyStartAt);
+  if (!Number.isFinite(cutoff) || !Number.isFinite(lowerBound)) return [];
   const expectedCountry = normalizeCountry(target.country);
   const seen = new Set<string>();
   const eligible: HistoricalMatchRow[] = [];
