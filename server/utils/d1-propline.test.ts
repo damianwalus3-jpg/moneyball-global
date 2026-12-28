@@ -464,6 +464,12 @@ describe("PropLine separate EUROPA scope mapping", () => {
       { key: "soccer_belgium_pro_league", title: "Belgian Pro League", active: true },
       { key: "soccer_epl", title: "EPL", active: true },
       { key: "soccer_brasileirao", title: "Brasileirão", active: true },
+      { key: "soccer_bundesliga", title: "Bundesliga", active: true },
+      { key: "soccer_eredivisie", title: "Eredivisie", active: true },
+      { key: "soccer_la_liga", title: "La Liga", active: true },
+      { key: "soccer_ligue_1", title: "Ligue 1", active: true },
+      { key: "soccer_primeira_liga", title: "Primeira Liga", active: true },
+      { key: "soccer_serie_a", title: "Serie A", active: true },
       { key: "soccer_egypt_premier_league", title: "Egypt Premier League", active: true },
     ];
     const targets = [
