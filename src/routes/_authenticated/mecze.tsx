@@ -580,7 +580,7 @@ function Mecze(){
  const tomorrow=nextBrusselsDayKey(today);
  const selectedScanDate=analysisDayMode==="tomorrow"?tomorrow:today;
  const providerOddsScope=scanScope==="global"?"global":analysisDayMode==="tomorrow"?"europe_tomorrow":"europe";
- const query=useQuery({...liveD1MatchPageQuery(selectedScanDate),staleTime:60_000,refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:15*60_000}),client=useQueryClient();
+ const query=useQuery({...liveD1MatchPageQuery(selectedScanDate,scanScope==="global"?"global":providerOddsScope),staleTime:60_000,refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:15*60_000}),client=useQueryClient();
  const marketCalibrationQuery=useQuery({
   queryKey:["d1-coupon-market-calibration"],
   queryFn:fetchD1CouponMarketCalibrationProfiles,
