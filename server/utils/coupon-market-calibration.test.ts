@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildCouponMarketCalibrationProfiles,
   calibrateCouponLegProbability,
+  getCouponCandidateDecisionProbability,
   hasCouponEligibleEuropeanCalibrationEvidence,
   type CouponMarketCalibrationRow,
 } from "../../src/lib/coupon-market-calibration";
@@ -79,6 +80,30 @@ describe("coupon market calibration", () => {
     expect(decision.haircut_percentage_points).toBeGreaterThan(10);
     expect(decision.effective_probability).toBeLessThan(72);
     expect(decision.effective_probability).toBeLessThan(decision.model_probability);
+  });
+
+  it("reuses the first calibration decision instead of applying the same haircut twice", () => {
+    const profiles = buildCouponMarketCalibrationProfiles(
+      rows("GOALS", "OVER_2.5", 30, 23, 80),
+      NOW,
+    );
+    const firstDecision = calibrateCouponLegProbability(80, "GOALS", "OVER_2.5", profiles);
+    const candidateProbability = firstDecision.effective_probability;
+
+    const decisionProbability = getCouponCandidateDecisionProbability(
+      candidateProbability,
+      firstDecision,
+    );
+    const accidentalSecondHaircut = calibrateCouponLegProbability(
+      candidateProbability,
+      "GOALS",
+      "OVER_2.5",
+      profiles,
+    ).effective_probability;
+
+    expect(decisionProbability).toBeCloseTo(firstDecision.effective_probability, 10);
+    expect(decisionProbability).toBeGreaterThan(accidentalSecondHaircut);
+    expect(firstDecision.haircut_percentage_points).toBeGreaterThan(0);
   });
 
   it("uses the same correction before EV and JACKPOT probability checks for X2 and goal markets", () => {
