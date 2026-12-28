@@ -87,6 +87,63 @@ describe("calibrated coupon EV preflight", () => {
     expect(atFloor.ev_percent).toBeCloseTo(5.6, 8);
   });
 
+  it("uses a fresh incremental EUROPA D1 quote when the original scan had no quote", () => {
+    const candidate = prediction(1.2);
+    Object.assign(candidate.data_coverage, {
+      decision_quote_status: "NO_FRESH_QUOTE",
+      decision_quote_id: null,
+      coupon_retry_quote_status: "FRESH_CONFIRMED",
+      coupon_retry_quote_market: "1X2",
+      coupon_retry_quote_selection: "1",
+      coupon_retry_quote_checked_at: "2026-12-22T09:59:00.000Z",
+      coupon_retry_quote_id: "retry-unibet",
+      coupon_retry_quote_odds: 1.52,
+      coupon_retry_quote_source: "D1_PROVIDER_ODDS_REFRESH_V1",
+      coupon_retry_quote_provider: "API-Football",
+      coupon_retry_quote_bookmaker: "Unibet",
+      coupon_retry_quote_captured_at: "2026-12-22T09:55:00.000Z",
+      coupon_retry_quote_provider_polled_at: "2026-12-22T09:55:00.000Z",
+      coupon_retry_quote_price_timestamp: "2026-12-22T09:54:00.000Z",
+      coupon_retry_quote_phase: "prematch",
+      coupon_retry_quote_suspended: false,
+      coupon_retry_quote_options: [quote("retry-unibet", 1.52)],
+    });
+
+    const result = assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", now);
+    expect(result.eligible).toBe(true);
+    expect(result.quote?.id).toBe("retry-unibet");
+    expect(result.ev_percent).toBeCloseTo(6.4, 8);
+  });
+
+  it("never lets an incremental EUROPA quote reprice a GLOBAL locked forecast", () => {
+    const candidate = prediction(2.1, [quote("primary", 2.1)]);
+    Object.assign(candidate.data_coverage, {
+      global_analysis_only: true,
+      decision_quote_id: "primary",
+      decision_quote_odds: 2.1,
+      coupon_retry_quote_status: "FRESH_CONFIRMED",
+      coupon_retry_quote_market: "1X2",
+      coupon_retry_quote_selection: "1",
+      coupon_retry_quote_checked_at: "2026-12-22T09:59:00.000Z",
+      coupon_retry_quote_id: "retry-unibet",
+      coupon_retry_quote_odds: 3.4,
+      coupon_retry_quote_source: "D1_PROVIDER_ODDS_REFRESH_V1",
+      coupon_retry_quote_provider: "API-Football",
+      coupon_retry_quote_bookmaker: "Unibet",
+      coupon_retry_quote_captured_at: "2026-12-22T09:55:00.000Z",
+      coupon_retry_quote_provider_polled_at: "2026-12-22T09:55:00.000Z",
+      coupon_retry_quote_price_timestamp: "2026-12-22T09:54:00.000Z",
+      coupon_retry_quote_phase: "prematch",
+      coupon_retry_quote_suspended: false,
+      coupon_retry_quote_options: [quote("retry-unibet", 3.4)],
+    });
+
+    const result = assessFreshCouponDecisionCandidate(candidate, 80, "MEGA", now);
+    expect(result.eligible).toBe(true);
+    expect(result.quote?.id).toBe("primary");
+    expect(result.quote?.odds).toBe(2.1);
+  });
+
   it("reuses a GLOBAL locked prematch snapshot after six hours while EUROPA keeps the freshness limit", () => {
     const global=prediction(2.1);
     Object.assign(global.data_coverage,{
