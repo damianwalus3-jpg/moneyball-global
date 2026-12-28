@@ -38,7 +38,7 @@ async function loadPredictionRows(
 ): Promise<BacktestPredictionRow[]> {
   const result = await store.prepare(
     "SELECT p.id,p.match_id,p.market,p.selection,p.probability,p.settlement_status,p.verified," +
-      "p.created_at,p.settled_at,p.source_class,p.data_coverage," +
+      "p.created_at,p.source_class,p.data_coverage," +
       "m.kickoff_at,m.competition,m.country,m.home_team,m.away_team,m.gender,m.status " +
       "FROM predictions p " +
       "JOIN matches m ON m.id=p.match_id AND m.owner_id=p.owner_id " +
@@ -73,11 +73,17 @@ export default defineHandler(async (event) => {
       loadPredictionRows(predictionsA, user.id, historyStart),
       loadPredictionRows(predictionsB, user.id, historyStart),
     ]);
+    const verifiedResults = await db.prepare(
+      "SELECT match_id,COALESCE(settled_at,verified_at) AS settled_at FROM match_results " +
+        "WHERE owner_id=? AND verified=1 AND home_score IS NOT NULL AND away_score IS NOT NULL " +
+        "AND COALESCE(settled_at,verified_at) IS NOT NULL",
+    ).bind(user.id).all<{ match_id:string; settled_at:string }>();
+    const settledAtByMatch = new Map((verifiedResults.results ?? []).map(row=>[row.match_id,row.settled_at]));
     const unique = new Map<string, BacktestPredictionRow>();
     for (const row of [...mainRows, ...shardARows, ...shardBRows]) {
       if (!unique.has(row.id)) unique.set(row.id, row);
     }
-    const sourceRows = [...unique.values()].filter(row =>
+    const sourceRows = [...unique.values()].map(row=>({...row,settled_at:settledAtByMatch.get(row.match_id)??null})).filter(row =>
       isEligibleEuropeanMatch({
         id: row.match_id,
         owner_id: user.id,
