@@ -49,7 +49,7 @@ export function resultsPagesQuery(filters: {
 export function latestScanRunQuery() {
   return queryOptions({
     queryKey: ["latest-scan-run"] as const,
-    queryFn: fetchD1LatestScanRun,
+    queryFn: () => fetchD1LatestScanRun(),
     retry: false,
     staleTime: 2 * 60_000,
     gcTime: 900_000,
