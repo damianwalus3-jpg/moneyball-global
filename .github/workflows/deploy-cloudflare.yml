@@ -486,6 +486,7 @@ jobs:
           password="${credentials[2]}"
           password_hash="${credentials[3]}"
           password_salt="${credentials[4]}"
+          export PROBE_EMAIL="$email" PROBE_PASSWORD="$password"
           cleanup() {
             if [[ -n "${user_id:-}" ]]; then
               bunx wrangler d1 execute moneyball-global-db --remote \
@@ -510,6 +511,3 @@ jobs:
             exit 1
           fi
           echo "PASS: password verification and D1 session insertion work end-to-end for a synthetic owner."
-        env:
-          PROBE_EMAIL: ${{ format('moneyball-session-probe-{0}-{1}@invalid.example', github.run_id, github.run_attempt) }}
-          PROBE_PASSWORD: ${{ steps.auth_probe.outputs.password }}
