@@ -115,6 +115,7 @@ type StoredAutomaticCouponReport = AutomaticCouponReport & {
  generated_at: string;
  scan_run_id: string | null;
  evidence_refresh?: D1EuropeanCouponEvidenceRefreshResult;
+ source_fingerprint?: string;
  error?: string;
 };
 type CouponPageSnapshot = Awaited<ReturnType<typeof fetchD1CouponPageData>>;
@@ -816,7 +817,14 @@ async function importGlobalG3ManualCsv(){
    const raw=window.localStorage.getItem(AUTOMATIC_COUPON_REPORT_KEY(scanScope,selectedScanDate));
    if(!raw){setCouponGenerationReport(null);return;}
    const parsed=JSON.parse(raw) as StoredAutomaticCouponReport;
-   setCouponGenerationReport(parsed.scope===scanScope&&parsed.date===selectedScanDate?parsed:null);
+   const isCurrentReport=parsed.scope===scanScope&&parsed.date===selectedScanDate;
+   setCouponGenerationReport(isCurrentReport?parsed:null);
+   // Persisted successful reports retain the exact D1 input fingerprint, so a
+   // page reload does not repeat the expensive evidence rebuild for unchanged data.
+   if(isCurrentReport&&parsed.source_fingerprint){
+    const attemptKey=parsed.scope+":"+parsed.date+":"+(parsed.scan_run_id??"latest");
+    autoCouponAttemptedData.current.set(attemptKey,parsed.source_fingerprint);
+   }
   }catch{setCouponGenerationReport(null);}
  },[scanScope,selectedScanDate]);
  const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe",bootstrapG6=false,targetDate=today,refreshEvidence=true)=>{
@@ -854,7 +862,7 @@ async function importGlobalG3ManualCsv(){
    }
    if(generated.diagnostics.write_rejections["RETRY_REQUIRED"]!==1)autoCouponAttemptedData.current.set(attemptKey,finalFingerprint);
    else autoCouponAttemptedData.current.delete(attemptKey);
-   const stored:StoredAutomaticCouponReport={...generated,scope,date:targetDate,generated_at:new Date().toISOString(),scan_run_id:scanRunId,...(evidenceRefresh?{evidence_refresh:evidenceRefresh}:{})};
+   const stored:StoredAutomaticCouponReport={...generated,scope,date:targetDate,generated_at:new Date().toISOString(),scan_run_id:scanRunId,source_fingerprint:finalFingerprint,...(evidenceRefresh?{evidence_refresh:evidenceRefresh}:{})};
    setCouponGenerationReport(stored);
    try{window.localStorage.setItem(AUTOMATIC_COUPON_REPORT_KEY(scope,targetDate),JSON.stringify(stored));}catch{/* Report remains visible for this page session. */}
    if(generated.created.length){
