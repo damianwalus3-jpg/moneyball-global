@@ -1758,6 +1758,29 @@ async function importGlobalG3ManualCsv(){
      </Badge>
     </div>
     <p className="mt-1 text-[11px] text-muted-foreground">Historia zmian cen jest zapisywana od wdrożenia dziennika. Stan cache sprzed wdrożenia nie jest liczony jako historyczny ruch. CLV pokazujemy tylko z co najmniej dwóch snapshotów przedmeczowych, z ostatnim w ciągu 6 godzin przed kickoffem.</p>
+    <div className="mt-3 border-t border-border pt-3">
+     <div className="flex flex-wrap items-center justify-between gap-2">
+      <div><strong className="text-xs">Test chronologiczny 60/20/20</strong><p className="text-[11px] text-muted-foreground">Development → walidacja → nietknięty holdout. Bez losowego podziału i bez uczenia na przyszłych wynikach.</p></div>
+      <Button size="sm" variant="outline" onClick={runEuropeanChronologicalBacktest} disabled={europeChronologicalBacktestBusy}>{europeChronologicalBacktestBusy?"Testowanie…":"Uruchom test"}</Button>
+     </div>
+     {europeChronologicalBacktest&&<div className="mt-3 rounded-lg bg-muted/30 p-2 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2"><strong>Ostatni wynik · {when(europeChronologicalBacktest.generated_at)}</strong><Badge variant={europeChronologicalBacktest.result.status==="COMPLETE"?"outline":"warning"}>{europeChronologicalBacktest.result.status==="COMPLETE"?"TEST ZAKOŃCZONY":"ZA MAŁO DANYCH"}</Badge></div>
+      <p className="mt-1 text-muted-foreground">Prognozy: {europeChronologicalBacktest.result.source_rows} · kwalifikowane: {europeChronologicalBacktest.result.eligible_rows} · dni meczowe: {europeChronologicalBacktest.result.unique_match_days} · kursy: {europeChronologicalBacktest.quote_qualified_rows}</p>
+      {europeChronologicalBacktest.result.status==="COMPLETE"&&<div className="mt-2 grid gap-2 sm:grid-cols-3">
+       {(["development","validation","untouched_holdout"] as const).map(partition=>{
+        const item=europeChronologicalBacktest.result.partitions[partition];
+        if(!item)return null;
+        return <div key={partition} className="rounded-md border border-border p-2">
+         <strong>{partition==="development"?"Development":partition==="validation"?"Walidacja":"Holdout"}</strong>
+         <p className="mt-1 text-muted-foreground">{item.date_from}–{item.date_to} · {item.days} dni</p>
+         <p className="mt-1">Model P: {item.model_probability.selected_picks} typów · skuteczność {item.model_probability.hit_rate_percent==null?"—":item.model_probability.hit_rate_percent.toFixed(1)+"%"} · ROI {item.model_probability.realized_roi_percent==null?"—":item.model_probability.realized_roi_percent.toFixed(1)+"%"}</p>
+         <p>Konserw. EV: {item.conservative_ev.selected_picks} typów · skuteczność {item.conservative_ev.hit_rate_percent==null?"—":item.conservative_ev.hit_rate_percent.toFixed(1)+"%"} · ROI {item.conservative_ev.realized_roi_percent==null?"—":item.conservative_ev.realized_roi_percent.toFixed(1)+"%"}</p>
+        </div>;
+       })}
+      </div>}
+      <p className="mt-2 text-[10px] text-muted-foreground">Holdout outcomes used for calibration: no. Braki historii, rozliczenia po kickoffie i kursy niespełniające historycznej świeżości są wykluczane.</p>
+     </div>}
+    </div>
     {couponGenerationReport.diagnostics.odds_movement.top_movements.length===0
      ?<p className="mt-2 text-xs text-muted-foreground">Brak jeszcze pełnych serii dwóch obserwacji dla tego dnia.</p>
      :<div className="mt-2 grid gap-2">{couponGenerationReport.diagnostics.odds_movement.top_movements.map((row,index)=><div key={row.match_id+"|"+row.bookmaker+"|"+row.market+"|"+row.selection} className="rounded-md bg-muted/40 p-2 text-xs">
