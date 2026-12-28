@@ -14,7 +14,17 @@ describe("readD1ScanCompletion", () => {
     expect(result.automaticCouponGenerationReady).toBe(false);
   });
 
-  it("allows coupon generation only when every odds page and history batch is complete", () => {
+  it("allows recovery generation when odds are complete even if optional history is partial", () => {
+    const result = readD1ScanCompletion(
+      "Mecze: 50; prognozy: 24; kursy strony: 9/9 (pełne); teams_pending=12; history_complete=false",
+      "completed",
+    );
+    expect(result.oddsComplete).toBe(true);
+    expect(result.historyComplete).toBe(false);
+    expect(result.automaticCouponGenerationReady).toBe(true);
+  });
+
+  it("allows coupon generation when every odds page and history batch is complete", () => {
     const result = readD1ScanCompletion(
       "Mecze: 9; prognozy: 93; kursy strony: 9/9 (pełne); history_complete=true",
       "completed",
@@ -31,16 +41,6 @@ describe("readD1ScanCompletion", () => {
     );
     expect(result.analysisOnly).toBe(true);
     expect(result.oddsComplete).toBe(false);
-    expect(result.automaticCouponGenerationReady).toBe(false);
-  });
-
-  it("blocks when the requested team-history batch remains incomplete", () => {
-    const result = readD1ScanCompletion(
-      "kursy strony: 9/9 (pełne); teams_pending=4; history_complete=false",
-      "completed",
-    );
-    expect(result.oddsComplete).toBe(true);
-    expect(result.historyComplete).toBe(false);
     expect(result.automaticCouponGenerationReady).toBe(false);
   });
 
