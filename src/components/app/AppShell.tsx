@@ -7,8 +7,6 @@ import {
   CalendarDays,
   History,
   ListOrdered,
-  LayoutDashboard,
-  MoreHorizontal,
   Settings,
   ShieldHalf,
   Target,
