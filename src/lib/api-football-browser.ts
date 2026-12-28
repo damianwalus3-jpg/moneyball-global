@@ -25,6 +25,7 @@ const API_FOOTBALL_ACCOUNT_TTL_MS = 45 * 1000;
 const API_FOOTBALL_ODDS_CURSOR_KEY = "moneyball.apiFootball.oddsCursor.v1";
 const API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY = "moneyball.apiFootball.globalOddsCursor.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY = "moneyball.apiFootball.fixtureOddsProbe.v1";
+const EUROPEAN_HISTORY_CONTINUATION_KEY = "moneyball.europe.historyContinuation.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 3 * 60 * 60 * 1000;
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 15;
@@ -362,6 +363,26 @@ export function brusselsDateKey(now = new Date()): string {
     month: "2-digit",
     day: "2-digit",
   }).format(now);
+}
+
+/** Persist a same-day marker so an interrupted EUROPA history batch resumes after navigation/reload. */
+export function hasPendingEuropeanHistoryContinuation(date = brusselsDateKey()): boolean {
+  return storage()?.getItem(EUROPEAN_HISTORY_CONTINUATION_KEY) === date;
+}
+
+export function markEuropeanHistoryContinuation(date = brusselsDateKey()): void {
+  try {
+    storage()?.setItem(EUROPEAN_HISTORY_CONTINUATION_KEY, date);
+  } catch {
+    // The D1 archive and server-side coupon gates remain authoritative if local storage is unavailable.
+  }
+}
+
+export function clearEuropeanHistoryContinuation(date = brusselsDateKey()): void {
+  const target = storage();
+  if (target?.getItem(EUROPEAN_HISTORY_CONTINUATION_KEY) === date) {
+    target.removeItem(EUROPEAN_HISTORY_CONTINUATION_KEY);
+  }
 }
 
 function hasProviderErrors(errors: unknown): boolean {
