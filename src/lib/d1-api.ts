@@ -1854,13 +1854,8 @@ export async function runD1DailyScan(
  // Check the server-side lock for the exact target date/scope before
  // downloading odds pages. EUROPA tomorrow has an independent D1 run and
  // pagination cursor; it must not block or rewind today's EUROPA scan.
- const latestScan=await fetchD1LatestScanRun(targetDate);
- const latestSource=String(latestScan?.source??"");
- const latestIsGlobal=latestSource.includes("Global Beta");
- const latestIsTomorrow=latestSource.includes("Europe Tomorrow");
- const latestMatchesScope=tomorrowAnalysisOnly
-  ?latestIsTomorrow
-  :scanScope==="global"?latestIsGlobal:!latestIsGlobal&&!latestIsTomorrow;
+ const latestScan=await fetchD1LatestScanRun(targetDate,providerScope);
+ const latestMatchesScope=latestScan!==null;
  if(latestMatchesScope&&latestScan?.scan_date===targetDate&&latestScan.status==="started"){
   const startedAt=Date.parse(latestScan.started_at);
   const elapsed=Date.now()-startedAt;
