@@ -765,7 +765,9 @@ async function d1Request<T extends D1ApiEnvelope>(
       diagnosticCode ? "diagnostic_code=" + diagnosticCode : "",
       diagnosticHint ? "diagnostic_hint=" + diagnosticHint : "",
     ].filter(Boolean).join(" ");
-    throw new Error((message || known[error] || "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ").") + (diagnostic ? " [" + diagnostic + "]" : ""));
+    const endpoint = path.split("?")[0] ?? path;
+    const fallback = "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ") [endpoint=" + endpoint + "].";
+    throw new Error((message || known[error] || fallback) + (diagnostic ? " [" + diagnostic + "]" : ""));
   }
 
   return payload as T;
