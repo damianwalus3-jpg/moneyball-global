@@ -1,44 +1,52 @@
 # CP-EUROPA-TOMORROW-ANALYSIS-2026-12-28
 
 ## User request
-Add a separate analysis mode for European fixtures on the next day, without mixing them into today's scan or daily coupons.
+Add a safe, date-separated way to analyse tomorrow's eligible European senior men's fixtures from the authenticated Android Matches page.
 
-## Diagnosis
-The browser-side API-Football fixture reader already accepted a requested date, but the D1 scan handler rejected browser payloads whose date was not the current Brussels date. The Matches and latest-scan reads were date-implicit, and browser odds pagination shared today's EUROPA cursor. This prevented a clean next-day analysis workflow.
+## Production implementation
+- PR #727 merged to `main` as `391082672106f295e1a24722ff1bbb14faee0e56`.
+- Branch CI #4284: SUCCESS (1,572 tests, Edge Function type-check, D1 validation, TypeScript, build, Cron, Wrangler dry-run).
+- Post-merge main CI #4285: SUCCESS.
+- Cloudflare deploy #1961: SUCCESS.
+- Post-deploy health: `ok=true`, `auth_crypto_ready=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds each **31/31 migrations**, zero missing tables.
 
-## Implementation
-- PR #727 merged to main as commit `391082672106f295e1a24722ff1bbb14faee0e56`.
-- Added authenticated Matches page date switch: `Dzisiaj` / `Jutro`.
-- The client computes tomorrow from the Europe/Brussels calendar day and passes that exact target date to the fixture loader, D1 scan call and date-specific match/latest-scan queries.
-- Server accepts browser EUROPA tomorrow only when date equals next Brussels day. Worker/GLOBAL modes remain today-only.
-- Separate D1 scan source: `API-Football Europe Tomorrow + D1 Poisson`.
-- Added scope-specific latest scan lookup and match-page latest scan reporting.
-- Added separate local API-Football odds cursor: `moneyball.apiFootball.europeTomorrowOddsCursor.v1`.
-- Reuses existing Europe competition/team filters, Poisson analysis, verified archived D1 history, exact market mapping, fresh quote validation, probability and EV gates.
-- The selected scan report is rendered only when its date and scope match the current view.
+## User-facing behavior
+- On Mecze → Europa the user can select `Dzisiaj` or `Jutro`.
+- Jutro is the next Europe/Brussels calendar day.
+- The API-Football browser fixture request uses the selected date and the same eligible European geographic competitions, senior men's, competition catalogue, women's/youth/reserve/development exclusions as the normal EUROPA mode.
+- Match list, latest scan and scan report reads are scoped by the selected date and scan source, so today's and tomorrow's scan reports do not overwrite or impersonate each other.
 
-## Coupon, data and security boundaries
-- `tomorrow_analysis_only=true` identifies this scan.
-- Client success handling explicitly does not invoke daily MAIN/MEGA/JACKPOT/TADZIA coupon generation for tomorrow.
-- Automatic coupon-evidence refresh and daily scan/history continuation are disabled in tomorrow view.
-- No today's coupon, bankroll, stake, payout or settlement rows are changed.
-- GLOBAL scan behavior remains today-only.
-- API-Football key stays in browser-local storage; CI and server source never access it.
-- Daily/minute API budgets, pacing, cooldowns and supported-market freshness requirements remain in place.
-- Supplemental team-history fetching is disabled for this first tomorrow implementation to prioritize fixture/odds discovery; saved verified D1/archive history is reused. Underfilled history remains a hard eligibility blocker.
+## Isolation and persistence
+- Tomorrow scan source: `API-Football Europe Tomorrow + D1 Poisson`.
+- Target fixture rows retain their real kickoff date; scan_runs records use the target date and unique tomorrow source.
+- Browser odds pagination uses the dedicated `moneyball.apiFootball.europeTomorrowOddsCursor.v1` key, independent from today's EUROPA and GLOBAL cursors. Changing an already-saved API-Football key clears the three scope cursors.
+- D1 latest-scan reads accept date and scope; match-page reads accept date and scope. The UI query cache keys also include date and scope.
+- The provider key remains local in the browser. The backend accepts only the exact next Brussels day for the EUROPA tomorrow browser scope; arbitrary future dates and tomorrow GLOBAL/Worker requests are rejected.
+- Daily/minute API-Football limits, pacing, cooldown handling, supported-market mapping, six-hour quote freshness, named bookmaker, mapped selection, prematch and suspended-quote validation remain enforced.
+- Tomorrow reuses verified D1/shared archive history. Optional additional team-history fetching is deliberately disabled in this scan to reserve API budget for fixtures and odds.
 
-## Tests and deployment
-- Branch CI #4284: SUCCESS — 1,572 tests passed across 131 test files; Edge type-check, TypeScript, app build, Cron validation and Wrangler dry-run all passed.
-- Post-merge CI #4285: SUCCESS.
-- Cloudflare deployment #1961: SUCCESS.
-- Public Worker health after deployment: `ok=true`, `auth_crypto_ready=true`, `schema_ready=true`.
-- All four D1 databases have 31/31 migrations and no missing tables.
+## Coupon/finance safety
+- A tomorrow scan is analysis-only. Its scan success path never invokes automatic MAIN/MEGA/JACKPOT/TADZIA coupon generation.
+- No coupon rows, coupon legs, bankroll, stakes, potential returns, payouts, settlements or financial calculations were changed by this implementation.
+- Today's generator and its gates remain unchanged, including 10/10 verified team-history, 55% model coverage, probability >65%, fresh confirmed prematch market/selection, EV >= +3%; JACKPOT PRIME retains 80% P and +5% EV per leg.
+- GLOBAL remains today-only.
+- The date-scoped Matches view and scan report are separate. The global `/statystyki` page remains a cumulative all-time statistics view; a date-filtered stats dashboard was not part of this deployment.
 
-## Android acceptance
-The feature is deployed, but the first authenticated tomorrow scan has not been triggered by CI because the user's API-Football key remains local to the signed-in browser. The user must:
-1. Open the production Moneyball app and sign in.
-2. Go to Mecze, keep EUROPA selected, choose Jutro.
-3. Confirm date `2026-12-29` and press `Analizuj mecze na jutro`.
-4. Verify the match list/report is scoped to tomorrow and no coupon was written.
+## Tests
+- API-Football request path supports `europe_tomorrow`.
+- Dedicated tomorrow odds cursor is independent from today's EUROPA cursor and is cleared on API key change.
+- D1 match page and latest scan reads accept selected date and scope.
+- Date/scope source filtering prevents a today's scan from blocking, relabelling or replacing tomorrow's D1 scan.
+- Full branch and post-merge CI are green (1,572 tests; TypeScript/build/Wrangler passed).
 
-Do not claim a match count, quote coverage, or successful fixture-level analysis until that authenticated browser scan and D1 read-back are confirmed. If no qualifying matches/prices exist, report the actual blockers; do not lower eligibility thresholds.
+## Android acceptance pending
+The production implementation is deployed, but no authenticated user scan was run from the Android browser after deployment because its API-Football browser key and login session remain local to the user's device.
+
+Next manual verification:
+1. Open production Moneyball → Mecze → Europa → Jutro.
+2. Confirm displayed date is tomorrow in Europe/Brussels and click `Analizuj mecze na jutro`.
+3. Check fixture count, European senior men's scope, model/history coverage, fresh exact-market odds and EV diagnostics.
+4. Verify the D1 `scan_runs` source is `API-Football Europe Tomorrow + D1 Poisson`, scan_date is the selected tomorrow date, matches and predictions link to that date.
+5. Confirm no automatic coupon write was attempted and today's coupons/bankroll/settlements remain unchanged.
+
+A short slate, insufficient verified archive history or missing fresh odds is a valid no-coupon outcome. Never lower analysis or coupon-quality thresholds just to force a candidate.
