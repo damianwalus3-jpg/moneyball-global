@@ -8,3 +8,15 @@ export function hasMinimumEuropeanTeamHistory(homeMatches: unknown, awayMatches:
   return Number.isSafeInteger(home) && home >= MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES &&
     Number.isSafeInteger(away) && away >= MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES;
 }
+
+
+/** Coupon-ready European history: both teams meet the 10-match floor and coverage is at least 55%. */
+export function hasEuropeanCouponHistory(
+  homeMatches: unknown,
+  awayMatches: unknown,
+  coveragePercent: unknown,
+): boolean {
+  const coverage = Number(coveragePercent);
+  return hasMinimumEuropeanTeamHistory(homeMatches, awayMatches) &&
+    Number.isFinite(coverage) && coverage >= 55;
+}
