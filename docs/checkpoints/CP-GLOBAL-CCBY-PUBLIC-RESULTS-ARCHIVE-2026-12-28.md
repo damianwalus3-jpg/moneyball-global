@@ -1,0 +1,70 @@
+# CP-GLOBAL-CCBY-PUBLIC-RESULTS-ARCHIVE — 2026-12-28
+
+## Purpose
+Supplement GLOBAL team-form history for five non-European senior men's
+competitions not represented in the current OpenFootball World match archive.
+
+## Upstream source and licence
+- Dataset: https://github.com/ddevetak/football-results-dataset
+- Author: ddevetak
+- Licence: https://creativecommons.org/licenses/by/4.0/ (CC BY 4.0)
+- Source README documents 76,805 matches from 92 leagues across 42 countries,
+  and states that betting odds, xG, shots, lineups and the current season are
+  not included.
+- Attribution stored in imported D1 rows: Football Results Dataset by ddevetak,
+  licensed under CC BY 4.0.
+
+## Exact allow-list / eligible 2024+ rows
+- India — Indian Super League: 247
+- Kuwait — Kuwait Premier League: 188
+- South Korea — K League 1: 396
+- South Korea — K League 2: 507
+- Thailand — Thai League 1: 480
+- Total eligible source rows: 1,818.
+
+All 2023 / 2023-24 data excluded. Egypt and women's competitions excluded.
+Only rows with valid full-time score and strict UTC kickoff timestamp imported.
+
+## Isolation and model usage
+- Dedicated D1 table: mb_global_public_results.
+- Row-level metadata: source key/name, CC BY 4.0, licence URL, upstream CSV
+  URL, transformation note, import timestamp.
+- Only GLOBAL_ARCHIVE history reads this table.
+- EUROPA reads never access this table.
+- Each GLOBAL target uses strict pre-kickoff bounds: public.kickoff_at is
+  earlier than that target's kickoff.
+- No records are copied into owner-verified match_results, provider_odds,
+  immutable bookmaker odds snapshots, coupon legs or bankroll transactions.
+- Historical-odds G3 evidence and G4 exact-price rules remain unchanged.
+
+## Implementation branch
+feat/global-ccby-results-archive-asia-leagues-20261228
+
+Adds:
+1. migration 0030_global_public_results_archive.sql;
+2. RFC 4180 CSV parsing and exact five-league allow-list;
+3. one CSV league file per 15-minute archive slot, with per-league state,
+   resumable progress and bounded error backoff;
+4. broad and resource-safe per-target GLOBAL-only history query unions;
+5. regression tests for 2024+ filter, Egypt/women exclusion, CC BY attribution,
+   exact UTC kickoff, GLOBAL-only access, pre-kickoff cutoffs and per-target
+   parameter bindings;
+6. health aggregate status and attribution documentation.
+
+## Last verified production gates before this branch
+The deployment after PR #687 was healthy:
+- all four D1 databases ready at 29/29 migrations;
+- OpenFootball source manifest 146 files;
+- 143 OpenFootball league seasons, 137 complete, 6 failed, zero running;
+- 28,833 imported match results.
+
+G3 remained BLOCKED for lack of the required 30 validation and 30 untouched
+holdout exact pre-kickoff bookmaker 1X2 triplets. API-Football recent odds
+history was deferred by shared results_sync cooldown; OddsPapi free quota had
+its next reset at 2027-01-01 00:00 UTC. G4 most recent audit PASS. G6 remained
+BLOCKED because there was no official GLOBAL coupon lifecycle or settlement.
+
+## Deployment status
+This branch is not yet merged or deployed at checkpoint creation. Do not claim
+any of the 1,818 candidate results are present in production until production
+health reports completed import files and the actual imported_results count.
