@@ -462,11 +462,12 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
+          generator_file="$(mktemp --suffix=.ts)"
           credentials_file="$(mktemp)"
           parsed_file="$(mktemp)"
-          if ! bun <<'BUN' > "$credentials_file"
+          cat > "$generator_file" <<'BUN'
           import { randomUUID, randomBytes } from "node:crypto";
-          import { hashPassword } from "./server/utils/d1-auth.ts";
+          const { hashPassword } = await import(`${process.cwd()}/server/utils/d1-auth.ts`);
 
           const id = randomUUID();
           const email = `moneyball-session-probe-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}@invalid.example`;
@@ -481,15 +482,16 @@ jobs:
             password_salt: credentials.password_salt,
           }) + "\\n");
           BUN
-          then
-            echo "FAIL: Bun could not generate synthetic auth credentials."
-            rm -f "$credentials_file" "$parsed_file"
+          if ! bun run "$generator_file" > "$credentials_file"; then
+            echo "FAIL: Bun run could not generate synthetic auth credentials."
+            rm -f "$generator_file" "$credentials_file" "$parsed_file"
             exit 1
           fi
+          rm -f "$generator_file"
           json_line="$(tail -n 1 "$credentials_file")"
           rm -f "$credentials_file"
           if [[ -z "$json_line" ]]; then
-            echo "FAIL: synthetic credential generator returned no JSON payload."
+            echo "FAIL: Bun run returned no JSON payload for synthetic auth credentials."
             rm -f "$parsed_file"
             exit 1
           fi
@@ -507,8 +509,7 @@ jobs:
           if [[ "${#credentials[@]}" -ne 5 ]]; then
             echo "FAIL: parsed synthetic auth payload had ${#credentials[@]} fields; expected 5."
             exit 1
-          fi
-          user_id="${credentials[0]}"
+          fi          user_id="${credentials[0]}"
           email="${credentials[1]}"
           password="${credentials[2]}"
           password_hash="${credentials[3]}"
