@@ -66,8 +66,8 @@ describe("coupon market calibration", () => {
       { ...eligible[3]!, id: "global", match_id: "global", data_coverage: { fixture_scope: "global", global_analysis_only: true, home_history_matches: 12, away_history_matches: 12, model_coverage: 90 }, created_at: new Date(NOW - 4).toISOString() },
     ];
     const profiles = buildCouponMarketCalibrationProfiles([...eligible, ...ineligible], NOW);
-    expect(profiles).toHaveLength(1);
-    expect(profiles[0]?.sample).toBe(30);
+    expect(profiles.filter(profile => profile.level === "MARKET_SELECTION")).toHaveLength(1);
+    expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(30);
   });
   it("applies a shrinkage haircut to a materially overconfident market with 30+ prior outcomes", () => {
     const profiles = buildCouponMarketCalibrationProfiles(
@@ -141,6 +141,18 @@ describe("coupon market calibration", () => {
     expect(decision.effective_probability).toBe(82);
   });
 
+  it("does not use a forecast result until its settlement time is strictly before the target kickoff", () => {
+    const base = rows("1X2", "1", 32, 19, 78).map(row => ({
+      ...row,
+      settled_at: new Date(NOW - 60_000).toISOString(),
+    }));
+    base[0]!.settled_at = new Date(NOW + 60_000).toISOString();
+    base[1]!.settled_at = new Date(NOW).toISOString();
+
+    const profiles = buildCouponMarketCalibrationProfiles(base, NOW);
+    expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(28);
+  });
+
   it("uses the latest duplicate forecast for a fixture and excludes invalid or future results", () => {
     const base = rows("GOALS", "OVER_2.5", 30, 15, 80);
     base.push({
@@ -175,9 +187,68 @@ describe("coupon market calibration", () => {
     });
 
     const profiles = buildCouponMarketCalibrationProfiles(base, NOW);
-    expect(profiles).toHaveLength(1);
-    expect(profiles[0]?.sample).toBe(30);
-    expect(profiles[0]?.mean_predicted_probability_percent).toBe(79.7);
+    const overall = profiles.find(profile => profile.level === "MARKET_SELECTION");
+    expect(overall?.sample).toBe(30);
+    expect(overall?.mean_predicted_probability_percent).toBe(79.7);
+  });
+
+
+  it("uses a 5-point probability band only when that band has at least 50 prior outcomes", () => {
+    const lowBand = rows("GOALS", "OVER_2.5", 50, 20, 72);
+    const highBand = rows("GOALS", "OVER_2.5", 50, 42, 82).map((row, index) => ({
+      ...row,
+      id: "high-" + index,
+      match_id: "high-fixture-" + index,
+    }));
+    const profiles = buildCouponMarketCalibrationProfiles([...lowBand, ...highBand], NOW);
+    const low = calibrateCouponLegProbability(72, "GOALS", "OVER_2.5", profiles);
+    const high = calibrateCouponLegProbability(82, "GOALS", "OVER_2.5", profiles);
+
+    expect(low.probability_band).toBe("70-75");
+    expect(high.probability_band).toBe("80-85");
+    expect(low.calibration_level).toBe("MARKET_SELECTION_BAND");
+    expect(high.calibration_level).toBe("MARKET_SELECTION_BAND");
+    expect(low.calibration_sample).toBe(50);
+    expect(high.calibration_sample).toBe(50);
+    expect(low.effective_probability).toBeLessThan(high.effective_probability);
+  });
+
+  it("prefers competition-specific calibration when the league and probability band meet 50 observations", () => {
+    const premier = rows("1X2", "1", 50, 25, 75).map(row => ({
+      ...row,
+      competition: "Premier League",
+      match_id: "premier-" + row.match_id,
+    }));
+    const laLiga = rows("1X2", "1", 55, 42, 75).map(row => ({
+      ...row,
+      id: "laliga-" + row.id,
+      match_id: "laliga-" + row.match_id,
+      competition: "La Liga",
+    }));
+    const profiles = buildCouponMarketCalibrationProfiles([...premier, ...laLiga], NOW);
+    const decision = calibrateCouponLegProbability(75, "1X2", "1", profiles, "Premier League");
+
+    expect(decision.calibration_level).toBe("COMPETITION_MARKET_BAND");
+    expect(decision.calibration_competition).toBe("PREMIER LEAGUE");
+    expect(decision.calibration_sample).toBe(50);
+  });
+
+  it("falls back to the wider market profile when a league sample is below 50", () => {
+    const premier = rows("1X2", "1", 30, 12, 75).map(row => ({
+      ...row,
+      competition: "Premier League",
+    }));
+    const other = rows("1X2", "1", 25, 18, 75).map(row => ({
+      ...row,
+      id: "other-" + row.id,
+      match_id: "other-" + row.match_id,
+      competition: "La Liga",
+    }));
+    const profiles = buildCouponMarketCalibrationProfiles([...premier, ...other], NOW);
+    const decision = calibrateCouponLegProbability(75, "1X2", "1", profiles, "Premier League");
+
+    expect(decision.calibration_level).toBe("MARKET_SELECTION");
+    expect(decision.calibration_sample).toBe(55);
   });
 
   it("keeps decision precision below the display rounding boundary for JACKPOT P and coupon EV", () => {
