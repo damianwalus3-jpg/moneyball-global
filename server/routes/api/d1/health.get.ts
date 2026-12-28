@@ -62,6 +62,7 @@ const REQUIRED_MIGRATIONS = [
   "0027_provider_odds_owner_fixture_idx.sql",
   "0028_global_prematch_quote_snapshots.sql",
   "0029_global_prematch_quote_snapshots_final6h.sql",
+  "0030_global_public_results_archive.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -139,6 +140,7 @@ export default defineHandler(async (event) => {
       "moneyball_device_pairing_codes", "mb_european_archive_catalog",
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
       "mb_european_archive_standings", "api_football_forecasts", "mb_european_archive_fixture_stats",
+      "mb_global_public_results",
     ]),
     inspectDatabase(env.PREDICTIONS_A, databaseNames.predictionsA, [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
@@ -627,6 +629,57 @@ export default defineHandler(async (event) => {
     };
   }
 
+  // This separately attributed CC BY 4.0 dataset is supplemental GLOBAL
+  // match-result history; its records never enter bookmaker odds or G3 tables.
+  let globalPublicResultsDataset: Record<string, unknown> = {
+    enabled: env.APP_ENV === "preview" || env.OPENFOOTBALL_ARCHIVE_ENABLED === "true",
+    status: "unavailable",
+  };
+  try {
+    const [cursor, totals, completed] = await Promise.all([
+      env.DB?.prepare(
+        "SELECT last_id,imported_rows,expected_rows,status,updated_at FROM moneyball_import_state " +
+        "WHERE dataset='football_results_dataset_cc_by4_global_v1' LIMIT 1",
+      ).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS results,COUNT(DISTINCT league_key) AS leagues," +
+        "COUNT(DISTINCT country) AS countries,COUNT(DISTINCT league_key||'|'||season_label) AS league_seasons," +
+        "MAX(imported_at) AS last_import_at FROM mb_global_public_results",
+      ).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS complete FROM moneyball_import_state " +
+        "WHERE dataset LIKE 'football_results_dataset_cc_by4_global_v1:%' AND status='complete'",
+      ).first<Record<string, unknown>>(),
+    ]);
+    const enabled = env.APP_ENV === "preview" || env.OPENFOOTBALL_ARCHIVE_ENABLED === "true";
+    globalPublicResultsDataset = {
+      enabled,
+      status: String(cursor?.["status"] ?? "not_started"),
+      dataset: "football-results-dataset",
+      source_name: "Football Results Dataset by ddevetak",
+      source_license: "CC BY 4.0",
+      source_license_url: "https://creativecommons.org/licenses/by/4.0/",
+      source_modifications: "Five allow-listed senior mens GLOBAL leagues; seasons starting in 2024; normalized to UTC full-time results.",
+      expected_files: Number(cursor?.["expected_rows"] ?? 5),
+      completed_files: Number(completed?.["complete"] ?? 0),
+      imported_results: Number(totals?.["results"] ?? 0),
+      leagues: Number(totals?.["leagues"] ?? 0),
+      countries: Number(totals?.["countries"] ?? 0),
+      league_seasons: Number(totals?.["league_seasons"] ?? 0),
+      last_processed_league: cursor?.["last_id"] ?? null,
+      last_import_at: totals?.["last_import_at"] ?? null,
+      updated_at: cursor?.["updated_at"] ?? null,
+    };
+  } catch {
+    globalPublicResultsDataset = {
+      enabled: env.APP_ENV === "preview" || env.OPENFOOTBALL_ARCHIVE_ENABLED === "true",
+      status: "unavailable",
+      source_license: "CC BY 4.0",
+      source_license_url: "https://creativecommons.org/licenses/by/4.0/",
+      source_modifications: "Five allow-listed senior mens GLOBAL leagues; seasons starting in 2024; normalized to UTC full-time results.",
+    };
+  }
+
   let couponReconciliationReadiness: Record<string, unknown>[] | null = null;
   let pendingCouponLegSelections: Record<string, unknown>[] | null = null;
   let pendingCouponLegMatchDiagnostics: Record<string, unknown>[] | null = null;
@@ -698,7 +751,7 @@ export default defineHandler(async (event) => {
     ...(env.API_FOOTBALL_PROXY_TOKEN ? { API_FOOTBALL_EGRESS_TOKEN: env.API_FOOTBALL_PROXY_TOKEN } : {}),
   };
   return jsonResponse({
-    release_marker: "GLOBAL_HISTORY_SCOPE_FIX_2026-12-23_R4",
+    release_marker: "GLOBAL_CC_BY4_RESULTS_ARCHIVE_2026-12-28_R1",
     history_fk_batch_isolation: true,
     history_partial_row_recovery: true,
     ok: ready,
@@ -718,6 +771,7 @@ export default defineHandler(async (event) => {
     schema_ready: schemaReady,
     databases,
     openfootball_archive: openFootballArchive,
+    global_public_results_dataset: globalPublicResultsDataset,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
     global_g3_apifootball_recent_history: globalG3ApiFootballRecentHistory,
     global_g3_fivedollar_community_history_import: globalG3FiveDollarHistoryImport,

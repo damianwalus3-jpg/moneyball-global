@@ -3,6 +3,7 @@ import { handleD1ScheduledResults, type D1ScheduledController } from "../utils/d
 import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-results-sync";
 import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
+import { runD1GlobalPublicResultsDatasetBatch } from "../utils/d1-global-public-results-dataset";
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3ApiFootballOddsHistoryStep } from "../utils/d1-global-apifootball-odds-history-scheduler";
 import { runD1ScheduledGlobalPropLineOddsStep } from "../utils/d1-global-propline-scheduler";
@@ -49,6 +50,16 @@ export default definePlugin((nitroApp) => {
       }
       const summary = await runD1OpenFootballArchiveBatch(event.env);
       console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
+      // One bounded, no-key CC BY 4.0 GLOBAL results CSV is imported per slot.
+      // It writes only the separate public-results table; no bookmaker odds or
+      // owner-verified G3 rows are touched.
+      try {
+        const publicResults = await runD1GlobalPublicResultsDatasetBatch(event.env);
+        console.log("[moneyball-global-public-results-dataset]", JSON.stringify(publicResults));
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "GLOBAL_PUBLIC_RESULTS_IMPORT_FAILED";
+        console.error("[moneyball-global-public-results-dataset] failed", reason.slice(0, 180));
+      }
       scheduleGlobalG3ApiFootballHistory(event);
       return;
     }
