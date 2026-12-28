@@ -665,7 +665,7 @@ function fixtureFilterReason(
     ? isEligibleApiFootballGlobalTargetCompetition(metadata.country, metadata.name, metadata.type)
     : isEligibleApiFootballSeniorCompetition(metadata.country, metadata.name, metadata.type);
   if (!eligible) return scanScope === "global" ? "non_global_competition" : "non_europe_country";
-  if (scanScope === "europe") {
+  if (scanScope !== "global") {
     if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName)) return "excluded_team";
     if (isWomensTeam(homeName + " " + awayName + " " + metadata.name)) return "women";
   }
