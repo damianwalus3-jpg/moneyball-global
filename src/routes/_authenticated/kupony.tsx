@@ -35,7 +35,8 @@ import {
 } from "@/lib/coupon-display";
 import { getCouponLedgerFinancials, isSettledCouponStatus, normalizeCouponStatus } from "@/lib/coupon-analytics";
 import { useAction } from "@/lib/use-action";
-import { filterCouponsByBrusselsDay, normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
+import { filterCouponsByBrusselsDay, getCouponEffectiveBrusselsDay, normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
+import { addCalendarDaysToDayKey, brusselsDayKey } from "@/lib/time";
 import {
   getCouponHistoryCleanupPreview,
   isCouponInCleanHistory,
@@ -102,15 +103,29 @@ function Kupony() {
   const results = query.data?.results ?? [];
 
   const cleanCoupons = allCoupons.filter(isCouponInCleanHistory);
-  const dateScopedCoupons = filterCouponsByBrusselsDay(cleanCoupons, navigationCouponDate);
-  const coupons = dateScopedCoupons.filter((coupon) => {
+  const todayKey = brusselsDayKey(new Date());
+  const tomorrowKey = addCalendarDaysToDayKey(todayKey, 1);
+  const matchesNavigationType = (coupon: (typeof cleanCoupons)[number]) => {
     if (navigationCouponType === "ALL") return true;
     const type = String(coupon.coupon_type ?? "").trim().toUpperCase();
     if (navigationCouponType === "OTHER") {
       return !["MAIN", "MEGA", "JACKPOT", "TADZIA", "TEST"].includes(type);
     }
     return type === navigationCouponType;
-  });
+  };
+  const tomorrowCoupons = cleanCoupons
+    .filter((coupon) => getCouponEffectiveBrusselsDay(coupon) === tomorrowKey)
+    .filter(matchesNavigationType)
+    .sort((left, right) => right.created_at.localeCompare(left.created_at));
+  // Upcoming coupons have their own section. Keeping them out of the historical
+  // list avoids duplicates in the ALL date filter; after midnight their target
+  // date equals today and they naturally re-enter the regular Today view.
+  const dateScopedCoupons = filterCouponsByBrusselsDay(cleanCoupons, navigationCouponDate)
+    .filter((coupon) => {
+      const effectiveDay = getCouponEffectiveBrusselsDay(coupon);
+      return effectiveDay == null || effectiveDay <= todayKey;
+    });
+  const coupons = dateScopedCoupons.filter(matchesNavigationType);
   const cleanupPreview = getCouponHistoryCleanupPreview(allCoupons);
   const jackpotCoupons = allCoupons.filter(
     (coupon) => String(coupon.coupon_type ?? "").trim().toUpperCase() === "JACKPOT",
@@ -412,6 +427,78 @@ function Kupony() {
           >
             {query.isFetching ? "Ponawiam…" : "Spróbuj ponownie"}
           </Button>
+        </section>
+      )}
+
+      {!query.isPending && !query.isError && (
+        <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Kupony na następny dzień">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="eyebrow text-primary">Następny dzień · Europe/Brussels</div>
+              <h2 className="mt-1 font-display text-xl font-bold">Kupony na jutro</h2>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {tomorrowKey} · osobny pakiet. Po północy te same kupony automatycznie pojawią się w widoku dzisiejszym.
+              </p>
+            </div>
+            <Badge variant={tomorrowCoupons.length ? "success" : "secondary"}>
+              {tomorrowCoupons.length} kuponów
+            </Badge>
+          </div>
+          {tomorrowCoupons.length === 0 ? (
+            <EmptyState
+              icon={Ticket}
+              title="Brak kuponów na jutro"
+              description="Po ukończeniu jutrzejszego skanu Moneyball zapisze tutaj tylko kupony, których wszystkie mecze przejdą aktualne bramki jakości."
+            />
+          ) : (
+            <div className="grid gap-3">
+              {tomorrowCoupons.map((coupon) => {
+                const couponLegs = legs
+                  .filter((leg) => leg.coupon_id === coupon.id)
+                  .sort((left, right) => left.leg_number - right.leg_number);
+                return (
+                  <article key={coupon.id} className="rounded-xl border border-primary/25 bg-primary/[0.03] p-3 sm:p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold">{coupon.name}</div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          {couponTypeLabel(coupon.coupon_type, coupon.target_legs)} · {couponLegs.length} zdarzenia · zapisano {new Date(coupon.created_at).toLocaleString("pl-BE", { timeZone: "Europe/Brussels" })}
+                        </div>
+                      </div>
+                      <Badge variant={isActiveCouponStatus(coupon.status) ? "secondary" : "outline"}>
+                        {statusLabel(coupon.status)}
+                      </Badge>
+                    </div>
+                    <div className="mt-3 grid gap-2">
+                      {couponLegs.map((leg) => {
+                        const market = leg.prediction_type === "DC" ? "DOUBLE_CHANCE" : leg.prediction_type ?? "UNKNOWN";
+                        return (
+                          <div key={leg.id} className="rounded-lg border border-border/80 bg-background/60 p-2.5">
+                            <div className="text-sm font-semibold">{matchLabel(matchById.get(leg.match_id ?? ""))}</div>
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              {couponMarketLabel(market)} · {couponSelection(market, leg.pick)} · kurs {fmtOdds(leg.odds)}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                      <div className="flex flex-wrap gap-4 text-sm">
+                        <span>Stawka <strong>{fmtMoney(coupon.stake)}</strong></span>
+                        <span>Kurs AKO <strong>{fmtOdds(coupon.combined_odds ?? coupon.total_odds)}</strong></span>
+                        <span>Potencjalny zwrot <strong>{fmtMoney(coupon.potential_return)}</strong></span>
+                      </div>
+                      {isActiveCouponStatus(coupon.status) && (
+                        <Button size="sm" variant="outline" onClick={() => cancel.mutate(coupon.id)} disabled={cancel.isPending}>
+                          <Trash2 /> Anuluj kupon
+                        </Button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
