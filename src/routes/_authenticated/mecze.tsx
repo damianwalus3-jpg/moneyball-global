@@ -983,7 +983,7 @@ async function importGlobalG3ManualCsv(){
     // stored G4 quotes even when the most recent API-Football page batch is partial.
     // It still requires a complete production G3 report and a live G4 PASS.
     void runGlobalGeneratorFlow(result.scan_id??null);
-   }else if(result.api_football_odds_complete!==false&&canGenerateAutomaticCouponsAfterScan({
+   }else if(result.api_football_odds_complete===true&&canGenerateAutomaticCouponsAfterScan({
     oddsComplete:result.api_football_odds_complete,
     // The browser history batch supplements the persistent verified D1 + shared
     // Europe archive. Each coupon candidate still has to pass 10 matches/team,
@@ -998,7 +998,7 @@ async function importGlobalG3ManualCsv(){
     void runAutomaticCouponGeneration(result.scan_id??null);
    }else{
     const pendingReasons=[
-     result.api_football_odds_complete===false?"kursy bukmacherskie — "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??0)+" stron":""
+     result.api_football_odds_complete!==true?"kursy bukmacherskie — "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??"?")+" stron; brak potwierdzenia pełnej paginacji":""
      ,result.history_sync?.complete===false
       ?"historia drużyn — pominięto "+(result.history_sync.fixtures_skipped??0)+" rekordów; pozostało "+result.history_sync.teams_pending+" zespołów":""
     ].filter(Boolean);
