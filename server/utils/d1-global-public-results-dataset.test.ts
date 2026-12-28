@@ -20,12 +20,12 @@ describe("GLOBAL CC BY 4.0 public results dataset", () => {
   it("imports only exact allow-listed GLOBAL men's leagues and seasons from 2024 onward", () => {
     const csv = [
       "league,league_name,country,season,match_date,kickoff_utc,home_team,away_team,ht_result,home_goals,away_goals",
-      "india1,ISL,India,2023-2024,2023-09-21,14:30,Old Season FC,Bengaluru FC,0:0,2,1",
-      "india1,ISL,India,2024-2025,2024-09-13,14:30,Kerala Blasters,Bengaluru FC,0:0,2,1",
-      "india1,ISL,India,2025-2026,2026-05-21,11:30,Mohun Bagan,SC Delhi,0:0,2,1",
-      "egypt,Premier League,Egypt,2025-2026,2026-05-21,11:30,Al Ahly,Zamalek,0:0,2,1",
-      "india1,ISL,India,2025-2026,2026-05-21,11:30,Women FC,Senior FC,0:0,2,1",
-      "india1,ISL,India,2025-2026,2026-05-21,11:30,Incomplete FC,Other FC,0:0,,1",
+      "india1,ISL,India,2023-2024,2023-09-21,2023-09-21T14:30:00Z,Old Season FC,Bengaluru FC,0:0,2,1",
+      "india1,ISL,India,2024-2025,2024-09-13,2024-09-13T14:30:00Z,Kerala Blasters,Bengaluru FC,0:0,2,1",
+      "india1,ISL,India,2025-2026,2026-05-21,2026-05-21T11:30:00Z,Mohun Bagan,SC Delhi,0:0,2,1",
+      "egypt,Premier League,Egypt,2025-2026,2026-05-21,2026-05-21T11:30:00Z,Al Ahly,Zamalek,0:0,2,1",
+      "india1,ISL,India,2025-2026,2026-05-21,2026-05-21T11:30:00Z,Women FC,Senior FC,0:0,2,1",
+      "india1,ISL,India,2025-2026,2026-05-21,2026-05-21T11:30:00Z,Incomplete FC,Other FC,0:0,,1",
     ].join("\n");
     const rows = parseGlobalPublicResultsCsv(csv, india);
     expect(rows).toHaveLength(2);
