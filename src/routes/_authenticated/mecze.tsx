@@ -134,7 +134,7 @@ const AUTOMATIC_COUPON_REASON_LABELS:Record<string,string>={
  EXPECTED_VALUE_TOO_LOW:"EV poniżej wymaganego progu",
 };
 function newAutomaticCouponDiagnostics():AutomaticCouponDiagnostics{
- const by_coupon_type={} as Record<AutomaticCouponType,Record<string,number>>;
+ const by_coupon_type={} as Record<AutomaticCouponType,AutomaticCouponTypeDiagnostics>;
  for(const type of ["MAIN","MEGA","JACKPOT","TADZIA"] as const)by_coupon_type[type]={evaluated:0,eligible:0};
  return {gate_counts:{},by_coupon_type,write_rejections:{},persisted_coupons:0,persisted_legs:0};
 }
