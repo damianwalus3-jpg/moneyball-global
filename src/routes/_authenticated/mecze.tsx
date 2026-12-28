@@ -943,7 +943,7 @@ async function importGlobalG3ManualCsv(){
     </div>
     {scanScope==="europe"&&<label className="flex w-full items-start gap-2 rounded-lg border border-border p-2 text-left text-xs leading-5">
      <input type="checkbox" className="mt-1 accent-primary" checked={europeHistoryEnabled} onChange={event=>setEuropeHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
-     <span><strong>Uzupełnij brakującą historię drużyn z API-Football</strong><br/>Pobierze ostatnie zakończone mecze drużyn, które nie mają wystarczającej historii w D1. Wyniki zostaną zapisane w bazie i wykorzystane w kolejnym skanie. Do 200 zapytań na ręczny skan, ale rzeczywisty budżet jest automatycznie ograniczany potwierdzonym limitem dziennym i minutowym oraz rezerwą na pobieranie kursów. Cache 12 godzin. Ta opcja nie działa przy automatycznym skanie dziennym.</span>
+     <span><strong>Uzupełnij brakującą historię drużyn z API-Football</strong><br/>Pobierze ostatnie zakończone mecze drużyn z analizowanych spotkań i zapisze ich zweryfikowane wyniki w D1. Świeży cache 12 godzin ogranicza ponowne zapytania. Do 200 zapytań na ręczny skan, ale rzeczywisty budżet jest automatycznie ograniczany potwierdzonym limitem dziennym i minutowym oraz rezerwą na pobieranie kursów. Cache 12 godzin. Ta opcja nie działa przy automatycznym skanie dziennym.</span>
     </label>}
     {scanScope==="global"&&<label className="flex w-full items-start gap-2 rounded-lg border border-border p-2 text-left text-xs leading-5">
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
