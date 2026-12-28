@@ -104,6 +104,9 @@ function Login() {
           TOO_MANY_DEVICE_PAIR_ATTEMPTS: "Za dużo prób parowania. Odczekaj 10 minut.",
           DEVICE_PAIRING_UNAVAILABLE: "Parowanie jest chwilowo niedostępne. Wygeneruj nowy kod i spróbuj ponownie.",
           AUTHENTICATION_UNAVAILABLE: "Usługa logowania jest chwilowo niedostępna.",
+          AUTH_RATE_LIMIT_UNAVAILABLE: "Błąd zabezpieczenia logowania (limit prób). Sprawdź ponownie za chwilę.",
+          AUTH_ACCOUNT_LOOKUP_FAILED: "Baza nie mogła odczytać konta. Problem jest po stronie usługi Moneyball.",
+          AUTH_SESSION_CREATE_FAILED: "Hasło zostało zweryfikowane, ale nie udało się utworzyć sesji logowania. Problem jest po stronie usługi Moneyball.",
         };
         throw new Error(messages[result.error ?? ""] ?? result.error ?? "Nie udało się uzyskać dostępu.");
       }
