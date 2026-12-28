@@ -185,6 +185,7 @@ describe("D1 read client", () => {
       "/api/d1/scan/latest",
       expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
     );
+  });
 
   it("requests a latest scan for a selected Europe calendar day", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
@@ -200,7 +201,6 @@ describe("D1 read client", () => {
       "/api/d1/scan/latest?date=2026-12-29",
       expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
     );
-  });
   });
 });
 
@@ -339,7 +339,7 @@ describe("browser-direct API-Football scan transport", () => {
     expect(result.scan_id).toBe("scan-1");
     expect(fetchMock).toHaveBeenCalledTimes(7);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest?date=" + scanDate);
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures?date=" + scanDate);
     expect(String(fixturesUrl)).not.toContain("from=");
