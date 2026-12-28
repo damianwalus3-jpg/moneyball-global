@@ -1758,6 +1758,10 @@ export async function runD1DailyScan(
  const manualEuropeanHistoryFallback=canUseManualEuropeanHistoryFallback(
   scanScope,includeTeamHistory,Boolean(localApiKey),
  );
+ // EUROPA tomorrow is a browser-key fixture/odds scan, but deliberately does
+ // not request supplemental team-history batches. Its local transport must
+ // remain usable during a Worker egress cooldown just like a manual Europe run.
+ const localEuropeanTomorrowTransport=tomorrowAnalysisOnly&&Boolean(localApiKey);
  let workerApiFootballConfigured=false;
  let workerApiFootballStatusUnavailable=false;
  if(scanScope==="global"&&!forceIndependentGlobal&&!localApiKey&&!cooldown.blocked){
@@ -1826,7 +1830,7 @@ export async function runD1DailyScan(
    };
    return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(fallbackInput)});
  }
- if(cooldown.blocked&&!globalBrowserTransport&&!manualEuropeanHistoryFallback){
+ if(cooldown.blocked&&!globalBrowserTransport&&!manualEuropeanHistoryFallback&&!localEuropeanTomorrowTransport){
   const next=cooldown.blocked_until
    ?new Date(cooldown.blocked_until).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"})
    :"za kilka minut";
