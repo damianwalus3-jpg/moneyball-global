@@ -501,7 +501,7 @@ export default defineHandler(async (event) => {
             prediction.market,
             prediction.selection,
             couponMarketCalibration,
-            match?.competition ?? null,
+            input.options.scanScope === "europe" ? match?.competition ?? null : null,
           )
         : {
             model_probability: Number(prediction.probability),
@@ -541,9 +541,9 @@ export default defineHandler(async (event) => {
         && hasFreshConfirmedOdds(prediction as never, nowMs)
         && !!coverage
         && isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs)
-        && isFreshManualCouponQuoteForKickoff(coverage["odds_captured_at"], String(match?.kickoff_at ?? ""), nowMs);
+        && (input.options.scanScope !== "europe" || isFreshManualCouponQuoteForKickoff(coverage["odds_captured_at"], String(match?.kickoff_at ?? ""), nowMs));
       const decisionQuote = selectFreshDecisionQuoteForCoupon(
-        { ...prediction, kickoff_at: match?.kickoff_at ?? null },
+        { ...prediction, kickoff_at: input.options.scanScope === "europe" ? match?.kickoff_at ?? null : null },
         calibrationDecision.effective_probability,
         nowMs,
         minimumExpectedValue,
