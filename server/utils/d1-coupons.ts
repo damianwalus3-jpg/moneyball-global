@@ -161,14 +161,17 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
     throw new Error("Nieprawidłowy zakres kuponu.");
   }
   const targetDateValue = opts["targetDate"];
-  const targetDate = targetDateValue == null
-    ? undefined
-    : typeof targetDateValue === "string" && /^\\d{4}-\\d{2}-\\d{2}$/.test(targetDateValue) &&
-        new Date(targetDateValue + "T00:00:00.000Z").toISOString().slice(0, 10) === targetDateValue
-      ? targetDateValue
-      : null;
-  if (targetDate === null) {
-    throw new Error("Nieprawidłowa data docelowa kuponu.");
+  let targetDate: string | undefined;
+  if (targetDateValue != null) {
+    if (typeof targetDateValue !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(targetDateValue)) {
+      throw new Error("Nieprawidłowa data docelowa kuponu.");
+    }
+    const targetDateParsed = new Date(targetDateValue + "T00:00:00.000Z");
+    if (!Number.isFinite(targetDateParsed.getTime()) || targetDateParsed.toISOString().slice(0, 10) !== targetDateValue) {
+      throw new Error("Nieprawidłowa data docelowa kuponu.");
+    }
+    targetDate = targetDateValue;
+  }
   }
   const bootstrapValue = opts["bootstrapG6"];
   if (bootstrapValue != null && typeof bootstrapValue !== "boolean") {
