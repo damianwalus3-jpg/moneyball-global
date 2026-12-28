@@ -731,7 +731,7 @@ function couponFixtureKey(candidate: { match_id: string; fixture_key?: string })
   return fixtureKey || candidate.match_id;
 }
 
-export function buildCouponBatch<T extends { match_id: string; fixture_key?: string; probability: number | null }>(
+export function buildCouponBatch<T extends { match_id: string; fixture_key?: string; probability: number | null; selection_score?: number }>(
   candidates: T[],
   count: number,
 ): T[][] {
@@ -742,10 +742,17 @@ export function buildCouponBatch<T extends { match_id: string; fixture_key?: str
         probability <= CANDIDATE_MIN_PROBABILITY || probability > 100) continue;
     const fixtureKey = couponFixtureKey(candidate);
     const current = bestByFixture.get(fixtureKey);
-    if (!current || probability > Number(current.probability))
+    const candidateScore = Number(candidate.selection_score ?? probability);
+    const currentScore = current ? Number(current.selection_score ?? current.probability) : -Infinity;
+    if (!current || candidateScore > currentScore ||
+        (candidateScore === currentScore && probability > Number(current.probability))) {
       bestByFixture.set(fixtureKey, candidate);
+    }
   }
-  const sorted = [...bestByFixture.values()].sort((a, b) => Number(b.probability) - Number(a.probability));
+  const sorted = [...bestByFixture.values()].sort((a, b) =>
+    Number(b.selection_score ?? b.probability) - Number(a.selection_score ?? a.probability) ||
+    Number(b.probability) - Number(a.probability)
+  );
   const result: T[][] = [];
   for (let index = 0; index + COUPON_SIZE <= sorted.length && result.length < count; index += COUPON_SIZE)
     result.push(sorted.slice(index, index + COUPON_SIZE));
@@ -883,16 +890,15 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
   fixture_key?: string;
   probability: number | null;
   odds: number | null;
+  selection_score?: number;
 }>(candidates: T[], minimumLegs = JACKPOT_MIN_LEGS): T[] {
   if (minimumLegs !== JACKPOT_MIN_LEGS) return [];
-  // JACKPOT PRIME uses exactly three distinct fixtures. Never add weaker legs
-  // just to force the combined-odds target; the save boundary checks live prices.
+  // JACKPOT PRIME uses exactly three distinct fixtures. The historical odds
+  // field is immutable and is not a suitable ranking source; the live coupon
+  // writer separately verifies the 2.80–3.00 AKO using confirmed prices.
   const highConfidenceCandidates = candidates.filter((candidate) =>
     hasMinimumJackpotLegProbability(candidate.probability)
   );
-  const historicalQuoteCandidate = buildJackpotCoupon(highConfidenceCandidates, minimumLegs);
-  if (historicalQuoteCandidate.length === minimumLegs) return historicalQuoteCandidate;
-
   const bestByFixture = new Map<string, T>();
   for (const candidate of highConfidenceCandidates) {
     const probability = Number(candidate.probability);
@@ -900,18 +906,24 @@ export function buildJackpotCouponCandidatesForLiveQuotes<T extends {
         probability < JACKPOT_MIN_LEG_PROBABILITY || probability > 100) continue;
     const fixtureKey = couponFixtureKey(candidate);
     const current = bestByFixture.get(fixtureKey);
-    if (!current || probability > Number(current.probability)) bestByFixture.set(fixtureKey, candidate);
+    const candidateScore = Number(candidate.selection_score ?? probability);
+    const currentScore = current ? Number(current.selection_score ?? current.probability) : -Infinity;
+    if (!current || candidateScore > currentScore ||
+        (candidateScore === currentScore && probability > Number(current.probability))) {
+      bestByFixture.set(fixtureKey, candidate);
+    }
   }
 
-  // Quote discovery always starts with exactly three fixtures. If their live
-  // prices do not fit the AKO band, skip JACKPOT for the day rather than expand.
   if (bestByFixture.size < minimumLegs) return [];
   return [...bestByFixture.values()]
-    .sort((left, right) => Number(right.probability) - Number(left.probability))
+    .sort((left, right) =>
+      Number(right.selection_score ?? right.probability) - Number(left.selection_score ?? left.probability) ||
+      Number(right.probability) - Number(left.probability)
+    )
     .slice(0, minimumLegs);
 }
 
-export function buildSingleCouponBatch<T extends { match_id: string; fixture_key?: string; probability: number | null }>(
+export function buildSingleCouponBatch<T extends { match_id: string; fixture_key?: string; probability: number | null; selection_score?: number }>(
   candidates: T[],
   count: number,
 ): T[][] {
@@ -926,7 +938,10 @@ export function buildSingleCouponBatch<T extends { match_id: string; fixture_key
       bestByFixture.set(fixtureKey, candidate);
   }
   return [...bestByFixture.values()]
-    .sort((a, b) => Number(b.probability) - Number(a.probability))
+    .sort((a, b) =>
+      Number(b.selection_score ?? b.probability) - Number(a.selection_score ?? a.probability) ||
+      Number(b.probability) - Number(a.probability)
+    )
     .slice(0, Math.max(0, Math.floor(count)))
     .map((candidate) => [candidate]);
 }
@@ -943,6 +958,7 @@ export function buildSingleCouponBatchSeries<T extends {
   market?: string | null;
   selection?: string | null;
   probability: number | null;
+  selection_score?: number;
 }>(
   candidates: T[],
   count: number,
