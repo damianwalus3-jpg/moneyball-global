@@ -101,6 +101,8 @@ describe("GLOBAL CC BY 4.0 public results dataset", () => {
       "https://raw.githubusercontent.com/ddevetak/football-results-dataset/main/leagues/india-isl.csv",
     ]);
     expect(sqlCalls.some(sql => sql.includes("INSERT INTO mb_global_public_results"))).toBe(true);
-    expect(boundCalls.some(values => values.includes("Football Results Dataset") && values.includes("CC BY 4.0"))).toBe(true);
+    expect(boundCalls.some(values => values.includes("Football Results Dataset by ddevetak") && values.includes("CC BY 4.0") &&
+      values.includes("https://creativecommons.org/licenses/by/4.0/") &&
+      values.some(value => String(value).includes("Filtered to five allow-listed senior mens GLOBAL leagues")))).toBe(true);
   });
 });
