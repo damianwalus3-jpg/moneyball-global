@@ -250,6 +250,7 @@ describe("D1 coupon write idempotency", () => {
       scanRunId: null,
       stake: 5 as const,
       targetLegs: 1 as const,
+      targetDate: "2026-12-29",
     };
 
     await createD1CouponBatch([[prediction]], options);
@@ -258,6 +259,8 @@ describe("D1 coupon write idempotency", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(requestBodies.map((body) => body["request_id"])).toEqual([requestId, requestId]);
     expect(requestBodies.every((body) => (body["options"] as Record<string, unknown>)["stake"] === 5)).toBe(true);
+    expect(requestBodies.map((body) => (body["options"] as Record<string, unknown>)["targetDate"]))
+      .toEqual(["2026-12-29", "2026-12-29"]);
     expect(requestBodies.every((body) => Array.isArray(body["coupons"]))).toBe(true);
   });
 });
