@@ -130,6 +130,11 @@ describe("API-Football fixture request windows", () => {
     expect(buildApiFootballFixtureWindowRequestPath("2026-12-23", "europe")).toBe(expected);
   });
 
+  it("requests tomorrow's fixtures through a separate EUROPA analysis scope", () => {
+    const expected = "/fixtures?date=2026-12-24&timezone=Europe%2FBrussels";
+    expect(buildApiFootballFixtureWindowRequestPath("2026-12-24", "europe_tomorrow")).toBe(expected);
+  });
+
   it("never adds a following date to the GLOBAL provider request", () => {
     const path = buildApiFootballFixtureWindowRequestPath("2026-03-27", "global");
     expect(path).toContain("date=2026-03-27");
@@ -1046,6 +1051,20 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1")).toBeNull();
   });
 
+  it("keeps EUROPA tomorrow odds continuation isolated from today's EUROPA cursor", () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = "2026-12-21";
+    const tomorrowCursor = { date, nextPage: 3, pagesTotal: 6, pagesFetched: 2 };
+    restoreBrowserApiFootballOddsCursor(tomorrowCursor, "europe_tomorrow");
+
+    expect(snapshotBrowserApiFootballOddsCursor("europe_tomorrow")).toEqual(tomorrowCursor);
+    expect(snapshotBrowserApiFootballOddsCursor("europe")).toBeNull();
+    expect(hasPendingBrowserApiFootballOdds(date, "europe_tomorrow")).toBe(true);
+    expect(hasPendingBrowserApiFootballOdds(date, "europe")).toBe(false);
+    expect(window.localStorage.getItem("moneyball.apiFootball.europeTomorrowOddsCursor.v1")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1")).toBeNull();
+  });
+
   it("keeps GLOBAL odds continuation isolated from the existing EUROPA cursor", () => {
     saveBrowserApiFootballKey(KEY);
     const date = "2026-12-20";
@@ -1744,8 +1763,12 @@ describe("browser-direct API-Football full daily scan transport", () => {
     window.localStorage.setItem("moneyball.apiFootball.oddsCursor.v1", JSON.stringify({
       date: "2026-12-16", nextPage: 2, pagesTotal: 3, pagesFetched: 1,
     }));
+    window.localStorage.setItem("moneyball.apiFootball.europeTomorrowOddsCursor.v1", JSON.stringify({
+      date: "2026-12-17", nextPage: 3, pagesTotal: 4, pagesFetched: 2,
+    }));
     saveBrowserApiFootballKey(KEY + "different");
     expect(window.localStorage.getItem("moneyball.apiFootball.oddsCursor.v1")).toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.europeTomorrowOddsCursor.v1")).toBeNull();
   });
 
   it("formats the current date using the Brussels timezone", () => {
