@@ -3,6 +3,7 @@ import type { CouponMarketCalibrationProfile } from "@/lib/coupon-market-calibra
 import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TableName, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import {
   brusselsDateKey,
+  fetchBrowserApiFootballHistoryBatch,
   readBrowserApiFootballKey,
   prepareBrowserApiFootballScanInput,
   reconcileBrowserApiFootballOddsCursor,
@@ -479,14 +480,75 @@ export interface D1GlobalG3ApiFootballOddsHistoryResponse {
   complete?: boolean;
   note: string;
   error?: string;
+  browser_transport?: "device_direct";
+  browser_requests_made?: number;
+  browser_error?: string | null;
 }
 
 /** Run one bounded owner-scoped API-Football Pro seven-day G3 history batch. */
 export async function runD1GlobalG3ApiFootballOddsHistoryImport(
   action: "status" | "step" = "step",
 ): Promise<D1GlobalG3ApiFootballOddsHistoryResponse> {
+  const endpoint = "/api/d1/scan/global-g3-apifootball-history";
+  if (action === "step") {
+    const localKey = readBrowserApiFootballKey();
+    if (localKey) {
+      const targetPage = await d1Request<D1ApiEnvelope & {
+        ok: boolean;
+        targets?: Array<{ id: string; external_id: string }>;
+        targets_total?: number;
+        targets_pending?: number;
+        status?: string;
+        error?: string;
+      }>(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ action: "targets" }),
+      });
+      const targets = Array.isArray(targetPage.targets) ? targetPage.targets : [];
+      if (targets.length > 0) {
+        const batch = await fetchBrowserApiFootballHistoryBatch(
+          targets.map(target => target.external_id),
+          localKey,
+        );
+        if (batch.items.length > 0) {
+          const targetByExternalId = new Map(targets.map(target => [target.external_id, target.id]));
+          const items = batch.items.flatMap(item => {
+            const targetId = targetByExternalId.get(item.external_id);
+            return targetId ? [{ target_id: targetId, payload: item.payload }] : [];
+          });
+          const progress = await d1Request<D1ApiEnvelope & D1GlobalG3ApiFootballOddsHistoryResponse>(
+            endpoint,
+            {
+              method: "POST",
+              body: JSON.stringify({ action: "browser_step", items }),
+            },
+          );
+          return {
+            ...progress,
+            key_configured: true,
+            browser_transport: "device_direct",
+            browser_requests_made: batch.requests_made,
+            browser_error: batch.error?.code ?? null,
+            daily_requests_remaining: batch.daily_requests_remaining ?? undefined,
+          };
+        }
+        const status = await d1Request<D1ApiEnvelope & D1GlobalG3ApiFootballOddsHistoryResponse>(
+          endpoint,
+          { method: "POST", body: JSON.stringify({ action: "status" }) },
+        );
+        return {
+          ...status,
+          key_configured: true,
+          browser_transport: "device_direct",
+          browser_requests_made: 0,
+          browser_error: batch.error?.code ?? "NO_BROWSER_ODDS_PAYLOADS",
+          daily_requests_remaining: batch.daily_requests_remaining ?? undefined,
+        };
+      }
+    }
+  }
   return await d1Request<D1ApiEnvelope & D1GlobalG3ApiFootballOddsHistoryResponse>(
-    "/api/d1/scan/global-g3-apifootball-history",
+    endpoint,
     {
       method: "POST",
       body: JSON.stringify({ action }),
