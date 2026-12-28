@@ -47,3 +47,15 @@ export function isFreshCouponQuoteForKickoff(
   }
   return true;
 }
+
+/** Manual quotes use their captured timestamp because they have no provider poll record. */
+export function isFreshManualCouponQuoteForKickoff(
+  capturedAtValue: unknown,
+  kickoffAt: string,
+  nowMs = Date.now(),
+): boolean {
+  const maxAgeMs = maximumCouponQuoteAgeMs(kickoffAt, nowMs);
+  const capturedAt = Date.parse(String(capturedAtValue ?? ""));
+  return maxAgeMs > 0 && Number.isFinite(capturedAt) &&
+    capturedAt <= nowMs && nowMs - capturedAt <= maxAgeMs;
+}
