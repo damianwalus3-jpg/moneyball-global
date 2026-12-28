@@ -54,13 +54,13 @@ Only rows with valid full-time score and strict UTC kickoff timestamp imported.
   immutable bookmaker odds snapshots, coupon legs or bankroll transactions.
 - Historical-odds G3 evidence and G4 exact-price rules remain unchanged.
 
-## Implementation branch
-feat/global-ccby-results-archive-asia-leagues-20261228
+## Current extension branch
+feat/global-ccby-results-archive-more-world-leagues-20261228
 
 Adds:
-1. migration 0030_global_public_results_archive.sql;
-2. RFC 4180 CSV parsing and exact five-league allow-list;
-3. one CSV league file per 15-minute archive slot, with per-league state,
+1. Reuse deployed migration 0030_global_public_results_archive.sql (no new table);
+2. RFC 4180 CSV parsing and exact thirteen-competition/exact-season allow-list;
+3. one CSV league/season dataset file per 15-minute archive slot, with per-dataset state,
    resumable progress and bounded error backoff;
 4. broad and resource-safe per-target GLOBAL-only history query unions;
 5. regression tests for 2024+ filter, Egypt/women exclusion, CC BY attribution,
@@ -68,12 +68,14 @@ Adds:
    parameter bindings;
 6. health aggregate status and attribution documentation.
 
-## Last verified production gates before this branch
-The deployment after PR #687 was healthy:
-- all four D1 databases ready at 29/29 migrations;
+## Last verified production baseline before this expansion branch
+PR #688 had merged and deployed before this additional manifest extension:
+- all four D1 databases ready at 30/30 migrations;
 - OpenFootball source manifest 146 files;
-- 143 OpenFootball league seasons, 137 complete, 6 failed, zero running;
-- 28,833 imported match results.
+- 146 OpenFootball league seasons, 140 complete, 6 failed, zero running;
+- 29,557 imported match results;
+- public CC BY dataset importer was enabled but health still showed not_started,
+  0 completed files and 0 imported rows.
 
 G3 remained BLOCKED for lack of the required 30 validation and 30 untouched
 holdout exact pre-kickoff bookmaker 1X2 triplets. API-Football recent odds
@@ -82,6 +84,6 @@ its next reset at 2027-01-01 00:00 UTC. G4 most recent audit PASS. G6 remained
 BLOCKED because there was no official GLOBAL coupon lifecycle or settlement.
 
 ## Deployment status
-This branch is not yet merged or deployed at checkpoint creation. Do not claim
-any of the 1,818 candidate results are present in production until production
+This branch is not yet merged or deployed at checkpoint creation. Do not claim any of the 5,110 candidate results are present in production until
 health reports completed import files and the actual imported_results count.
+The prior production health confirmed the importer had not started yet.
