@@ -118,7 +118,7 @@ export function selectFreshDecisionQuoteForCoupon(
       const retryPrimary = toDecisionQuoteOption({
         id: coverage["coupon_retry_quote_id"],
         odds: coverage["coupon_retry_quote_odds"],
-        provider: coverage["coupon_retry_quote_source"],
+        provider: coverage["coupon_retry_quote_provider"],
         bookmaker: coverage["coupon_retry_quote_bookmaker"],
         phase: coverage["coupon_retry_quote_phase"],
         suspended: coverage["coupon_retry_quote_suspended"],
