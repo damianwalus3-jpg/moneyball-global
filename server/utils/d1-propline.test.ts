@@ -438,3 +438,36 @@ describe("PropLine additional soccer match markets", () => {
     expect(parsePropLineBulkOdds([incomplete, stale], [target], "soccer_mls", now)).toEqual([]);
   });
 });
+
+
+describe("PropLine separate EUROPA scope mapping", () => {
+  it("maps exact European country/competition aliases only in the Europe scope", () => {
+    expect(propLineSportAliasesForTarget("Belgium", "Pro League", "europe"))
+      .toContain("soccer_belgium_first_div");
+    expect(propLineSportAliasesForTarget("England", "Premier League", "europe"))
+      .toContain("soccer_epl");
+    expect(propLineSportAliasesForTarget("Spain", "La Liga", "europe"))
+      .toContain("soccer_spain_la_liga");
+    expect(propLineSportAliasesForTarget("Belgium", "Pro League")).toEqual([]);
+    expect(propLineSportAliasesForTarget("Egypt", "Premier League", "europe")).toEqual([]);
+    expect(propLineSportAliasesForTarget("Brazil", "Serie A", "europe")).toEqual([]);
+  });
+
+  it("only queries active European sport keys for EUROPA targets", () => {
+    const sports = [
+      { key: "soccer_belgium_first_div", title: "Belgian Pro League", active: true },
+      { key: "soccer_epl", title: "EPL", active: true },
+      { key: "soccer_brasileirao", title: "Brasileirão", active: true },
+      { key: "soccer_egypt_premier_league", title: "Egypt Premier League", active: true },
+    ];
+    const targets = [
+      { ...target, id: "be", country: "Belgium", competition: "Pro League" },
+      { ...target, id: "eng", country: "England", competition: "Premier League" },
+      { ...target, id: "br", country: "Brazil", competition: "Serie A" },
+      { ...target, id: "eg", country: "Egypt", competition: "Premier League" },
+    ];
+    const selected = selectPropLineSportKeys(sports, targets, "europe");
+    expect([...selected.keys()].sort()).toEqual(["soccer_belgium_first_div", "soccer_epl"]);
+    expect([...selected.values()].flat().map(row => row.id).sort()).toEqual(["be", "eng"]);
+  });
+});
