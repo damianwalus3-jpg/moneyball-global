@@ -12,6 +12,7 @@ import {
   type D1CouponLedgerAggregate,
 } from "../../../utils/d1-coupon-page";
 import { D1_QUERY_CHUNK_SIZE } from "../../../utils/d1-query-chunk";
+import { buildD1CouponPredictionMatchQueries } from "../../../utils/d1-coupon-predictions";
 import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
 import { addCalendarDaysToDayKey, brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
 import type { Gender } from "../../../../src/lib/types";
@@ -52,31 +53,20 @@ async function selectByIds(
   return rows;
 }
 
-async function selectTodayPredictions(
+async function selectPredictionsForMatches(
   db: D1DatabaseBinding,
   ownerId: string,
   matchIds: string[],
 ): Promise<Record<string, unknown>[]> {
-  return selectByIds(db, "predictions", "id", ownerId, matchIds.length
-    ? (await selectPredictionIdsForMatches(db, ownerId, matchIds))
-    : []);
-}
-
-async function selectPredictionIdsForMatches(
-  db: D1DatabaseBinding,
-  ownerId: string,
-  matchIds: string[],
-): Promise<string[]> {
-  const result: string[] = [];
-  for (let offset = 0; offset < matchIds.length; offset += QUERY_CHUNK) {
-    const chunk = matchIds.slice(offset, offset + QUERY_CHUNK);
-    const placeholders = chunk.map(() => "?").join(",");
-    const page = await db.prepare(
-      "SELECT id FROM predictions WHERE owner_id = ? AND match_id IN (" + placeholders + ")",
-    ).bind(ownerId, ...chunk).all<{ id: string }>();
-    result.push(...(page.results ?? []).map((row) => row.id));
+  const rows: Record<string, unknown>[] = [];
+  const queries = buildD1CouponPredictionMatchQueries(ownerId, matchIds);
+  for (const query of queries) {
+    const page = await db.prepare(query.sql)
+      .bind(...query.bindings)
+      .all<Record<string, unknown>>();
+    rows.push(...(page.results ?? []));
   }
-  return result;
+  return rows;
 }
 
 export default defineHandler(async (event) => {
@@ -149,11 +139,23 @@ export default defineHandler(async (event) => {
     const legs = legsResult.results ?? [];
     const linkedPredictionIds = legs.map((leg) => String(leg["prediction_id"] ?? "")).filter(Boolean);
 
-    const [linkedPredictions, mainTodayPredictions, shardATodayPredictions, shardBTodayPredictions] = await Promise.all([
-      atStage("load_linked_predictions_main", selectByIds(db, "predictions", "id", user.id, linkedPredictionIds)),
-      atStage("load_today_predictions_main", selectTodayPredictions(db, user.id, todayMatchIds)),
-      atStage("load_today_predictions_shard_a", selectTodayPredictions(predictionsA, user.id, todayMatchIds)),
-      atStage("load_today_predictions_shard_b", selectTodayPredictions(predictionsB, user.id, todayMatchIds)),
+    // The coupon-leg lookup and current-match prediction lookup share the
+    // operational D1 database. Serialize those two reads so they do not
+    // compete in the same D1 resource window. Each current-match read now
+    // uses the predictions_owner_match_idx directly in one query per chunk.
+    const linkedPredictions = await atStage(
+      "load_linked_predictions_main",
+      selectByIds(db, "predictions", "id", user.id, linkedPredictionIds),
+    );
+    const mainTodayPredictions = await atStage(
+      "load_today_predictions_main",
+      selectPredictionsForMatches(db, user.id, todayMatchIds),
+    );
+    // The two prediction shards are independent D1 databases, so parallel
+    // reads here do not contend with the operational main database.
+    const [shardATodayPredictions, shardBTodayPredictions] = await Promise.all([
+      atStage("load_today_predictions_shard_a", selectPredictionsForMatches(predictionsA, user.id, todayMatchIds)),
+      atStage("load_today_predictions_shard_b", selectPredictionsForMatches(predictionsB, user.id, todayMatchIds)),
     ]);
 
     const allPredictionRows = new Map<string, Record<string, unknown>>();
