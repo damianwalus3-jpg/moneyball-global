@@ -906,11 +906,13 @@ async function importGlobalG3ManualCsv(){
   const resumeEuropeanHistory=europeHistoryEnabled&&hasPendingEuropeanHistoryContinuation(today);
   if(shouldRunEuropeDailyScan(latestScanQuery.data,today)||resumeEuropeanHistory){
    const slotKey=today+":"+Math.floor(quotaClock/(15*60_000));
-   autoEuropeHistoryAttemptedSlot.current=slotKey;
-   toast.info(resumeEuropeanHistory
-    ?"Automatycznie wznawiam niekompletną historię drużyn EUROPA."
-    :"Automatycznie uruchamiam dzienny skan europejskich lig.");
-   scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
+   if(autoEuropeHistoryAttemptedSlot.current!==slotKey){
+    autoEuropeHistoryAttemptedSlot.current=slotKey;
+    toast.info(resumeEuropeanHistory
+     ?"Automatycznie wznawiam niekompletną historię drużyn EUROPA."
+     :"Automatycznie uruchamiam dzienny skan europejskich lig.");
+    scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
+   }
   }
  },[apiKeySaved,europeHistoryEnabled,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  useEffect(()=>{
