@@ -25,6 +25,7 @@ const API_FOOTBALL_ACCOUNT_CACHE_KEY = "moneyball.apiFootball.accountStatus.v1";
 const API_FOOTBALL_ACCOUNT_TTL_MS = 45 * 1000;
 const API_FOOTBALL_ODDS_CURSOR_KEY = "moneyball.apiFootball.oddsCursor.v1";
 const API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY = "moneyball.apiFootball.globalOddsCursor.v1";
+const API_FOOTBALL_EUROPE_TOMORROW_ODDS_CURSOR_KEY = "moneyball.apiFootball.europeTomorrowOddsCursor.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY = "moneyball.apiFootball.fixtureOddsProbe.v1";
 const EUROPEAN_HISTORY_CONTINUATION_KEY = "moneyball.europe.historyContinuation.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 3 * 60 * 60 * 1000;
@@ -119,7 +120,9 @@ interface ApiFootballOddsCursor {
 }
 
 function oddsCursorStorageKey(scope: ApiFootballScanScope = "europe"): string {
-  return scope === "global" ? API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY : API_FOOTBALL_ODDS_CURSOR_KEY;
+  if (scope === "global") return API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY;
+  if (scope === "europe_tomorrow") return API_FOOTBALL_EUROPE_TOMORROW_ODDS_CURSOR_KEY;
+  return API_FOOTBALL_ODDS_CURSOR_KEY;
 }
 
 function readApiFootballOddsCursor(scope: ApiFootballScanScope = "europe"): ApiFootballOddsCursor | null {
@@ -349,6 +352,7 @@ export function saveBrowserApiFootballKey(value: string): void {
   if (previousKey && previousKey !== key) {
     target.removeItem(API_FOOTBALL_ODDS_CURSOR_KEY);
     target.removeItem(API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY);
+    target.removeItem(API_FOOTBALL_EUROPE_TOMORROW_ODDS_CURSOR_KEY);
   }
   target.setItem(STORAGE_KEY, key);
 }
@@ -461,7 +465,7 @@ async function requestProviderPayload(key: string, path: string): Promise<Provid
   return body;
 }
 
-export type ApiFootballScanScope = "europe" | "global";
+export type ApiFootballScanScope = "europe" | "global" | "europe_tomorrow";
 
 type FixtureFilterReason =
   | "eligible"
@@ -662,7 +666,7 @@ function fixtureFilterReason(
     ? isEligibleApiFootballGlobalTargetCompetition(metadata.country, metadata.name, metadata.type)
     : isEligibleApiFootballSeniorCompetition(metadata.country, metadata.name, metadata.type);
   if (!eligible) return scanScope === "global" ? "non_global_competition" : "non_europe_country";
-  if (scanScope === "europe") {
+  if (scanScope !== "global") {
     if (isExcludedSeniorTeam(homeName) || isExcludedSeniorTeam(awayName)) return "excluded_team";
     if (isWomensTeam(homeName + " " + awayName + " " + metadata.name)) return "women";
   }
@@ -1857,7 +1861,7 @@ function getFixtureOddsProbeCandidates(
         !["NS", "TBD"].includes(status)) return [];
     const existing = existingByFixture.get(String(id));
     const update = existing?.updateMs ?? null;
-    const hasUsableOdds = scanScope === "europe"
+    const hasUsableOdds = scanScope !== "global"
       ? existing?.hasSupportedMarketQuote === true
       : existing?.hasBookmakers === true;
     const fresh = hasUsableOdds && update != null &&

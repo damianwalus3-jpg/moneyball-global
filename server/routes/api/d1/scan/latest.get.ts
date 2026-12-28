@@ -19,10 +19,36 @@ export default defineHandler(async (event) => {
       month: "2-digit",
       day: "2-digit",
     }).format(new Date());
+    const params = new URL(request.url).searchParams;
+    const requestedDate = params.get("date");
+    const requestedScope = params.get("scope");
+    if (requestedDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
+      return jsonResponse({ ok: false, error: "INVALID_DATE" }, 400);
+    }
+    const sourceByScope: Record<string, string> = {
+      europe: "API-Football Europe + D1 Poisson",
+      europe_tomorrow: "API-Football Europe Tomorrow + D1 Poisson",
+      global: "API-Football Global Beta · analysis only",
+    };
+    if (requestedScope && !sourceByScope[requestedScope]) {
+      return jsonResponse({ ok: false, error: "INVALID_SCAN_SCOPE" }, 400);
+    }
+    const source = requestedScope ? sourceByScope[requestedScope] : null;
+    const where = [
+      "owner_id = ?",
+      ...(requestedDate ? ["scan_date = ?"] : []),
+      ...(source ? ["source = ?"] : []),
+    ].join(" AND ");
+    const scanBindings = [
+      user.id,
+      ...(requestedDate ? [requestedDate] : []),
+      ...(source ? [source] : []),
+    ];
+    const scanQuery = db.prepare(
+      "SELECT * FROM scan_runs WHERE " + where + " ORDER BY started_at DESC, id DESC LIMIT 1",
+    ).bind(...scanBindings);
     const [scan, europeScanToday, globalScanToday] = await Promise.all([
-      db.prepare(
-        "SELECT * FROM scan_runs WHERE owner_id = ? ORDER BY started_at DESC, id DESC LIMIT 1",
-      ).bind(user.id).first<Record<string, unknown>>(),
+      scanQuery.first<Record<string, unknown>>(),
       db.prepare(
         "SELECT id,started_at,completed_at,status,notes FROM scan_runs WHERE owner_id = ? AND scan_date = ? AND source = ? AND status = 'completed' ORDER BY started_at DESC LIMIT 1",
       ).bind(user.id, today, "API-Football Europe + D1 Poisson").first<{

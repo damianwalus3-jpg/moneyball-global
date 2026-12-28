@@ -980,7 +980,7 @@ export default defineHandler(async(event)=>{
   const env=getD1Environment(request),db=env?.DB,oddsDb=env?.ODDS;
   if(!db||!oddsDb)return jsonResponse({ok:false,error:"D1_SHARD_BINDING_UNAVAILABLE"},503);
   const user=await getSessionUser(db,request);if(!user)return jsonResponse({ok:false,error:"UNAUTHENTICATED"},401);
-  const day=dayKey();
+  const today=dayKey();
   const scanInput=await request.json().catch(()=>({})) as {
     api_football_source?:unknown;api_football_date?:unknown;api_football_scan_scope?:unknown;
     api_football_fixture_source?:unknown;api_football_fixtures?:unknown;
@@ -996,10 +996,16 @@ export default defineHandler(async(event)=>{
   };
   const browserMode=scanInput.api_football_source==="browser";
   const workerMode=scanInput.api_football_source==="worker";
+  const tomorrowAnalysisOnly=browserMode&&scanInput.api_football_scan_scope==="europe_tomorrow";
   const scanScope:"europe"|"global"=(browserMode||workerMode)&&scanInput.api_football_scan_scope==="global"?"global":"europe";
+  const requestedScanDate=typeof scanInput.api_football_date==="string"?scanInput.api_football_date:today;
+  const day=requestedScanDate;
   const globalAnalysisOnly=scanScope==="global";
   const scanModelVersion=globalAnalysisOnly?MODEL+" GLOBAL_BETA":MODEL;
   if((browserMode||workerMode)&&scanInput.api_football_date!==day)return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
+  if((browserMode||workerMode)&&!tomorrowAnalysisOnly&&day!==today)return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
+  if(tomorrowAnalysisOnly&&day!==addCalendarDaysToDayKey(today,1))return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
+  if(workerMode&&scanInput.api_football_scan_scope==="europe_tomorrow")return jsonResponse({ok:false,error:"INVALID_SCAN_SCOPE"},400);
   // Worker-mode GLOBAL requests use the server-side Pro secret. Respect the
   // shared API-Football circuit breaker before any /status or /odds request.
   const workerApiFootballCooldown=workerMode&&scanScope==="global"
@@ -1169,7 +1175,7 @@ export default defineHandler(async(event)=>{
       eligibleFixtures:browserFixtures?.length??0,
     })
     :!env.API_FOOTBALL_KEY;
-  const scanSource=globalAnalysisOnly?"API-Football Global Beta · analysis only":browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson";
+  const scanSource=globalAnalysisOnly?"API-Football Global Beta · analysis only":tomorrowAnalysisOnly?"API-Football Europe Tomorrow + D1 Poisson":browserMode?"API-Football Europe + D1 Poisson":"FootyNomad + D1 Poisson";
   const latest=await db.prepare("SELECT id,started_at,status,notes FROM scan_runs WHERE owner_id=? AND scan_date=? AND source=? ORDER BY started_at DESC LIMIT 1").bind(user.id,day,scanSource).first<{id:string;started_at:string;status:string;notes:string|null}>();
   const last=Date.parse(String(latest?.started_at??""));
   const nowMs=Date.now();
@@ -2222,7 +2228,9 @@ export default defineHandler(async(event)=>{
     return jsonResponse({
       ok:true,scan_id:scanId,date:day,matches_found:matches.length,predictions_created:statements.length,
       approved,rejected,fresh_bookmaker_quotes:quoteCount,fresh_belgian_quotes:null,api_football_odds_imported:importDiagnostic?.imported??0,odds_provider_quotes_imported:oddsProviderStats?.quotes_saved??0,
-      api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",scan_scope:scanScope,global_analysis_only:globalAnalysisOnly,
+      api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",
+      scan_scope:tomorrowAnalysisOnly?"europe_tomorrow":scanScope,
+      tomorrow_analysis_only:tomorrowAnalysisOnly,global_analysis_only:globalAnalysisOnly,
       api_football_prediction_stats:apiFootballPredictionStats,
       api_football_prediction_snapshots_saved:providerForecastStatements.length,
       api_football_fixture_source:globalAnalysisOnly?"API-Football Global Beta":hasCanonicalBrowserFixtures?(footyNomadFixtureError?"API-Football":"API-Football + FootyNomad"):"FootyNomad",

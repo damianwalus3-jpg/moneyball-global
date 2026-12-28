@@ -49,7 +49,7 @@ export function resultsPagesQuery(filters: {
 export function latestScanRunQuery() {
   return queryOptions({
     queryKey: ["latest-scan-run"] as const,
-    queryFn: fetchD1LatestScanRun,
+    queryFn: () => fetchD1LatestScanRun(),
     retry: false,
     staleTime: 2 * 60_000,
     gcTime: 900_000,
@@ -85,10 +85,12 @@ export function d1CouponPageDataQuery() {
   });
 }
 
-export function d1LatestScanRunQuery() {
+export function d1LatestScanRunQuery(date?: string, scope?: "europe"|"europe_tomorrow"|"global") {
   return queryOptions({
-    queryKey: ["d1-latest-scan-run"] as const,
-    queryFn: fetchD1LatestScanRun,
+    queryKey: date || scope
+      ? ["d1-latest-scan-run", date ?? "latest", scope ?? "all"] as const
+      : ["d1-latest-scan-run"] as const,
+    queryFn: () => fetchD1LatestScanRun(date, scope),
     retry: false,
     staleTime: 2 * 60_000,
     gcTime: 900_000,
@@ -174,10 +176,10 @@ export function bankrollPageQuery() {
   });
 }
 
-export function liveD1MatchPageQuery() {
+export function liveD1MatchPageQuery(date?: string, scope?: "europe"|"europe_tomorrow"|"global") {
   return queryOptions({
-    queryKey: ["live-d1-match-page"] as const,
-    queryFn: fetchD1MatchPage,
+    queryKey: date ? ["live-d1-match-page", date, scope ?? "all"] as const : ["live-d1-match-page"] as const,
+    queryFn: () => fetchD1MatchPage(date, scope),
     retry: false,
     staleTime: 60_000,
     gcTime: 600_000,

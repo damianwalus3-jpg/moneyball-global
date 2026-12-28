@@ -128,6 +128,38 @@ describe("D1 read client", () => {
     );
   });
 
+  it("loads the requested calendar date from D1 matches without using today's cache key", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, date: "2026-12-29", matches: [], predictions: [], latest_scan: null, api_football_configured: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1MatchPage("2026-12-29")).resolves.toMatchObject({ date: "2026-12-29", matches: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/d1/matches?date=2026-12-29",
+      expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
+    );
+  });
+
+  it("loads tomorrow matches with an explicitly isolated Europe scan scope", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, date: "2026-12-29", matches: [], predictions: [], latest_scan: null, api_football_configured: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1MatchPage("2026-12-29", "europe_tomorrow")).resolves.toMatchObject({ date: "2026-12-29" });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/d1/matches?date=2026-12-29&scope=europe_tomorrow",
+      expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
+    );
+  });
+
   it("returns null for an expired D1 session rather than treating it as a network error", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ ok: false, error: "UNAUTHENTICATED" }), {
@@ -151,6 +183,38 @@ describe("D1 read client", () => {
     await expect(fetchD1LatestScanRun()).resolves.toBeNull();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/d1/scan/latest",
+      expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
+    );
+  });
+
+  it("requests a latest scan for a selected Europe calendar day", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, scan: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1LatestScanRun("2026-12-29")).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/d1/scan/latest?date=2026-12-29",
+      expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
+    );
+  });
+
+  it("requests a latest scan for an exact date and EUROPA tomorrow scope", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, scan: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1LatestScanRun("2026-12-29", "europe_tomorrow")).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/d1/scan/latest?date=2026-12-29&scope=europe_tomorrow",
       expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
     );
   });
@@ -291,7 +355,7 @@ describe("browser-direct API-Football scan transport", () => {
     expect(result.scan_id).toBe("scan-1");
     expect(fetchMock).toHaveBeenCalledTimes(7);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest?date=" + scanDate + "&scope=europe");
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[2] as [string, RequestInit];
     expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures?date=" + scanDate);
     expect(String(fixturesUrl)).not.toContain("from=");
@@ -657,7 +721,7 @@ describe("independent GLOBAL scan quota isolation", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest?date=" + scanDate + "&scope=global");
     const [fixtureUrl, fixtureInit] = fetchMock.mock.calls[2] as [string, RequestInit];
         expect(String(fixtureUrl)).toContain("v3.football.api-sports.io/fixtures?date=" + scanDate);
     expect(String(fixtureUrl)).not.toContain("from=");

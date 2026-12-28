@@ -1273,10 +1273,16 @@ export async function fetchD1CouponMarketCalibrationProfiles(): Promise<CouponMa
   return result.profiles;
 }
 
-export async function fetchD1LatestScanRun(): Promise<ScanRun | null> {
-  const result = await d1Request<D1ApiEnvelope & { scan: ScanRun | null }>(
-    "/api/d1/scan/latest",
-  );
+export async function fetchD1LatestScanRun(
+ date?: string,
+ scope?: "europe"|"europe_tomorrow"|"global",
+): Promise<ScanRun | null> {
+  const params=new URLSearchParams();
+  if(date)params.set("date",date);
+  if(scope)params.set("scope",scope);
+  const query=params.toString();
+  const path=query?"/api/d1/scan/latest?"+query:"/api/d1/scan/latest";
+  const result = await d1Request<D1ApiEnvelope & { scan: ScanRun | null }>(path);
   return result.scan;
 }
 
@@ -1452,7 +1458,7 @@ export async function importD1Scan(
 
 export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
- scan_scope?:"europe"|"global";global_analysis_only?:boolean;
+ scan_scope?:"europe"|"global"|"europe_tomorrow";global_analysis_only?:boolean;tomorrow_analysis_only?:boolean;
  global_analysis_markets?:number;
  global_analysis_markets_without_fresh_quotes?:number;
  global_analysis_markets_raw_ev_at_least_3pct?:number;
@@ -1697,7 +1703,14 @@ export interface D1Statistics {
  provider_forecast_comparison:D1ProviderForecastComparison;
  fresh_quotes:number;
 }
-export async function fetchD1MatchPage():Promise<D1MatchPage>{return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches");}
+export async function fetchD1MatchPage(date?: string, scope?: "europe"|"europe_tomorrow"|"global"):Promise<D1MatchPage>{
+ const params=new URLSearchParams();
+ if(date)params.set("date",date);
+ if(scope)params.set("scope",scope);
+ const query=params.toString();
+ const suffix=query?"?"+query:"";
+ return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches"+suffix);
+}
 export interface D1ApiFootballCooldown {
  blocked: boolean;
  blocked_until: string | null;
@@ -1729,7 +1742,24 @@ export function canUseManualEuropeanHistoryFallback(
  return scanScope==="europe"&&includeTeamHistory&&hasLocalApiKey;
 }
 
-export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includeTeamHistory=false,forceIndependentGlobal=false):Promise<D1ScanResult>{
+function nextBrusselsDayKey(day: string): string {
+ const year=Number(day.slice(0,4));
+ const month=Number(day.slice(5,7));
+ const date=Number(day.slice(8,10));
+ return new Date(Date.UTC(year,month-1,date+1)).toISOString().slice(0,10);
+}
+
+export async function runD1DailyScan(
+ scanScope:"europe"|"global"="europe",
+ includeTeamHistory=false,
+ forceIndependentGlobal=false,
+ targetDate=brusselsDateKey(),
+):Promise<D1ScanResult>{
+ const today=brusselsDateKey();
+ const tomorrowAnalysisOnly=scanScope==="europe"&&targetDate===nextBrusselsDayKey(today);
+ if(targetDate!==today&&!tomorrowAnalysisOnly)throw new Error("Można analizować tylko dzisiejsze lub jutrzejsze mecze.");
+ if(scanScope==="global"&&targetDate!==today)throw new Error("Tryb GLOBAL obsługuje wyłącznie dzisiejsze mecze.");
+ const providerScope=scanScope==="global"?"global":tomorrowAnalysisOnly?"europe_tomorrow":"europe";
  const cooldown=await fetchD1ApiFootballCooldown();
  const localApiKey=readBrowserApiFootballKey();
  // A local browser key can use the phone's own network when Worker egress is
@@ -1739,6 +1769,10 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
  const manualEuropeanHistoryFallback=canUseManualEuropeanHistoryFallback(
   scanScope,includeTeamHistory,Boolean(localApiKey),
  );
+ // EUROPA tomorrow is a browser-key fixture/odds scan, but deliberately does
+ // not request supplemental team-history batches. Its local transport must
+ // remain usable during a Worker egress cooldown just like a manual Europe run.
+ const localEuropeanTomorrowTransport=tomorrowAnalysisOnly&&Boolean(localApiKey);
  let workerApiFootballConfigured=false;
  let workerApiFootballStatusUnavailable=false;
  if(scanScope==="global"&&!forceIndependentGlobal&&!localApiKey&&!cooldown.blocked){
@@ -1807,7 +1841,7 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
    };
    return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(fallbackInput)});
  }
- if(cooldown.blocked&&!globalBrowserTransport&&!manualEuropeanHistoryFallback){
+ if(cooldown.blocked&&!globalBrowserTransport&&!manualEuropeanHistoryFallback&&!localEuropeanTomorrowTransport){
   const next=cooldown.blocked_until
    ?new Date(cooldown.blocked_until).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"})
    :"za kilka minut";
@@ -1817,13 +1851,12 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
   throw new Error("Skan API-Football wstrzymany do "+next+": "+reason+". EUROPA pozostaje wstrzymana; GLOBAL może użyć niezależnego źródła terminarza.");
  }
 
- // Check the server-side scan lock BEFORE downloading more odds pages. This
- // avoids spending provider quota on a request that D1 is guaranteed to reject.
- const today=brusselsDateKey();
- const latestScan=await fetchD1LatestScanRun();
- const latestIsGlobal=String(latestScan?.source??"").includes("Global Beta");
- const latestMatchesScope=scanScope==="global"?latestIsGlobal:!latestIsGlobal;
- if(latestMatchesScope&&latestScan?.scan_date===today&&latestScan.status==="started"){
+ // Check the server-side lock for the exact target date/scope before
+ // downloading odds pages. EUROPA tomorrow has an independent D1 run and
+ // pagination cursor; it must not block or rewind today's EUROPA scan.
+ const latestScan=await fetchD1LatestScanRun(targetDate,providerScope);
+ const latestMatchesScope=latestScan!==null;
+ if(latestMatchesScope&&latestScan?.scan_date===targetDate&&latestScan.status==="started"){
   const startedAt=Date.parse(latestScan.started_at);
   const elapsed=Date.now()-startedAt;
   if(Number.isFinite(startedAt)&&elapsed>=0&&elapsed<10*60*1000){
@@ -1832,24 +1865,24 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
   }
  }
  reconcileBrowserApiFootballOddsCursor({
-  date:today,
+  date:targetDate,
   status:latestMatchesScope?latestScan?.status??"": "",
   notes:latestMatchesScope?latestScan?.notes??null:null,
-  scope:scanScope,
+  scope:providerScope,
  });
 
  // The provider fetch writes its page cursor incrementally. Treat that cursor
  // as a transaction: restore it if D1 rejects or fails to commit this payload.
- const cursorBefore=snapshotBrowserApiFootballOddsCursor(scanScope);
+ const cursorBefore=snapshotBrowserApiFootballOddsCursor(providerScope);
  try{
   // Per-team history is an explicit manual opt-in for both scopes.
   // Daily automatic scans do not spend extra provider requests on history.
   const providerInput=await prepareBrowserApiFootballScanInput(
-   undefined,undefined,includeTeamHistory,scanScope,
+   targetDate,undefined,includeTeamHistory,providerScope,
   );
   return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
  }catch(error){
-  restoreBrowserApiFootballOddsCursor(cursorBefore,scanScope);
+  restoreBrowserApiFootballOddsCursor(cursorBefore,providerScope);
   throw error;
  }
 }
