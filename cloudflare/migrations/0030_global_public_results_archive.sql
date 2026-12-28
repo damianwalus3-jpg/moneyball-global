@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS mb_global_public_results (
   source_key TEXT NOT NULL CHECK (source_key = 'football-results-dataset'),
   source_name TEXT NOT NULL CHECK (source_name = 'Football Results Dataset'),
   source_license TEXT NOT NULL CHECK (source_license = 'CC BY 4.0'),
+  source_license_url TEXT NOT NULL DEFAULT 'https://creativecommons.org/licenses/by/4.0/',
   source_url TEXT NOT NULL,
   league_key TEXT NOT NULL,
   country TEXT NOT NULL CHECK (lower(trim(country)) <> 'egypt'),
