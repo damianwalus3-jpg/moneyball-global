@@ -242,13 +242,54 @@ const FREE_GLOBAL_SOCCER_SCOPES: Array<{
   },
 ];
 
+export type PropLineFixtureScope = "global" | "europe";
+
+/**
+ * European scopes are a separate allow-list. These are fallback-only quote
+ * sources for EUROPA and never affect GLOBAL fixtures or statistics.
+ */
+const FREE_EUROPE_SOCCER_SCOPES: Array<{
+  country: string;
+  competitionAliases: string[];
+  sportKeys: string[];
+}> = [
+  { country: "england", competitionAliases: ["premier league", "epl"], sportKeys: ["soccer_epl"] },
+  { country: "england", competitionAliases: ["championship", "efl championship"], sportKeys: ["soccer_efl_champ"] },
+  { country: "england", competitionAliases: ["league one", "efl league one"], sportKeys: ["soccer_england_league1"] },
+  { country: "england", competitionAliases: ["league two", "efl league two"], sportKeys: ["soccer_england_league2"] },
+  { country: "spain", competitionAliases: ["la liga", "laliga", "primera division"], sportKeys: ["soccer_spain_la_liga"] },
+  { country: "spain", competitionAliases: ["segunda division", "la liga 2"], sportKeys: ["soccer_spain_segunda_division"] },
+  { country: "italy", competitionAliases: ["serie a"], sportKeys: ["soccer_italy_serie_a"] },
+  { country: "italy", competitionAliases: ["serie b"], sportKeys: ["soccer_italy_serie_b"] },
+  { country: "germany", competitionAliases: ["bundesliga", "1 bundesliga"], sportKeys: ["soccer_germany_bundesliga"] },
+  { country: "germany", competitionAliases: ["2 bundesliga"], sportKeys: ["soccer_germany_bundesliga2"] },
+  { country: "france", competitionAliases: ["ligue 1"], sportKeys: ["soccer_france_ligue_one"] },
+  { country: "france", competitionAliases: ["ligue 2"], sportKeys: ["soccer_france_ligue_two"] },
+  { country: "netherlands", competitionAliases: ["eredivisie"], sportKeys: ["soccer_netherlands_eredivisie"] },
+  { country: "netherlands", competitionAliases: ["eerste divisie"], sportKeys: ["soccer_netherlands_eerste_divisie"] },
+  { country: "portugal", competitionAliases: ["primeira liga", "liga portugal"], sportKeys: ["soccer_portugal_primeira_liga"] },
+  { country: "belgium", competitionAliases: ["pro league", "belgian pro league", "jupiler pro league"], sportKeys: ["soccer_belgium_first_div"] },
+  { country: "scotland", competitionAliases: ["premiership", "scottish premiership"], sportKeys: ["soccer_scotland_premiership"] },
+  { country: "turkey", competitionAliases: ["super lig", "süper lig", "turkish super lig"], sportKeys: ["soccer_turkey_super_league"] },
+  { country: "greece", competitionAliases: ["super league", "super league greece"], sportKeys: ["soccer_greece_super_league"] },
+  { country: "switzerland", competitionAliases: ["super league", "swiss super league"], sportKeys: ["soccer_switzerland_superleague"] },
+  { country: "austria", competitionAliases: ["bundesliga"], sportKeys: ["soccer_austria_bundesliga"] },
+  { country: "denmark", competitionAliases: ["superliga", "super league"], sportKeys: ["soccer_denmark_superliga"] },
+  { country: "sweden", competitionAliases: ["allsvenskan"], sportKeys: ["soccer_sweden_allsvenskan"] },
+  { country: "norway", competitionAliases: ["eliteserien"], sportKeys: ["soccer_norway_eliteserien"] },
+  { country: "poland", competitionAliases: ["ekstraklasa"], sportKeys: ["soccer_poland_ekstraklasa"] },
+  { country: "czech republic", competitionAliases: ["first league", "fortuna liga", "1 liga"], sportKeys: ["soccer_czech_republic_first_league"] },
+];
+
 export function propLineSportAliasesForTarget(
   country: unknown,
   competition: unknown,
+  fixtureScope: PropLineFixtureScope = "global",
 ): string[] {
   const normalizedCountry = countryKey(country);
   const normalizedCompetition = normalized(competition);
-  const match = FREE_GLOBAL_SOCCER_SCOPES.find(scope =>
+  const scopes = fixtureScope === "europe" ? FREE_EUROPE_SOCCER_SCOPES : FREE_GLOBAL_SOCCER_SCOPES;
+  const match = scopes.find(scope =>
     scope.country === normalizedCountry &&
     scope.competitionAliases.some(alias => normalized(alias) === normalizedCompetition),
   );
@@ -271,6 +312,7 @@ export interface PropLineScopeDiagnostic {
 export function diagnosePropLineSportCoverage(
   sports: PropLineSport[],
   targets: PropLineTarget[],
+  fixtureScope: PropLineFixtureScope = "global",
 ): PropLineScopeDiagnostic[] {
   const active = new Set(sports
     .filter(sport => sport.active !== false && typeof sport.key === "string")
@@ -292,7 +334,7 @@ export function diagnosePropLineSportCoverage(
   }
   const diagnostics: PropLineScopeDiagnostic[] = [];
   for (const group of groups.values()) {
-    const aliases = propLineSportAliasesForTarget(group.country, group.competition);
+    const aliases = propLineSportAliasesForTarget(group.country, group.competition, fixtureScope);
     const activeAliases = aliases.filter(key => active.has(key.toLowerCase()));
     if (activeAliases.length) continue;
     diagnostics.push({
@@ -309,6 +351,7 @@ export function diagnosePropLineSportCoverage(
 export function selectPropLineSportKeys(
   sports: PropLineSport[],
   targets: PropLineTarget[],
+  fixtureScope: PropLineFixtureScope = "global",
 ): Map<string, PropLineTarget[]> {
   const active = new Set(sports
     .filter(sport => sport.active !== false && typeof sport.key === "string")
@@ -316,7 +359,7 @@ export function selectPropLineSportKeys(
     .filter(Boolean));
   const output = new Map<string, PropLineTarget[]>();
   for (const target of targets) {
-    for (const key of propLineSportAliasesForTarget(target.country, target.competition)) {
+    for (const key of propLineSportAliasesForTarget(target.country, target.competition, fixtureScope)) {
       if (!active.has(key)) continue;
       const rows = output.get(key) ?? [];
       if (!rows.some(row => row.id === target.id)) rows.push(target);
