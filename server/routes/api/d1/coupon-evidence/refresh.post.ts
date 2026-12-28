@@ -28,7 +28,6 @@ import {
   type TeamFormSummary,
 } from "../../../../utils/d1-prediction-engine";
 import {
-  buildDecisionQuoteSnapshotCoverage,
   findFrozenPredictionQuote,
   type ExistingPredictionQuote,
 } from "../../../../utils/d1-odds-lock";
@@ -364,7 +363,6 @@ function buildRetryQuoteFields(
 
 function buildPredictionCoverage(
   existing: Record<string, unknown>,
-  match: MatchRow,
   home: TeamFormSummary,
   away: TeamFormSummary,
   coveragePercent: number,
@@ -491,7 +489,6 @@ export default defineHandler(async event => {
     const linkedPredictionIds = await readCouponLinkedPredictionIds(
       db, user.id, predictionRows.map(row => row.id),
     );
-    const matchById = new Map(matches.map(match => [match.id, match]));
     const predictionsByKey = new Map<string, Array<PredictionRow & { storage: PredictionStore["name"] }>>();
     const placeholdersByMatchMarket = new Map<string, Array<PredictionRow & { storage: PredictionStore["name"] }>>();
     for (const row of predictionRows) {
@@ -516,7 +513,6 @@ export default defineHandler(async event => {
     const statementsByStore: Record<PredictionStore["name"], D1Statement[]> = {
       main: [], a: [], b: [],
     };
-    const newPredictionRows: PredictionRow[] = [];
     let predictionsChecked = 0;
     let predictionsRefreshed = 0;
     let predictionsCreated = 0;
@@ -524,7 +520,6 @@ export default defineHandler(async event => {
     let historyReadyMatches = 0;
     let historyBlockedMatches = 0;
     let retryQuotesAvailable = 0;
-    let eligibleExistingPredictions = 0;
 
     for (const match of matches) {
       const home = summarizeTeamForm(
@@ -573,7 +568,6 @@ export default defineHandler(async event => {
               matchingQuotes, Number(pick.probability), 0.03, nowMs,
             ) as ProviderOddsRow | null
           : null;
-        const retryOptions = matchingQuotes.map(quoteOption);
         const firstQuote = selectedQuote;
         const existingCoverage = parseCoverage(target?.data_coverage);
         const retryQuote = buildRetryQuoteFields(
@@ -599,7 +593,7 @@ export default defineHandler(async event => {
           (hasExistingLock ? (target?.odds == null ? null : Number(target.odds)) :
             firstQuoteForLock ? Number(firstQuoteForLock.odds) : target?.odds == null ? null : Number(target.odds));
         const nextCoverage = buildPredictionCoverage(
-          lockedCoverage, match, home, away, coveragePercent, pick, retryQuote.coverage,
+          lockedCoverage, home, away, coveragePercent, pick, retryQuote.coverage,
           firstQuoteForLock, now,
         );
         const rejectionReason = classifyD1ScanMarketDecision({
