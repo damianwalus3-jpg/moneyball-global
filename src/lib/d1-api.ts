@@ -1541,6 +1541,7 @@ export interface D1ScanResult {
   results_saved:number;fixtures_skipped?:number;
   persistence_warnings?:Array<{external_fixture_id:string;stage:"MATCHES"|"RESULTS";code:string;statement_offset?:number;detail?:string}>;
   complete:boolean;skipped_reason:string|null;error:{code:string;message:string}|null;
+  daily_quota_remaining?:number|null;minute_quota_remaining?:number|null;
  };
 }
 export interface D1HistoryCursor {
