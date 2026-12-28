@@ -20,6 +20,27 @@ export function isMoneyballMatchInScope(input: {
 
 export const EUROPE_DAILY_SCAN_SOURCE = "API-Football Europe + D1 Poisson";
 
+/**
+ * A completed today's scan has already rebuilt its predictions using verified
+ * D1 history, the shared Europe archive and committed quotes. Do not immediately
+ * rerun that expensive evidence refresh before coupon selection. Keep the
+ * refresh enabled for later evidence changes; JUTRO and GLOBAL never use it.
+ */
+export function shouldRefreshEuropeanCouponEvidence(input: {
+  refreshEnabled?: boolean;
+  scope: "europe" | "global";
+  scanRunId: string | null;
+  bootstrapG6?: boolean;
+  targetDate: string;
+  today: string;
+}): boolean {
+  return input.refreshEnabled !== false &&
+    input.scope === "europe" &&
+    Boolean(input.scanRunId) &&
+    input.bootstrapG6 !== true &&
+    input.targetDate === input.today;
+}
+
 export interface DailyScanIdentity {
   scan_date?: unknown;
   source?: unknown;
