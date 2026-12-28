@@ -1766,6 +1766,23 @@ export default defineHandler(async(event)=>{
           });
         }
       }
+      const europeanEloShadowCoverage=globalAnalysisOnly?undefined:{
+        model_id:"POISSON_730D_ELO_30_SHADOW",
+        mode:"SHADOW_ONLY",
+        status:europeanEloShadowStatus,
+        blend_weight:EUROPEAN_ELO_SHADOW_BLEND_WEIGHT,
+        league_id:europeanEloSnapshot?.league_id??europeanEloLeagueIdByMatch.get(match.id)??null,
+        home_expectation:europeanEloSnapshot?.home_expectation??null,
+        home_league_matches:europeanEloSnapshot?.home_matches??0,
+        away_league_matches:europeanEloSnapshot?.away_matches??0,
+        league_history_rows:europeanEloSnapshot?.league_history_rows??0,
+        markets:europeanEloShadowPicks.map(shadowPick=>({
+          market:shadowPick.market,
+          selection:shadowPick.selection,
+          probability:shadowPick.probability,
+          baseline_probability:picks.find(basePick=>basePick.market===shadowPick.market&&basePick.selection===shadowPick.selection)?.probability??null,
+        })),
+      };
       if(!globalAnalysisOnly){
         if(hasEuropeanCouponHistory(home.matches,away.matches,coverage))europeanFixturesWithCouponHistory++;
         else{
@@ -1922,7 +1939,7 @@ export default defineHandler(async(event)=>{
           }
           const lockedCoverage={
             ...existingCoverage,
-            ...(!globalAnalysisOnly?{european_elo_shadow:coverageData["european_elo_shadow"]}:{}),
+            ...(europeanEloShadowCoverage?{european_elo_shadow:europeanEloShadowCoverage}:{}),
             ...(needsShadowForecast?{api_football_pro_forecast:shadowForecast,api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED"}:{}),
             ...(needsMarketConsensusSnapshot?{market_consensus_snapshot:{...marketConsensusSnapshot,kickoff_at:match.kickoff_at},market_consensus_usage:"SHADOW_ONLY_NOT_USED_FOR_DECISION"}:{}),
             odds_locked:true,
@@ -1991,23 +2008,7 @@ export default defineHandler(async(event)=>{
         const coverageData={
           fixture_scope:scanScope,global_analysis_only:globalAnalysisOnly,history_scope_policy:globalAnalysisOnly?"NON_EUROPEAN_SAME_COUNTRY_ELIGIBLE_DOMESTIC_COMPETITIONS_AND_EXACT_NON_EUROPEAN_INTERNATIONAL_COMPETITION":"EUROPEAN_COUNTRY_SCOPE",model_source_type:globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
           model_coverage:coverage,home_history_matches:home.matches,away_history_matches:away.matches,
-          european_elo_shadow:globalAnalysisOnly?undefined:{
-            model_id:"POISSON_730D_ELO_30_SHADOW",
-            mode:"SHADOW_ONLY",
-            status:europeanEloShadowStatus,
-            blend_weight:EUROPEAN_ELO_SHADOW_BLEND_WEIGHT,
-            league_id:europeanEloSnapshot?.league_id??europeanEloLeagueIdByMatch.get(match.id)??null,
-            home_expectation:europeanEloSnapshot?.home_expectation??null,
-            home_league_matches:europeanEloSnapshot?.home_matches??0,
-            away_league_matches:europeanEloSnapshot?.away_matches??0,
-            league_history_rows:europeanEloSnapshot?.league_history_rows??0,
-            markets:europeanEloShadowPicks.map(shadowPick=>({
-              market:shadowPick.market,
-              selection:shadowPick.selection,
-              probability:shadowPick.probability,
-              baseline_probability:picks.find(basePick=>basePick.market===shadowPick.market&&basePick.selection===shadowPick.selection)?.probability??null,
-            })),
-          },
+          european_elo_shadow:europeanEloShadowCoverage,
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
           expected_away_goals:pick.probability==null?null:pick.expected_away_goals,
           expected_total_goals:pick.probability==null?null:pick.expected_total_goals,
