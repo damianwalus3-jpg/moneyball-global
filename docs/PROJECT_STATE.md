@@ -1,3 +1,32 @@
+## Current verified update — PR #694: EUROPA chronological Elo shadow (2026-12-28)
+
+### Merged and deployed
+- PR #694 merged into main: https://github.com/damianwalus3-jpg/moneyball-global/pull/694
+- Merge commit: d35fa578c96300d08ad3a1a64a6416c4ca1e2b55.
+- Branch CI on cc63dda690b2490f72fda3f6b3bb6fc54e842870: **SUCCESS** — 1,551 tests across 130 test files, Supabase Edge Function type-check, D1 validation, TypeScript, build, Cron handler validation and Wrangler D1 dry-run.
+- Cloudflare PR preview build: **SUCCESS** (5b15b143-b689-4c6c-8cc4-60fe58681fec).
+- Main CI: **SUCCESS**; Cloudflare production deploy: **SUCCESS** (workflow 52289660194).
+- Production Worker version: c88b0df0-a046-4a37-930a-ea9f3e66e60f.
+- Production D1 health after deploy: ok=true, schema_ready=true; main, predictions_a, predictions_b and odds each **30/30 migrations**, zero missing tables. No new D1 migration was required.
+
+### What is now live
+- The EUROPA match scan calculates a separate **Poisson 730-day + Elo 30% shadow challenger** when the exact archived country and competition can be established and full pre-kickoff league context is available.
+- Elo shadow context is capped at 40 leagues per scan and 1,200 completed historical fixtures per league. It uses initial Elo 1500, K=20, +60 home advantage, strict chronological updates and requires at least three prior league appearances for both target teams.
+- Per-match data_coverage.european_elo_shadow stores challenger status, market probabilities and baseline Poisson probabilities. The match UI labels it as **shadow-only** and scan summary shows ready/unavailable counts.
+- Frozen first bookmaker quote snapshots are preserved; the shadow data may refresh without changing those quote fields.
+- The UI now displays the correct EUROPA history gate **10/10 + 55%** (not the old 4/4 wording).
+
+### Strictly unchanged
+- Production Poisson remains the sole model used for verdicts, selections, live quotes, EV, coupon eligibility and MAIN/MEGA generation. Elo shadow probabilities do not select markets, determine EV or enter coupons.
+- GLOBAL analysis is isolated and does not run this European challenger.
+- EUROPA minimum 10 verified matches per team, coverage >=55%, P>65%, fresh confirmed prematch odds and EV>=+3% remain unchanged.
+- Production EUROPA history still starts at 2025-01-01. The 2024 archive extension failed the paired chronological coupon-quality acceptance rule and remains disabled.
+- No coupon, bankroll, stake, payout or settlement records were modified.
+- A post-deploy EUROPA scan has not yet been run to populate current fixture-level Elo shadow values; the feature is deployed and will populate when the next EUROPA scan runs.
+
+### Related checkpoint
+- docs/checkpoints/CP-EUROPA-ELO-30-SHADOW-2026-12-28.md.
+
 # MONEYBALL GLOBAL 2.0 — durable project state
 
 Last verified: 2026-12-27 (Europe/Brussels)
