@@ -1094,6 +1094,8 @@ export function evaluateEuropeanArchiveHistoryDepthBacktest(
               row.away_history_matches >= minimum);
           }),
         })),
+        30,
+        MIN_HISTORY_MATCHES_PER_TEAM,
       )
     : undefined;
 
@@ -1890,9 +1892,10 @@ export function evaluateEuropeanArchiveHistoryWindowSensitivity(
       if (extended) extendedRows.push(extended);
     }
     const extendedByFixture = new Map(extendedRows.map(row => [row.fixture_id, row]));
-    const baselineByFixture = new Map(baselineRows.map(row => [row.fixture_id, row]));
     const pairedBaseline = baselineRows.filter(row => extendedByFixture.has(row.fixture_id));
-    const pairedExtended = pairedBaseline.map(row => extendedByFixture.get(row.fixture_id)!).filter(Boolean);
+    const pairedExtended = pairedBaseline
+      .map(row => extendedByFixture.get(row.fixture_id))
+      .filter((row): row is ScoredPrediction => row != null);
     return {
       targets: blockTargets.length,
       baseline_2025_predictions: baselineRows.length,
