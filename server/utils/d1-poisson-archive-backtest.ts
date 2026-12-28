@@ -31,8 +31,8 @@ import { MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../src/lib/european-hi
 export const EUROPEAN_ARCHIVE_BACKTEST_START_DATE = EUROPEAN_ARCHIVE_HISTORY_START_DATE;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 200;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON = 8;
-const MIN_HISTORY_MATCHES_PER_TEAM = 4;
-// Keep up to 80 chronological results per team, starting with 2025-01-01.
+const MIN_HISTORY_MATCHES_PER_TEAM = MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES;
+// Keep up to 80 chronological verified results per team; the history start is configurable for diagnostics.
 const MAX_ARCHIVE_MATCHES_PER_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
 
 export interface EuropeanArchiveBacktestTarget {
