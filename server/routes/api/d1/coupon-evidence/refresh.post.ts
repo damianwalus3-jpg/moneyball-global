@@ -420,7 +420,6 @@ function buildPredictionCoverage(
     expected_away_goals: pick.expected_away_goals,
     expected_total_goals: pick.expected_total_goals,
     ev_percent: newFirstQuote ? calculateQuoteMetrics(pick.probability, Number(firstQuote.odds), STAKE_EUR).ev_percent : current["ev_percent"] ?? null,
-    odds: current["odds"] ?? (newFirstQuote ? Number(firstQuote.odds) : null),
     ...lockFields,
     ...retryQuoteCoverage,
   };
@@ -589,14 +588,16 @@ export default defineHandler(async event => {
         const frozen = target
           ? findFrozenPredictionQuote(previousRowsForLock, match.id, pick.market, pick.selection, MODEL_VERSION)
           : null;
-        const lockedOdds = frozen?.odds ?? (target?.odds == null ? (firstQuote ? Number(firstQuote.odds) : null) : Number(target.odds));
         const lockedCoverage = frozen ? parseCoverage(frozen.data_coverage) : existingCoverage;
         const hasExistingLock = Boolean(
           lockedCoverage["odds_locked"] === true ||
-          String(lockedCoverage["odds_locked"] ?? "").toLowerCase() === "true" ||
+          Number(lockedCoverage["odds_locked"]) === 1 ||
           String(lockedCoverage["odds_quote_id"] ?? "").trim(),
         );
         const firstQuoteForLock = !hasExistingLock ? firstQuote : null;
+        const lockedOdds = frozen?.odds ??
+          (hasExistingLock ? (target?.odds == null ? null : Number(target.odds)) :
+            firstQuoteForLock ? Number(firstQuoteForLock.odds) : target?.odds == null ? null : Number(target.odds));
         const nextCoverage = buildPredictionCoverage(
           lockedCoverage, match, home, away, coveragePercent, pick, retryQuote.coverage,
           firstQuoteForLock, now,
