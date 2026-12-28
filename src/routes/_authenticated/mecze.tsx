@@ -732,7 +732,13 @@ async function importGlobalG3ManualCsv(){
    ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" "+count).join(", "):"";
    const coverage=result.fixture_coverage;
    const fixtureCoverageSummary=coverage
-    ?" · przedmeczowo: "+coverage.analyzed+"/"+(coverage.discovered??result.matches_found)
+    ?" · przedmeczowo: "+coverage.analyzed+"/"+(coverage.discovered??result.matches_found)+
+     (coverage.european_coupon_history_gate
+      ?" · historia EUROPA 10/10 + 55%: "+coverage.european_coupon_history_gate.fixtures_ready+" gotowych / "+coverage.european_coupon_history_gate.fixtures_blocked+" zablokowanych"
+      :"")+
+     (coverage.european_elo_shadow
+      ?" · Elo shadow 30%: "+coverage.european_elo_shadow.fixtures_ready+" gotowych / "+coverage.european_elo_shadow.fixtures_unavailable+" bez pełnej ligi"
+      :"")
     :"";
    const apiFixtureSummary=result.api_football_fixtures_total!=null
     ?" · API-Football: "+(result.api_football_fixtures_eligible??result.api_football_fixtures_total)+"/"+result.api_football_fixtures_total+(result.global_analysis_only?" po filtrze GLOBAL":" po filtrze europejskim")
@@ -1907,6 +1913,21 @@ async function importGlobalG3ManualCsv(){
        const calibratedDecisionEv=modelCalibration&&decisionOdds!=null
         ?calculateQuoteMetrics(modelCalibration.effective_probability,decisionOdds,5).ev_percent
         :null;
+       const europeanEloShadow=cov["european_elo_shadow"]&&typeof cov["european_elo_shadow"]==="object"&&!Array.isArray(cov["european_elo_shadow"])
+        ?cov["european_elo_shadow"] as R:null;
+       const europeanEloShadowStatus=String(europeanEloShadow?.["status"]??"");
+       const europeanEloShadowStatusLabel=({
+        READY:"gotowy — wyłącznie porównanie cieniowe",
+        BASELINE_HISTORY_GATE_BLOCKED:"pominięty: historia poniżej bramki 10/10 + 55%",
+        NO_EXACT_LEAGUE_HISTORY:"brak dokładnego dopasowania ligi",
+        D1_READ_FAILED:"nie udało się odczytać pełnej historii ligi",
+        LEAGUE_CONTEXT_LIMIT_REACHED:"pominięty przez limit liczby lig w skanie",
+        INSUFFICIENT_COMPLETE_LEAGUE_HISTORY:"za mało pełnych wyników ligi",
+        MODEL_NOT_CALCULATED:"model cieniowy nie wyliczył prognozy",
+      } as Record<string,string>)[europeanEloShadowStatus]??europeanEloShadowStatus;
+       const europeanEloShadowMarkets=Array.isArray(europeanEloShadow?.["markets"])
+        ?europeanEloShadow["markets"] as R[]:[];
+
        return <div key={String(p["id"])} className="match-prediction-card">
         <div className="flex flex-wrap items-center justify-between gap-2"><div className="font-semibold">{val(p["market"])} · {pick(String(p["market"]),String(p["selection"]))}</div><Badge variant={quotePresentation.badgeVariant}>{quotePresentation.badgeLabel}</Badge></div>
         {cov["odds_locked"]===true&&<div className="mt-1 text-xs text-muted-foreground">Pierwszy kurs zachowany do audytu: {val(cov["odds_bookmaker"])} · {fmtOdds(odds)} · {when(cov["odds_captured_at"])}</div>}
@@ -1918,7 +1939,15 @@ async function importGlobalG3ManualCsv(){
         </div>
         {quotePresentation.quoteDetail&&<div className="mt-1 text-xs text-muted-foreground">{isGlobalAnalysis?"Kurs do analizy: ":"Kurs do bieżącej decyzji: "}{val(cov["decision_quote_bookmaker"])} · źródło: {val(cov["decision_quote_source"])} · {when(cov["decision_quote_captured_at"])}</div>}
         {quotePresentation.warning&&<div className="mt-1 text-xs text-warning">{quotePresentation.warning}</div>}
-        {!isGlobalAnalysis&&(Number(cov["home_history_matches"]??0)<4||Number(cov["away_history_matches"]??0)<4||Number(cov["model_coverage"]??0)<55)&&<div className="mt-1 rounded-md border border-warning/30 bg-warning/5 p-2 text-xs text-muted-foreground">Historia do kwalifikacji: gospodarze {Number(cov["home_history_matches"]??0)}/4 · goście {Number(cov["away_history_matches"]??0)}/4 · pokrycie {fmtPct(Number(cov["model_coverage"]??0))}. Wymagane są co najmniej 4 wcześniejsze wyniki każdej drużyny i 55% pokrycia. Obniżony próg nie jest stosowany.</div>}
+        {!isGlobalAnalysis&&(Number(cov["home_history_matches"]??0)<10||Number(cov["away_history_matches"]??0)<10||Number(cov["model_coverage"]??0)<55)&&<div className="mt-1 rounded-md border border-warning/30 bg-warning/5 p-2 text-xs text-muted-foreground">Historia do kwalifikacji: gospodarze {Number(cov["home_history_matches"]??0)}/10 · goście {Number(cov["away_history_matches"]??0)}/10 · pokrycie {fmtPct(Number(cov["model_coverage"]??0))}. Wymagane jest co najmniej 10 wcześniejszych zweryfikowanych wyników każdej drużyny i 55% pokrycia. Obniżony próg nie jest stosowany.</div>}
+        {!isGlobalAnalysis&&europeanEloShadow&&<div className="mt-2 rounded-md border border-border/70 bg-muted/30 p-2 text-xs">
+         <div className="font-semibold">Elo 30% · test cieniowy (nie wpływa na typ, kurs ani kupon)</div>
+         <div className="mt-0.5 text-muted-foreground">Status: {europeanEloShadowStatusLabel} · liga: {val(europeanEloShadow["league_id"])} · mecze Elo: gospodarze {val(europeanEloShadow["home_league_matches"],"0")} / goście {val(europeanEloShadow["away_league_matches"],"0")}.</div>
+         {europeanEloShadowMarkets.length>0&&<div className="mt-1 space-y-0.5">{europeanEloShadowMarkets.map((shadowMarket,index)=>{
+          const item=shadowMarket as R;
+          return <div key={index}>{val(item["market"])} · {val(item["selection"])}: surowe P Elo {fmtPct(Number(item["probability"]??0))} · bazowe Poisson {item["baseline_probability"]==null?"—":fmtPct(Number(item["baseline_probability"]))}</div>;
+         })}</div>}
+        </div>}
         {quotePresentation.researchNote&&<div className="mt-1 text-xs text-muted-foreground">{quotePresentation.researchNote}</div>}
         {modelCalibration&&<div className="mt-2 rounded-md border border-border/70 bg-muted/30 p-2 text-xs">
          <div className="font-semibold">P do doboru kuponu po korekcie wiarygodności rynku: {modelCalibration.effective_probability.toFixed(1)}%</div>
