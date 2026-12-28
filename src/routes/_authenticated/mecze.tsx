@@ -590,7 +590,7 @@ function Mecze(){
   staleTime:5*60_000,
   refetchOnWindowFocus:true,
  });
- const latestScanQuery=useQuery({...d1LatestScanRunQuery(selectedScanDate),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:5*60_000});
+ const latestScanQuery=useQuery({...d1LatestScanRunQuery(selectedScanDate,providerOddsScope),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:5*60_000});
  const archiveQuery=useQuery(europeanArchiveStatusQuery());
  const archiveStart=useMutation({
   mutationFn:(retryFailed:boolean)=>startD1EuropeanArchive(retryFailed),
