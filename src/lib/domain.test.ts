@@ -364,6 +364,20 @@ describe("cross-coupon market selection reuse", () => {
     )).toBe(true);
   });
 
+  it("selects the highest conservative-EV market per fixture before building MAIN and MEGA coupons", () => {
+    const candidates = [
+      { id: "fixture-a-high-p", match_id: "fixture-a", fixture_key: "fixture-a", probability: 91, odds: 1.4, selection_score: 2 },
+      { id: "fixture-a-best-ev", match_id: "fixture-a", fixture_key: "fixture-a", probability: 78, odds: 1.8, selection_score: 12 },
+      { id: "fixture-b", match_id: "fixture-b", probability: 84, odds: 1.5, selection_score: 8 },
+      { id: "fixture-c", match_id: "fixture-c", probability: 82, odds: 1.6, selection_score: 7 },
+      { id: "fixture-d", match_id: "fixture-d", probability: 80, odds: 1.7, selection_score: 6 },
+    ];
+
+    expect(buildSingleCouponBatch(candidates, 1)[0]?.[0]?.id).toBe("fixture-a-best-ev");
+    const mega = buildCouponBatch(candidates.filter(row => row.match_id !== "fixture-d"), 1);
+    expect(mega[0]?.map(row => row.id)).toEqual(["fixture-a-best-ev", "fixture-b", "fixture-c"]);
+  });
+
   it("builds MEGA coupons from disjoint fixtures and does not fabricate a second triple from alternate markets", () => {
     const candidates = [
       { id: "a-main", match_id: "a", fixture_key: "a", market: "1X2", selection: "1", probability: 90 },
