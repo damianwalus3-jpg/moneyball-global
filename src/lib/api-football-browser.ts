@@ -351,7 +351,8 @@ export function saveBrowserApiFootballKey(value: string): void {
   const previousKey = target.getItem(STORAGE_KEY)?.trim() ?? "";
   if (previousKey && previousKey !== key) {
     target.removeItem(API_FOOTBALL_ODDS_CURSOR_KEY);
-    target.removeItem(API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY);\n    target.removeItem(API_FOOTBALL_EUROPE_TOMORROW_ODDS_CURSOR_KEY);
+    target.removeItem(API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY);
+    target.removeItem(API_FOOTBALL_EUROPE_TOMORROW_ODDS_CURSOR_KEY);
   }
   target.setItem(STORAGE_KEY, key);
 }
