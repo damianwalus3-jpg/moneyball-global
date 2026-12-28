@@ -705,7 +705,7 @@ describe("independent GLOBAL scan quota isolation", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
-    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest?date=" + scanDate);
     const [fixtureUrl, fixtureInit] = fetchMock.mock.calls[2] as [string, RequestInit];
         expect(String(fixtureUrl)).toContain("v3.football.api-sports.io/fixtures?date=" + scanDate);
     expect(String(fixtureUrl)).not.toContain("from=");
