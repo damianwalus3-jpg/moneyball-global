@@ -374,7 +374,35 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four production D1 databases and thirty-one migrations
+      - name: Verify append-only odds observation history index
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command \"EXPLAIN QUERY PLAN SELECT observation_id FROM provider_odds_observations INDEXED BY provider_odds_observations_owner_match_time_idx WHERE owner_id='__moneyball_observation_index_probe__' AND match_id='__moneyball_observation_index_probe__' ORDER BY captured_at DESC LIMIT 1\" --json)"
+          printf '%s\\n' "$plan"
+          OBSERVATION_PLAN="$plan" python - <<'PY'
+          import json, os
+          payload=json.loads(os.environ['OBSERVATION_PLAN'])
+          details=[]
+          def collect(value):
+              if isinstance(value,dict):
+                  if 'detail' in value: details.append(str(value.get('detail') or ''))
+                  for child in value.values(): collect(child)
+              elif isinstance(value,list):
+                  for child in value: collect(child)
+          collect(payload)
+          plan='\\n'.join(details)
+          print(plan)
+          if 'SEARCH provider_odds_observations' not in plan or 'provider_odds_observations_owner_match_time_idx' not in plan:
+              raise SystemExit('FAIL: append-only odds history lookup does not use owner/match/time index')
+          if 'SCAN provider_odds_observations' in plan:
+              raise SystemExit('FAIL: append-only odds history lookup performs a full table scan')
+          print('PASS: append-only odds history uses its selective owner/match/time index')
+          PY
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify all four production D1 databases and thirty-two migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -426,11 +454,11 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 31 or db.get("migrations_required") != 31:
-                  raise SystemExit(f"FAIL {key}: expected migration count 31/31, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 32 or db.get("migrations_required") != 32:
+                  raise SystemExit(f"FAIL {key}: expected migration count 32/32, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 31/31 migrations, no missing tables")
+              print(f"PASS {key}: ready, 32/32 migrations, no missing tables")
           PY
 
       - name: Smoke-test D1 password login backend without a real account
