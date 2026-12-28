@@ -70,7 +70,7 @@ describe("GLOBAL CC BY 4.0 public results dataset", () => {
       "league,league_name,country,season,kickoff_utc,home_team,away_team,ht_result,home_goals,away_goals",
       "brazil1,Serie A Betano,Brazil,2024,2024-04-13T21:00:00Z,Palmeiras,Flamengo,0:0,1,0",
       "brazil1,Serie A Betano,Brazil,2025,2025-03-29T21:00:00Z,Palmeiras,Flamengo,0:0,1,0",
-    ].join("\\n");
+    ].join("\n");
     expect(parseGlobalPublicResultsCsv(brazilCsv, brazil).map(row => row.season_label)).toEqual(["2024"]);
 
     const saudi = getGlobalResultsDatasetManifest().find(row => row.key === "saudi1-2025-26")!;
@@ -78,7 +78,7 @@ describe("GLOBAL CC BY 4.0 public results dataset", () => {
       "league,league_name,country,season,kickoff_utc,home_team,away_team,ht_result,home_goals,away_goals",
       "saudi1,Saudi Professional League,Saudi Arabia,2024-2025,2024-08-22T18:00:00Z,Al Ahli SC,Al Hazem,1:0,2,0",
       "saudi1,Saudi Professional League,Saudi Arabia,2025-2026,2025-08-22T18:00:00Z,Al Ahli SC,Al Hazem,1:0,2,0",
-    ].join("\\n");
+    ].join("\n");
     expect(parseGlobalPublicResultsCsv(saudiCsv, saudi).map(row => row.season_label)).toEqual(["2025-2026"]);
   });
 
