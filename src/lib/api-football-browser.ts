@@ -25,6 +25,7 @@ const API_FOOTBALL_ACCOUNT_CACHE_KEY = "moneyball.apiFootball.accountStatus.v1";
 const API_FOOTBALL_ACCOUNT_TTL_MS = 45 * 1000;
 const API_FOOTBALL_ODDS_CURSOR_KEY = "moneyball.apiFootball.oddsCursor.v1";
 const API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY = "moneyball.apiFootball.globalOddsCursor.v1";
+const API_FOOTBALL_EUROPE_TOMORROW_ODDS_CURSOR_KEY = "moneyball.apiFootball.europeTomorrowOddsCursor.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY = "moneyball.apiFootball.fixtureOddsProbe.v1";
 const EUROPEAN_HISTORY_CONTINUATION_KEY = "moneyball.europe.historyContinuation.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 3 * 60 * 60 * 1000;
@@ -348,7 +349,7 @@ export function saveBrowserApiFootballKey(value: string): void {
   const previousKey = target.getItem(STORAGE_KEY)?.trim() ?? "";
   if (previousKey && previousKey !== key) {
     target.removeItem(API_FOOTBALL_ODDS_CURSOR_KEY);
-    target.removeItem(API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY);
+    target.removeItem(API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY);\n    target.removeItem(API_FOOTBALL_EUROPE_TOMORROW_ODDS_CURSOR_KEY);
   }
   target.setItem(STORAGE_KEY, key);
 }
@@ -461,7 +462,7 @@ async function requestProviderPayload(key: string, path: string): Promise<Provid
   return body;
 }
 
-export type ApiFootballScanScope = "europe" | "global";
+export type ApiFootballScanScope = "europe" | "global" | "europe_tomorrow";
 
 type FixtureFilterReason =
   | "eligible"
