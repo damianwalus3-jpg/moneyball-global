@@ -202,6 +202,22 @@ describe("D1 read client", () => {
       expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
     );
   });
+
+  it("requests a latest scan for an exact date and EUROPA tomorrow scope", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, scan: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1LatestScanRun("2026-12-29", "europe_tomorrow")).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/d1/scan/latest?date=2026-12-29&scope=europe_tomorrow",
+      expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
+    );
+  });
 });
 
 
