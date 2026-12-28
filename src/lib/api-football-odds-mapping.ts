@@ -6,11 +6,11 @@ export type ApiFootballMappedMarket = {
 function normalizeApiFootballLabel(value: unknown): string {
   return String(value ?? "")
     .normalize("NFD")
-    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
-    .replace(/\\s+/g, " ");
+    .replace(/\s+/g, " ");
 }
 
 /**
@@ -31,7 +31,7 @@ export function mapApiFootballOddsSelection(
   }
 
   if (marketName === "double chance") {
-    const compact = label.replace(/\\s+/g, "");
+    const compact = label.replace(/\s+/g, "");
     const selection = compact === "homedraw" ? "1X"
       : compact === "drawaway" ? "X2"
       : compact === "homeaway" ? "12"
@@ -46,7 +46,7 @@ export function mapApiFootballOddsSelection(
 
   if (marketName === "goals over under" || marketName === "over under") {
     const raw = String(selectionValue ?? "");
-    const direction = /^over\\b/i.test(raw) ? "OVER" : /^under\\b/i.test(raw) ? "UNDER" : null;
+    const direction = /^over\b/i.test(raw) ? "OVER" : /^under\b/i.test(raw) ? "UNDER" : null;
     const line = (raw.match(/([0-9]+(?:[.,][0-9]+)?)/) ?? [])[1]?.replace(",", ".");
     return direction && ["1.5", "2.5", "3.5"].includes(line ?? "")
       ? { market: "GOALS", selection: direction + "_" + line }
@@ -73,7 +73,7 @@ export function hasSupportedApiFootballMarketQuote(item: Record<string, unknown>
     const bookmaker = asRecord(rawBookmaker);
     if (!bookmaker) continue;
     const name = String(bookmaker["name"] ?? "").trim();
-    if (!name || /^(unknown|n\\/a|none|null)$/i.test(name)) continue;
+    if (!name || /^(unknown|n[/]a|none|null)$/i.test(name)) continue;
 
     const bets = Array.isArray(bookmaker["bets"]) ? bookmaker["bets"] : [];
     for (const rawBet of bets) {
