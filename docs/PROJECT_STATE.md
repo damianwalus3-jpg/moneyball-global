@@ -1,3 +1,27 @@
+## Current verified update — PR #729: EUROPA tomorrow D1 503 reduction (2026-12-28)
+
+### Merged and deployed
+- PR #729: https://github.com/damianwalus3-jpg/moneyball-global/pull/729.
+- Merge commit: `6b336e7b6c27bbce49e0def5557b1cc348cf6d6d`.
+- Branch CI #4292: **SUCCESS**.
+- Post-merge CI #4293: **SUCCESS** — 1,579 tests across 132 test files; TypeScript, production build, Cron validation and Wrangler dry-run passed.
+- Cloudflare production deploy #1966: **SUCCESS**.
+- Production Worker version: `fd795a19-0938-4fb8-8c0f-7da868ec17b4`.
+- Post-deploy health: `ok=true`, `auth_crypto_ready=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds each **31/31 migrations**, no missing tables.
+
+### What changed
+- The EUROPA existing-fixture scan query no longer reads every stored API-Football fixture for the owner. It uses only the indexed branches scoped to the requested Brussels date.
+- GLOBAL retains its distinct bounded query and is unchanged.
+- Session/latest-scan preflight reads now have bounded retries only for classified D1 overloads; scan-run creation is now inside the structured error boundary.
+- A generic D1 503 now includes the failing endpoint. Preflight errors include a safe diagnostic stage and D1 error classification.
+
+### Caution
+- The screenshot showed a generic 503 without endpoint or stage. The unbounded EUROPA history query was a concrete avoidable D1 read and has been removed; however the screenshot alone cannot prove it was the unique runtime trigger.
+- Production health verifies the D1 bindings and migrations, not an authenticated user scan. A fresh Android EUROPA Jutro scan is still required to close runtime acceptance.
+
+### Checkpoint
+- `docs/checkpoints/CP-EUROPA-TOMORROW-D1-503-2026-12-28.md`.
+
 ## Current verified update — PR #694: EUROPA chronological Elo shadow (2026-12-28)
 
 ### Merged and deployed
