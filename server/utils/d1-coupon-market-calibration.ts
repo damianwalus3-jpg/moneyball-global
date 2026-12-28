@@ -20,7 +20,7 @@ export async function loadD1CouponMarketCalibrationProfiles(
   const historyStart = new Date(nowMs - 365 * 24 * 60 * 60 * 1000).toISOString();
   const nowIso = new Date(nowMs).toISOString();
   const sql =
-    "SELECT id,match_id,market,selection,probability,settlement_status,verified,created_at,source_class " +
+    "SELECT id,match_id,market,selection,probability,settlement_status,verified,created_at,source_class,data_coverage " +
     "FROM predictions WHERE owner_id=? AND model_version='MONEYBALL D1 POISSON 1.0' " +
     "AND verified=1 AND settlement_status IN ('won','lost') " +
     "AND probability IS NOT NULL AND CAST(probability AS REAL)>65 AND CAST(probability AS REAL)<=100 " +
