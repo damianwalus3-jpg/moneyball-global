@@ -125,6 +125,15 @@ const EXTRA_WORLD_OPENFOOTBALL_FILES: OpenFootballLeagueFile[] = [
   { path: "africa/zambia/2024-25_zm1.txt", repository: "world", country: "Zambia", league: "Zambian Super League", season: 2024, current: false },
   { path: "africa/zambia/2025-26_zm1.txt", repository: "world", country: "Zambia", league: "Zambian Super League", season: 2025, current: false },
   { path: "africa/zimbabwe/2025_zw1.txt", repository: "world", country: "Zimbabwe", league: "Zimbabwe Premier Soccer League", season: 2025, current: false, calendarYear: true },
+  // Additional verified completed seasons in current GLOBAL target regions.
+  // These are match-result history only (not bookmaker odds or G3 market evidence).
+  { path: "africa/ethiopia/2024-25_et1.txt", repository: "world", country: "Ethiopia", league: "Ethiopian Premier League", season: 2024, current: false },
+  { path: "africa/ethiopia/2025-26_et1.txt", repository: "world", country: "Ethiopia", league: "Ethiopian Premier League", season: 2025, current: false },
+  { path: "africa/mauritania/2024-25_mr1.txt", repository: "world", country: "Mauritania", league: "Ligue 1 Mauritania", season: 2024, current: false },
+  { path: "africa/mauritania/2025-26_mr1.txt", repository: "world", country: "Mauritania", league: "Ligue 1 Mauritania", season: 2025, current: false },
+  { path: "africa/algeria/2025-26_dz1.txt", repository: "world", country: "Algeria", league: "Algerian Ligue Professionnelle 1", season: 2025, current: false },
+  { path: "africa/zimbabwe/2024_zw1.txt", repository: "world", country: "Zimbabwe", league: "Zimbabwe Premier Soccer League", season: 2024, current: false, calendarYear: true },
+  { path: "africa/zimbabwe/2026_zw1.txt", repository: "world", country: "Zimbabwe", league: "Zimbabwe Premier Soccer League", season: 2026, current: false, calendarYear: true },
   { path: "asia/kazakhstan/2025_kz1.txt", repository: "world", country: "Kazakhstan", league: "Kazakhstan Premier League", season: 2025, current: false, calendarYear: true },
   { path: "africa/champions-league/2024-25_cafcl.txt", repository: "world", country: "World", league: "CAF Champions League", season: 2024, current: false },
   { path: "north-america/champions-league/2025_concacafcl.txt", repository: "world", country: "World", league: "CONCACAF Champions Cup", season: 2025, current: false, calendarYear: true },
@@ -135,6 +144,10 @@ const OPENFOOTBALL_ALL_FILES: OpenFootballLeagueFile[] = [
   ...EUROPE_OPENFOOTBALL_FILES,
   ...EXTRA_WORLD_OPENFOOTBALL_FILES,
 ];
+
+export function getOpenFootballArchiveManifest(): OpenFootballLeagueFile[] {
+  return OPENFOOTBALL_ALL_FILES.map(file => ({ ...file }));
+}
 
 const OPENFOOTBALL_IMPORT_DATASET = "openfootball_global_archive_v4";
 const OPENFOOTBALL_RAW_BASE = "https://raw.githubusercontent.com/openfootball/football.json/master/";

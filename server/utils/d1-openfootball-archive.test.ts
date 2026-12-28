@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  getOpenFootballArchiveManifest,
   isOpenFootballArchiveCronEnabled,
   parseOpenFootballMatches,
   parseOpenFootballTextMatches,
@@ -19,6 +20,40 @@ const file: OpenFootballLeagueFile = {
 const makeFile = (path: string): OpenFootballLeagueFile => ({
   ...file,
   path,
+});
+
+describe("OpenFootball GLOBAL results manifest expansion", () => {
+  it("includes the verified Ethiopia, Mauritania, Algeria and Zimbabwe seasons from 2024 onward", () => {
+    const manifest = getOpenFootballArchiveManifest();
+    const expected = [
+      "africa/ethiopia/2024-25_et1.txt",
+      "africa/ethiopia/2025-26_et1.txt",
+      "africa/mauritania/2024-25_mr1.txt",
+      "africa/mauritania/2025-26_mr1.txt",
+      "africa/algeria/2025-26_dz1.txt",
+      "africa/zimbabwe/2024_zw1.txt",
+      "africa/zimbabwe/2026_zw1.txt",
+    ];
+    const byPath = new Map(manifest.map(row => [row.path, row]));
+    for (const path of expected) {
+      expect(byPath.has(path), path).toBe(true);
+      expect(byPath.get(path)).toMatchObject({
+        repository: "world",
+        current: false,
+      });
+    }
+    expect(byPath.get("africa/zimbabwe/2024_zw1.txt")?.calendarYear).toBe(true);
+    expect(byPath.get("africa/zimbabwe/2026_zw1.txt")?.calendarYear).toBe(true);
+    expect(manifest.some(row => /egypt/i.test(row.path + " " + row.country))).toBe(false);
+    expect(manifest.every(row => row.season >= 2024)).toBe(true);
+  });
+
+  it("returns an isolated manifest copy rather than mutable shared configuration", () => {
+    const first = getOpenFootballArchiveManifest();
+    const second = getOpenFootballArchiveManifest();
+    first[0]!.path = "mutated";
+    expect(second[0]!.path).not.toBe("mutated");
+  });
 });
 
 describe("OpenFootball public archive importer", () => {
