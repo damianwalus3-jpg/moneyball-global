@@ -1791,3 +1791,159 @@ export async function runD1EuropeanArchiveBacktest(
     return response;
   });
 }
+
+
+export interface EuropeanArchiveHistoryWindowBlock {
+  targets: number;
+  baseline_2025_predictions: number;
+  extended_2024_predictions: number;
+  baseline_2025_coverage_percent: number;
+  extended_2024_coverage_percent: number;
+  additional_predictions: number;
+  paired_fixtures: number;
+  baseline_paired_metrics: EuropeanArchiveBacktestMetrics;
+  extended_paired_metrics: EuropeanArchiveBacktestMetrics;
+  baseline_coupon: {
+    eligible_picks: number;
+    wins: number;
+    hit_rate_percent: number | null;
+    brier_score: number | null;
+  };
+  extended_coupon: {
+    eligible_picks: number;
+    wins: number;
+    hit_rate_percent: number | null;
+    brier_score: number | null;
+  };
+  mean_history_matches_per_team_2025: number | null;
+  mean_history_matches_per_team_2024: number | null;
+}
+
+export interface EuropeanArchiveHistoryWindowSensitivity {
+  baseline_start_at: string;
+  extended_start_at: string;
+  development: EuropeanArchiveHistoryWindowBlock;
+  validation: EuropeanArchiveHistoryWindowBlock;
+  holdout: EuropeanArchiveHistoryWindowBlock;
+  eligible_for_review: boolean;
+  extension_quality_gate_passed: boolean;
+  gate_reason: string;
+  production_promotion_allowed: false;
+  note: string;
+}
+
+function couponOutcomeMetrics(rows: readonly ScoredPrediction[]) {
+  const picks = rows.flatMap(row => row.coupon_pick ? [row.coupon_pick] : []);
+  if (!picks.length) return {
+    eligible_picks: 0, wins: 0, hit_rate_percent: null as number | null, brier_score: null as number | null,
+  };
+  const wins = picks.filter(pick => pick.hit).length;
+  const brier = picks.reduce((sum, pick) => sum + (pick.probability - (pick.hit ? 1 : 0)) ** 2, 0) / picks.length;
+  return {
+    eligible_picks: picks.length,
+    wins,
+    hit_rate_percent: Math.round(wins / picks.length * 1000) / 10,
+    brier_score: Math.round(brier * 10000) / 10000,
+  };
+}
+
+function meanTeamHistory(rows: readonly ScoredPrediction[]): number | null {
+  if (!rows.length) return null;
+  const sum = rows.reduce((total, row) => total + row.home_history_matches + row.away_history_matches, 0);
+  return Math.round(sum / (rows.length * 2) * 100) / 100;
+}
+
+/**
+ * Read-only paired sensitivity test for the European archive start date.
+ * It keeps exactly the same target fixtures, 730-day live Poisson parameters,
+ * 80-match cap, ten-match eligibility gate and chronological target cutoffs.
+ * Only the lower history bound changes: 2025-01-01 versus 2024-01-01.
+ * All accuracy/Brier comparisons are paired on fixtures scored by both windows.
+ */
+export function evaluateEuropeanArchiveHistoryWindowSensitivity(
+  targetsInput: EuropeanArchiveBacktestTarget[],
+  archiveHistory: Map<number, HistoricalMatchRow[]>,
+): EuropeanArchiveHistoryWindowSensitivity {
+  const baselineStartAt = EUROPEAN_ARCHIVE_HISTORY_START_AT;
+  const extendedStartAt = "2024-01-01T00:00:00.000Z";
+  const targets = [...targetsInput].sort((a, b) =>
+    Date.parse(a.kickoff_at) - Date.parse(b.kickoff_at) || a.fixture_id - b.fixture_id);
+
+  const evaluateBlock = (blockTargets: EuropeanArchiveBacktestTarget[]): EuropeanArchiveHistoryWindowBlock => {
+    const baselineRows: ScoredPrediction[] = [];
+    const extendedRows: ScoredPrediction[] = [];
+    for (const target of blockTargets) {
+      const rows = archiveHistory.get(target.fixture_id) ?? [];
+      const baselineHistory = eligibleArchiveHistoryForTarget(target, rows, baselineStartAt);
+      const extendedHistory = eligibleArchiveHistoryForTarget(target, rows, extendedStartAt);
+      const modelOptions: PoissonModelOptions = {
+        recency_half_life_days: 730,
+        venue_shrinkage_matches: 4,
+      };
+      const baseline = scorePrediction(
+        target.fixture_id, target, baselineHistory, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, modelOptions,
+      );
+      const extended = scorePrediction(
+        target.fixture_id, target, extendedHistory, EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, modelOptions,
+      );
+      if (baseline) baselineRows.push(baseline);
+      if (extended) extendedRows.push(extended);
+    }
+    const extendedByFixture = new Map(extendedRows.map(row => [row.fixture_id, row]));
+    const baselineByFixture = new Map(baselineRows.map(row => [row.fixture_id, row]));
+    const pairedBaseline = baselineRows.filter(row => extendedByFixture.has(row.fixture_id));
+    const pairedExtended = pairedBaseline.map(row => extendedByFixture.get(row.fixture_id)!).filter(Boolean);
+    return {
+      targets: blockTargets.length,
+      baseline_2025_predictions: baselineRows.length,
+      extended_2024_predictions: extendedRows.length,
+      baseline_2025_coverage_percent: blockTargets.length
+        ? Math.round(baselineRows.length / blockTargets.length * 10000) / 100
+        : 0,
+      extended_2024_coverage_percent: blockTargets.length
+        ? Math.round(extendedRows.length / blockTargets.length * 10000) / 100
+        : 0,
+      additional_predictions: Math.max(0, extendedRows.length - baselineRows.length),
+      paired_fixtures: pairedBaseline.length,
+      baseline_paired_metrics: metricsFor(pairedBaseline, pairedBaseline.length),
+      extended_paired_metrics: metricsFor(pairedExtended, pairedExtended.length),
+      baseline_coupon: couponOutcomeMetrics(pairedBaseline),
+      extended_coupon: couponOutcomeMetrics(pairedExtended),
+      mean_history_matches_per_team_2025: meanTeamHistory(pairedBaseline),
+      mean_history_matches_per_team_2024: meanTeamHistory(pairedExtended),
+    };
+  };
+
+  const developmentEnd = Math.floor(targets.length * 0.6);
+  const validationEnd = Math.floor(targets.length * 0.8);
+  const development = evaluateBlock(targets.slice(0, developmentEnd));
+  const validation = evaluateBlock(targets.slice(developmentEnd, validationEnd));
+  const holdout = evaluateBlock(targets.slice(validationEnd));
+  const blocks = [validation, holdout];
+  const eligible = blocks.every(block => block.paired_fixtures >= 30);
+  const quality = eligible && blocks.every(block =>
+    block.extended_paired_metrics.brier_score != null &&
+    block.baseline_paired_metrics.brier_score != null &&
+    block.extended_paired_metrics.brier_score <= block.baseline_paired_metrics.brier_score + 0.01 &&
+    block.extended_coupon.hit_rate_percent != null &&
+    block.baseline_coupon.hit_rate_percent != null &&
+    block.extended_coupon.hit_rate_percent >= block.baseline_coupon.hit_rate_percent
+  );
+  const gateReason = !eligible
+    ? "Za mało parowanych prognoz w validation lub untouched holdout (minimum 30 w każdym)."
+    : !quality
+      ? "Rozszerzenie do 2024 nie utrzymało jednocześnie stabilnego Brier i skuteczności kuponowych typów na validation oraz holdoucie."
+      : "Rozszerzenie do 2024 spełnia diagnostyczne kryteria walidacji; wymagany jest jeszcze osobny shadow test ze świeżymi kursami.";
+  return {
+    baseline_start_at: baselineStartAt,
+    extended_start_at: extendedStartAt,
+    development,
+    validation,
+    holdout,
+    eligible_for_review: eligible,
+    extension_quality_gate_passed: quality,
+    gate_reason: gateReason,
+    production_promotion_allowed: false,
+    note: "To porównanie używa tych samych historycznych meczów docelowych i wyłącznie wyników sprzed kickoffu. Brier i trafność są liczone na wspólnych, parowanych fixture'ach. Nie zawiera historycznych kursów, EV, rzeczywistych kuponów ani ROI; nie uruchamia automatycznej zmiany produkcyjnej.",
+  };
+}
