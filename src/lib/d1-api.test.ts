@@ -144,6 +144,22 @@ describe("D1 read client", () => {
     );
   });
 
+  it("loads tomorrow matches with an explicitly isolated Europe scan scope", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, date: "2026-12-29", matches: [], predictions: [], latest_scan: null, api_football_configured: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1MatchPage("2026-12-29", "europe_tomorrow")).resolves.toMatchObject({ date: "2026-12-29" });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/d1/matches?date=2026-12-29&scope=europe_tomorrow",
+      expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
+    );
+  });
+
   it("returns null for an expired D1 session rather than treating it as a network error", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ ok: false, error: "UNAUTHENTICATED" }), {
