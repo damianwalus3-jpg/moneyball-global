@@ -215,16 +215,6 @@ function leagueDatasetKey(leagueKey: string): string {
   return IMPORT_DATASET + ":" + leagueKey;
 }
 
-function retryAt(error: unknown, now: Date): string {
-  const message = error instanceof Error ? error.message : String(error);
-  const delay = /HTTP_404/.test(message)
-    ? 24 * 60 * 60 * 1000
-    : /HTTP_429|HTTP_5\d\d|timeout|network|fetch failed/i.test(message)
-      ? 6 * 60 * 60 * 1000
-      : 12 * 60 * 60 * 1000;
-  return new Date(now.getTime() + delay).toISOString();
-}
-
 async function saveGlobalPublicResults(
   db: D1DatabaseBinding,
   rows: GlobalPublicResultRow[],
