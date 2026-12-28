@@ -1273,10 +1273,11 @@ export async function fetchD1CouponMarketCalibrationProfiles(): Promise<CouponMa
   return result.profiles;
 }
 
-export async function fetchD1LatestScanRun(): Promise<ScanRun | null> {
-  const result = await d1Request<D1ApiEnvelope & { scan: ScanRun | null }>(
-    "/api/d1/scan/latest",
-  );
+export async function fetchD1LatestScanRun(date?: string): Promise<ScanRun | null> {
+  const path = date
+    ? "/api/d1/scan/latest?" + new URLSearchParams({ date }).toString()
+    : "/api/d1/scan/latest";
+  const result = await d1Request<D1ApiEnvelope & { scan: ScanRun | null }>(path);
   return result.scan;
 }
 
@@ -1452,7 +1453,7 @@ export async function importD1Scan(
 
 export interface D1ScanResult {
  scan_id:string;date:string;matches_found:number;predictions_created:number;approved:number;rejected:number;
- scan_scope?:"europe"|"global";global_analysis_only?:boolean;
+ scan_scope?:"europe"|"global"|"europe_tomorrow";global_analysis_only?:boolean;tomorrow_analysis_only?:boolean;
  global_analysis_markets?:number;
  global_analysis_markets_without_fresh_quotes?:number;
  global_analysis_markets_raw_ev_at_least_3pct?:number;
@@ -1697,7 +1698,10 @@ export interface D1Statistics {
  provider_forecast_comparison:D1ProviderForecastComparison;
  fresh_quotes:number;
 }
-export async function fetchD1MatchPage():Promise<D1MatchPage>{return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches");}
+export async function fetchD1MatchPage(date?: string):Promise<D1MatchPage>{
+ const path=date?"/api/d1/matches?"+new URLSearchParams({date}).toString():"/api/d1/matches";
+ return await d1Request<D1ApiEnvelope&D1MatchPage>(path);
+}
 export interface D1ApiFootballCooldown {
  blocked: boolean;
  blocked_until: string | null;
@@ -1729,7 +1733,22 @@ export function canUseManualEuropeanHistoryFallback(
  return scanScope==="europe"&&includeTeamHistory&&hasLocalApiKey;
 }
 
-export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includeTeamHistory=false,forceIndependentGlobal=false):Promise<D1ScanResult>{
+function nextBrusselsDayKey(day: string): string {
+ const [year,month,date]=day.split("-").map(Number);
+ return new Date(Date.UTC(year,month-1,date+1)).toISOString().slice(0,10);
+}
+
+export async function runD1DailyScan(
+ scanScope:"europe"|"global"="europe",
+ includeTeamHistory=false,
+ forceIndependentGlobal=false,
+ targetDate=brusselsDateKey(),
+):Promise<D1ScanResult>{
+ const today=brusselsDateKey();
+ const tomorrowAnalysisOnly=scanScope==="europe"&&targetDate===nextBrusselsDayKey(today);
+ if(targetDate!==today&&!tomorrowAnalysisOnly)throw new Error("Można analizować tylko dzisiejsze lub jutrzejsze mecze.");
+ if(scanScope==="global"&&targetDate!==today)throw new Error("Tryb GLOBAL obsługuje wyłącznie dzisiejsze mecze.");
+ const providerScope=scanScope==="global"?"global":tomorrowAnalysisOnly?"europe_tomorrow":"europe";
  const cooldown=await fetchD1ApiFootballCooldown();
  const localApiKey=readBrowserApiFootballKey();
  // A local browser key can use the phone's own network when Worker egress is
@@ -1840,16 +1859,16 @@ export async function runD1DailyScan(scanScope:"europe"|"global"="europe",includ
 
  // The provider fetch writes its page cursor incrementally. Treat that cursor
  // as a transaction: restore it if D1 rejects or fails to commit this payload.
- const cursorBefore=snapshotBrowserApiFootballOddsCursor(scanScope);
+ const cursorBefore=snapshotBrowserApiFootballOddsCursor(providerScope);
  try{
   // Per-team history is an explicit manual opt-in for both scopes.
   // Daily automatic scans do not spend extra provider requests on history.
   const providerInput=await prepareBrowserApiFootballScanInput(
-   undefined,undefined,includeTeamHistory,scanScope,
+   targetDate,undefined,includeTeamHistory,providerScope,
   );
   return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
  }catch(error){
-  restoreBrowserApiFootballOddsCursor(cursorBefore,scanScope);
+  restoreBrowserApiFootballOddsCursor(cursorBefore,providerScope);
   throw error;
  }
 }
