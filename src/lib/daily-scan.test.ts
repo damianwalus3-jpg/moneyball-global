@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EUROPE_DAILY_SCAN_SOURCE, EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "./daily-scan";
+import { EUROPE_DAILY_SCAN_SOURCE, EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "./daily-scan";
 
 describe("Europe and Global Beta fixture scope", () => {
   it("keeps M49 European fixtures in Europe after their shared row was last touched by Global Beta", () => {
@@ -152,6 +152,39 @@ describe("daily European scan version gate", () => {
   });
 });
 
+
+describe("European coupon evidence refresh", () => {
+  const base = {
+    scope: "europe" as const,
+    scanRunId: "scan-123",
+    targetDate: "2026-12-28",
+    today: "2026-12-28",
+  };
+
+  it("skips the redundant evidence rebuild immediately after a completed same-day scan", () => {
+    expect(shouldRefreshEuropeanCouponEvidence({ ...base, refreshEnabled: false })).toBe(false);
+  });
+
+  it("keeps evidence refresh available for later same-day D1 history or quote changes", () => {
+    expect(shouldRefreshEuropeanCouponEvidence(base)).toBe(true);
+  });
+
+  it("never runs the same-day evidence refresh for tomorrow or GLOBAL", () => {
+    expect(shouldRefreshEuropeanCouponEvidence({
+      ...base,
+      targetDate: "2026-12-29",
+    })).toBe(false);
+    expect(shouldRefreshEuropeanCouponEvidence({
+      ...base,
+      scope: "global",
+    })).toBe(false);
+  });
+
+  it("does not refresh evidence without a completed scan ID or during G6 bootstrap", () => {
+    expect(shouldRefreshEuropeanCouponEvidence({ ...base, scanRunId: null })).toBe(false);
+    expect(shouldRefreshEuropeanCouponEvidence({ ...base, bootstrapG6: true })).toBe(false);
+  });
+});
 
 describe("automatic coupon generation readiness", () => {
   it("waits for more odds pages when no fresh stored quotes are available", () => {

@@ -21,7 +21,7 @@ import { brusselsDateKey, clearBrowserApiFootballKey, clearEuropeanHistoryContin
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { getCouponEffectiveBrusselsDay } from "@/lib/coupon-date-filter";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
-import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
+import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -115,6 +115,7 @@ type StoredAutomaticCouponReport = AutomaticCouponReport & {
  generated_at: string;
  scan_run_id: string | null;
  evidence_refresh?: D1EuropeanCouponEvidenceRefreshResult;
+ source_fingerprint?: string;
  error?: string;
 };
 type CouponPageSnapshot = Awaited<ReturnType<typeof fetchD1CouponPageData>>;
@@ -631,6 +632,7 @@ function Mecze(){
  const autoEuropeHistoryAttemptedSlot=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
  const autoCouponAttemptedData=useRef<Map<string,string>>(new Map());
+ const autoCouponFailedEvidenceRetrySkipped=useRef<Set<string>>(new Set());
  const autoCouponEvidenceRefreshAttemptedAt=useRef<number>(0);
  const autoCouponInFlight=useRef(false);
  const [couponGenerationReport,setCouponGenerationReport]=useState<StoredAutomaticCouponReport|null>(null);
@@ -816,29 +818,56 @@ async function importGlobalG3ManualCsv(){
    const raw=window.localStorage.getItem(AUTOMATIC_COUPON_REPORT_KEY(scanScope,selectedScanDate));
    if(!raw){setCouponGenerationReport(null);return;}
    const parsed=JSON.parse(raw) as StoredAutomaticCouponReport;
-   setCouponGenerationReport(parsed.scope===scanScope&&parsed.date===selectedScanDate?parsed:null);
+   const isCurrentReport=parsed.scope===scanScope&&parsed.date===selectedScanDate;
+   setCouponGenerationReport(isCurrentReport?parsed:null);
+   // Persisted successful reports retain the exact D1 input fingerprint, so a
+   // page reload does not repeat the expensive evidence rebuild for unchanged data.
+   if(isCurrentReport&&parsed.source_fingerprint){
+    const attemptKey=parsed.scope+":"+parsed.date+":"+(parsed.scan_run_id??"latest");
+    autoCouponAttemptedData.current.set(attemptKey,parsed.source_fingerprint);
+   }
   }catch{setCouponGenerationReport(null);}
  },[scanScope,selectedScanDate]);
- const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe",bootstrapG6=false,targetDate=today)=>{
+ const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe",bootstrapG6=false,targetDate=today,refreshEvidence=true)=>{
   if(autoCouponInFlight.current)return;
   const attemptKey=scope+":"+targetDate+":"+(scanRunId??"latest")+(bootstrapG6?":g6-bootstrap":"");
   autoCouponInFlight.current=true;
   try{
+   // The completed daily scan has already rebuilt today's predictions from the
+   // same verified D1 history, archive and frozen quote inputs. Read its committed
+   // output first so the immediate post-scan generator does not repeat that heavy
+   // evidence-refresh workload. Later data changes still opt into the refresh below.
+   let sourcePage=await fetchD1CouponPageData();
+   let sourceFingerprint=automaticCouponDataFingerprint(sourcePage,scope);
+   // Re-run only after D1 coupon evidence materially changes. Check before the
+   // optional refresh so a 15-minute query refetch cannot repeat identical work.
+   if(autoCouponAttemptedData.current.get(attemptKey)===sourceFingerprint)return;
    let evidenceRefresh:D1EuropeanCouponEvidenceRefreshResult|undefined;
-   if(scope==="europe"&&scanRunId&&!bootstrapG6&&targetDate===today){
-    // Rebuild only today's pending EUROPA predictions from verified history
-    // and already stored fresh D1 provider prices. This makes later history/odds
-    // imports visible to the generator without re-fetching fixtures or API pages.
+   let evidenceRefreshEnabled=refreshEvidence;
+   // A previous page session may have stored the generic refresh failure. On
+   // the first retry for that same scan, use its already committed scan output
+   // and do not immediately repeat the same heavy endpoint. Once a report is
+   // saved successfully, later changed evidence may refresh normally.
+   if(evidenceRefreshEnabled&&scope==="europe"&&scanRunId&&targetDate===today&&
+      !autoCouponFailedEvidenceRetrySkipped.current.has(scanRunId)){
+    try{
+     const raw=window.localStorage.getItem(AUTOMATIC_COUPON_REPORT_KEY(scope,targetDate));
+     const previous=raw?JSON.parse(raw) as StoredAutomaticCouponReport:null;
+     if(previous?.scan_run_id===scanRunId&&previous.error?.includes("EUROPA_EVIDENCE_REFRESH_FAILED")){
+      autoCouponFailedEvidenceRetrySkipped.current.add(scanRunId);
+      evidenceRefreshEnabled=false;
+     }
+    }catch{/* A malformed local report must not affect evidence eligibility. */}
+   }
+   if(scanRunId&&shouldRefreshEuropeanCouponEvidence({refreshEnabled:evidenceRefreshEnabled,scope,scanRunId,bootstrapG6,targetDate,today})){
     evidenceRefresh=await refreshD1EuropeanCouponEvidence(scanRunId);
     if(evidenceRefresh.predictions_refreshed>0||evidenceRefresh.predictions_created>0){
      await client.invalidateQueries({queryKey:["live-d1-match-page"]});
     }
+    sourcePage=await fetchD1CouponPageData();
+    sourceFingerprint=automaticCouponDataFingerprint(sourcePage,scope);
+    if(autoCouponAttemptedData.current.get(attemptKey)===sourceFingerprint)return;
    }
-   const sourcePage=await fetchD1CouponPageData();
-   const sourceFingerprint=automaticCouponDataFingerprint(sourcePage,scope);
-   // Re-run the same completed scan only when its D1 evidence materially changes.
-   // Failed network/write attempts are never marked as evaluated.
-   if(autoCouponAttemptedData.current.get(attemptKey)===sourceFingerprint)return;
    const generated=await autoGenerateDailyCoupons(scanRunId,scope,bootstrapG6,sourcePage,targetDate);
    let finalFingerprint=sourceFingerprint;
    try{
@@ -850,7 +879,7 @@ async function importGlobalG3ManualCsv(){
    }
    if(generated.diagnostics.write_rejections["RETRY_REQUIRED"]!==1)autoCouponAttemptedData.current.set(attemptKey,finalFingerprint);
    else autoCouponAttemptedData.current.delete(attemptKey);
-   const stored:StoredAutomaticCouponReport={...generated,scope,date:targetDate,generated_at:new Date().toISOString(),scan_run_id:scanRunId,...(evidenceRefresh?{evidence_refresh:evidenceRefresh}:{})};
+   const stored:StoredAutomaticCouponReport={...generated,scope,date:targetDate,generated_at:new Date().toISOString(),scan_run_id:scanRunId,source_fingerprint:finalFingerprint,...(evidenceRefresh?{evidence_refresh:evidenceRefresh}:{})};
    setCouponGenerationReport(stored);
    try{window.localStorage.setItem(AUTOMATIC_COUPON_REPORT_KEY(scope,targetDate),JSON.stringify(stored));}catch{/* Report remains visible for this page session. */}
    if(generated.created.length){
@@ -1021,7 +1050,7 @@ async function importGlobalG3ManualCsv(){
     historyRequired:false,
     freshBookmakerQuotes:result.fresh_bookmaker_quotes??0,
    })){
-    void runAutomaticCouponGeneration(result.scan_id??null);
+    void runAutomaticCouponGeneration(result.scan_id??null,"europe",false,today,false);
    }else{
     const pendingReasons=[
      result.api_football_odds_complete!==true?"kursy bukmacherskie — "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??"?")+" stron; brak potwierdzenia pełnej paginacji":""

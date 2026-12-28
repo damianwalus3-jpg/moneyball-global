@@ -15,6 +15,7 @@ import {
   getD1Session,
   runD1ResultsSync,
   runD1DailyScan,
+  refreshD1EuropeanCouponEvidence,
   canUseManualEuropeanHistoryFallback,
 } from "./d1-api";
 import type { Prediction } from "./types";
@@ -138,6 +139,24 @@ describe("D1 read client", () => {
 
     await expect(fetchD1MatchPage("2026-12-29")).rejects.toThrow(
       "Operacja MONEYBALL D1 nie powiodła się (503) [endpoint=/api/d1/matches]",
+    );
+  });
+
+  it("surfaces the evidence-refresh stage and D1 error class in a failed response", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({
+        ok: false,
+        error: "EUROPA_EVIDENCE_REFRESH_FAILED",
+        diagnostic_stage: "EUROPEAN_ARCHIVE_HISTORY",
+        diagnostic_code: "D1_OVERLOADED",
+      }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }),
+    ));
+
+    await expect(refreshD1EuropeanCouponEvidence("scan-123")).rejects.toThrow(
+      "Operacja MONEYBALL D1 nie powiodła się (EUROPA_EVIDENCE_REFRESH_FAILED) [endpoint=/api/d1/coupon-evidence/refresh]. [EUROPA_EVIDENCE_REFRESH_FAILED diagnostic_stage=EUROPEAN_ARCHIVE_HISTORY diagnostic_code=D1_OVERLOADED]",
     );
   });
 
