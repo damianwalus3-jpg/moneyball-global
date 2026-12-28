@@ -1060,7 +1060,6 @@ async function importGlobalG3ManualCsv(){
    if(independentGlobal&&oddsContinuation.blockedReason){
     toast.info("Limit API-Football jest zablokowany. GLOBAL użyje darmowego niezależnego źródła kursów PropLine; limit europejski pozostaje bez zmian.");
    }
-   if(scanScope==="europe")autoScanAttemptedDate.current=today;
    scan.mutate({
     scope:scanScope,
     includeTeamHistory:!independentGlobal&&(scanScope==="europe"?europeHistoryEnabled&&hasLocalApiKey:shouldRequestGlobalTeamHistory(scanScope,hasLocalApiKey,globalHistoryEnabled)),
