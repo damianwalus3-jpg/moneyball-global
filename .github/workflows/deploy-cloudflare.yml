@@ -509,7 +509,8 @@ jobs:
           if [[ "${#credentials[@]}" -ne 5 ]]; then
             echo "FAIL: parsed synthetic auth payload had ${#credentials[@]} fields; expected 5."
             exit 1
-          fi          user_id="${credentials[0]}"
+          fi
+          user_id="${credentials[0]}"
           email="${credentials[1]}"
           password="${credentials[2]}"
           password_hash="${credentials[3]}"
