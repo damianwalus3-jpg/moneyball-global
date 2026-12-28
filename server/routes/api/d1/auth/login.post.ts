@@ -98,8 +98,17 @@ export default defineHandler(async (event) => {
           },
         }, 401);
       } catch (error) {
-        console.error("[d1-auth-login] synthetic_probe_crypto_diagnostic_failed", error instanceof Error ? error.name : "UnknownError");
-        return jsonResponse({ ok: false, error: "SYNTHETIC_PROBE_WORKER_DERIVATION_ERROR" }, 401);
+        const errorName = error instanceof Error ? error.name : "UnknownError";
+        const errorMessage = error instanceof Error ? error.message.slice(0, 180) : "Unknown crypto error";
+        console.error("[d1-auth-login] synthetic_probe_crypto_diagnostic_failed", JSON.stringify({
+          errorName,
+          errorMessage,
+        }));
+        return jsonResponse({
+          ok: false,
+          error: "SYNTHETIC_PROBE_WORKER_DERIVATION_ERROR",
+          diagnostic: { errorName, errorMessage },
+        }, 401);
       }
     }
     return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
