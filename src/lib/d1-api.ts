@@ -1409,7 +1409,21 @@ export interface D1ScanResult {
  refreshed_locked_rejections?:number;
  model_markets_evaluated?:number;
  model_markets_with_quotes?:number;
- fixture_coverage?:{discovered?:number;analyzed:number;not_pre_match?:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number;without_history_samples?:Array<{country?:string;competition?:string;home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;without_quote_samples?:Array<{home:string;away:string;competition:string}>};
+ fixture_coverage?:{
+  discovered?:number;analyzed:number;not_pre_match?:number;with_model_picks:number;without_verified_history:number;with_fresh_quotes:number;without_fresh_quotes:number;
+  without_history_samples?:Array<{country?:string;competition?:string;home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;
+  without_quote_samples?:Array<{home:string;away:string;competition:string}>;
+  european_coupon_history_gate?:{
+   minimum_matches_per_team:number;minimum_coverage_percent:number;fixtures_ready:number;fixtures_blocked:number;
+   blocked_samples:Array<{country:string;competition:string;home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>;
+  };
+  european_elo_shadow?:{
+   model_id:string;mode:"SHADOW_ONLY";blend_weight:number;fixtures_ready:number;fixtures_unavailable:number;
+   league_context_status:string;league_ids_queried:number;league_history_rows_loaded:number;
+   max_fixtures_per_league:number;max_leagues_per_scan:number;read_error:string|null;
+   unavailable_samples:Array<{country:string;competition:string;home:string;away:string;reason:string;home_history_matches:number;away_history_matches:number}>;
+  };
+ };
  api_football_diagnostic?:{code:string;message:string;http_status:number|null}|null;
  api_football_prediction_stats?:{
   upcoming_fixtures_considered:number;forecasts_available:number;no_data:number;

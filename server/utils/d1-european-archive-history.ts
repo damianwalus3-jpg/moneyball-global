@@ -347,6 +347,7 @@ function parseArchiveHistoryRow(
     away_team: awayTeam,
     competition,
     country: validString(value["country"]),
+    league_id: Number.isSafeInteger(Number(value["league_id"])) ? Number(value["league_id"]) : null,
     kickoff_at: new Date(kickoffMs).toISOString(),
     home_score: homeScore,
     away_score: awayScore,
@@ -359,6 +360,92 @@ function parseArchiveHistoryRow(
 export interface EuropeanArchiveHistoryTargetWithFixtureId extends EuropeanArchiveHistoryTarget {
   fixture_id: number;
 }
+
+export interface EuropeanArchiveLeagueHistoryRead {
+  rows: HistoricalMatchRow[];
+  league_ids_queried: number;
+  fixtures_read: number;
+  maximum_fixtures_per_league: number;
+}
+
+/**
+ * Reads complete chronological league context for the optional European Elo
+ * shadow. Unlike per-team form history, this must include the other fixtures
+ * in each league so opponent ratings are not built from a partial team-only
+ * subset. It is read-only, capped per league and always bounded by the latest
+ * fixture kickoff in the scan.
+ */
+export async function readD1EuropeanArchiveLeagueHistory(
+  db: D1DatabaseBinding,
+  leagueIdsInput: readonly number[],
+  latestTargetKickoff: string,
+  maxFixturesPerLeague = 1200,
+): Promise<EuropeanArchiveLeagueHistoryRead> {
+  const leagueIds = [...new Set(leagueIdsInput)]
+    .filter(id => Number.isSafeInteger(id) && id > 0)
+    .sort((a, b) => a - b);
+  const cutoff = Date.parse(latestTargetKickoff);
+  const safeMaximum = Number.isSafeInteger(maxFixturesPerLeague)
+    ? Math.max(100, Math.min(1500, maxFixturesPerLeague))
+    : 1200;
+  if (!Number.isFinite(cutoff)) throw new Error("EUROPEAN_ARCHIVE_LEAGUE_HISTORY_INVALID_CUTOFF");
+  if (!leagueIds.length) {
+    return { rows: [], league_ids_queried: 0, fixtures_read: 0, maximum_fixtures_per_league: safeMaximum };
+  }
+
+  const rows: HistoricalMatchRow[] = [];
+  const seen = new Set<string>();
+  const before = new Date(cutoff).toISOString();
+  for (let offset = 0; offset < leagueIds.length; offset += 20) {
+    const chunk = leagueIds.slice(offset, offset + 20);
+    const placeholders = chunk.map(() => "?").join(",");
+    const sql =
+      "WITH eligible AS (" +
+        "SELECT f.fixture_id,f.league_id,s.league_name AS competition,s.country,f.kickoff_at," +
+        "f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
+        "xg.home_expected_goals,xg.away_expected_goals " +
+        "FROM mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
+        "JOIN mb_european_archive_seasons s ON s.league_id=f.league_id AND s.season=f.season " +
+        "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
+        "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
+        "WHERE f.league_id IN (" + placeholders + ") AND f.season>=2024 " +
+        "AND f.kickoff_at>=? AND f.kickoff_at<? " +
+        "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+        "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL" +
+      "), ranked AS (" +
+        "SELECT *,ROW_NUMBER() OVER (PARTITION BY league_id ORDER BY kickoff_at DESC,fixture_id DESC) AS league_rank " +
+        "FROM eligible" +
+      ") " +
+      "SELECT fixture_id,league_id,competition,country,kickoff_at,status_short,home_team,away_team," +
+      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals " +
+      "FROM ranked WHERE league_rank<=? ORDER BY league_id ASC,kickoff_at ASC,fixture_id ASC";
+    let result: D1Result;
+    try {
+      result = await db.prepare(sql)
+        .bind(...chunk, EUROPEAN_ARCHIVE_HISTORY_START_AT, before, safeMaximum)
+        .all<Record<string, unknown>>();
+    } catch (error) {
+      throw new Error("EUROPEAN_ARCHIVE_LEAGUE_CONTEXT_FAILED:" + archiveHistoryReadFailureCode(error));
+    }
+    if (result.success !== true) {
+      throw new Error("EUROPEAN_ARCHIVE_LEAGUE_CONTEXT_FAILED:" + archiveHistoryReadFailureCode(new Error(String(result.error ?? "D1 query failed"))));
+    }
+    for (const rawRow of result.results ?? []) {
+      const row = parseArchiveHistoryRow(rawRow, "EUROPEAN_ARCHIVE");
+      if (!row || !row.league_id || seen.has(row.id)) continue;
+      seen.add(row.id);
+      rows.push(row);
+    }
+    if (offset + chunk.length < leagueIds.length) await pauseArchiveHistoryBatch();
+  }
+  return {
+    rows,
+    league_ids_queried: leagueIds.length,
+    fixtures_read: rows.length,
+    maximum_fixtures_per_league: safeMaximum,
+  };
+}
+
 
 /**
  * Chronological fallback reader used by the backtest when the broad indexed
