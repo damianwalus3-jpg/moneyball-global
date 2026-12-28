@@ -27,6 +27,18 @@
 ### Related checkpoint
 - docs/checkpoints/CP-EUROPA-ELO-30-SHADOW-2026-12-28.md.
 
+## Pending implementation — EUROPA next-day analysis (2026-12-28)
+
+- User requested an independently selectable analysis of European fixtures for the next Europe/Brussels calendar day.
+- Working branch: `feat/europe-tomorrow-fixture-analysis-20261228`; PR, CI and deployment are pending.
+- Root cause: browser fixture fetch already accepts a requested date, but the D1 scan handler previously rejected any API-Football browser payload not matching the current Brussels date. The daily scan and latest-match reads were also date-implicit.
+- The branch adds `Dzisiaj / Jutro` selection to the authenticated Matches page. Tomorrow uses the exact next Brussels date and reuses the same European league/senior filtering, Poisson/Elo context, model history, bookmaker mapping, quote freshness and EV validation.
+- Tomorrow has a distinct server scan source `API-Football Europe Tomorrow + D1 Poisson`, a separate browser odds pagination cursor and date-scoped D1 match/latest-scan reads. This is intended to keep tomorrow fixtures, predictions, quotes and scan reporting distinct from today's EUROPA data.
+- Tomorrow scans are analysis-only: the client does not invoke automatic coupon generation; it does not alter today's coupons, bankroll, stakes or settlements. Daily automatic refresh/history continuation remains active only in the Today mode. GLOBAL stays today-only and is unchanged.
+- The provider key remains local in the browser. The existing API-Football daily/minute quota, request pacing and cooldown protections remain in force. Tomorrow's optional extra team-history fetch is disabled to reserve provider budget for fixture/odds discovery; verified D1/archive history is reused.
+- New tests cover tomorrow fixture paths, isolated pagination cursor, date-specific match reads, date-specific latest-scan reads and key-change cursor cleanup. Full tests/TypeScript/build/Wrangler dry-run and post-merge Cloudflare deploy still need confirmation.
+- After deployment, Android acceptance must confirm the Tomorrow switch loads a date+1 Brussels fixture list, that scan run/predictions/quotes are saved under that date, and that no automatic coupon write occurred.
+
 # MONEYBALL GLOBAL 2.0 — durable project state
 
 Last verified: 2026-12-27 (Europe/Brussels)
