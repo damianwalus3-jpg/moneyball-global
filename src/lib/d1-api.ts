@@ -1273,10 +1273,15 @@ export async function fetchD1CouponMarketCalibrationProfiles(): Promise<CouponMa
   return result.profiles;
 }
 
-export async function fetchD1LatestScanRun(date?: string): Promise<ScanRun | null> {
-  const path = date
-    ? "/api/d1/scan/latest?" + new URLSearchParams({ date }).toString()
-    : "/api/d1/scan/latest";
+export async function fetchD1LatestScanRun(
+ date?: string,
+ scope?: "europe"|"europe_tomorrow"|"global",
+): Promise<ScanRun | null> {
+  const params=new URLSearchParams();
+  if(date)params.set("date",date);
+  if(scope)params.set("scope",scope);
+  const query=params.toString();
+  const path=query?"/api/d1/scan/latest?"+query:"/api/d1/scan/latest";
   const result = await d1Request<D1ApiEnvelope & { scan: ScanRun | null }>(path);
   return result.scan;
 }
