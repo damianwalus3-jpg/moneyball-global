@@ -20,7 +20,7 @@ import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, clearEuropeanHistoryContinuation, getBrowserApiFootballOddsContinuationState, hasPendingEuropeanHistoryContinuation, markEuropeanHistoryContinuation, readBrowserApiFootballKey, saveBrowserApiFootballKey, shouldRequestGlobalTeamHistory } from "@/lib/api-football-browser";
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
-import { GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
+import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
@@ -614,7 +614,7 @@ function Mecze(){
     oddsContinuation.blockedReason==="MINUTE_LIMIT"?5_000:60_000);
   return()=>window.clearInterval(interval);
  },[oddsContinuation.pending,oddsContinuation.blockedReason,scanScope]);
- const autoScanAttemptedDate=useRef<string|null>(null);
+ const autoEuropeScanAttemptedSlot=useRef<string|null>(null);
  const autoEuropeHistoryAttemptedSlot=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
  const autoCouponAttemptedData=useRef<Map<string,string>>(new Map());
@@ -1009,6 +1009,14 @@ async function importGlobalG3ManualCsv(){
   onError:(e:Error)=>toast.error(e.message),
  });
  useEffect(()=>{
+  if(scanScope!=="europe")return;
+  // Keep the 3-hour EUROPA odds/fixture refresh clock alive only while the
+  // authenticated Matches page is open. API-Football request budgets and
+  // continuation/quota guards remain authoritative inside each scan.
+  const interval=window.setInterval(()=>setQuotaClock(Date.now()),60_000);
+  return()=>window.clearInterval(interval);
+ },[scanScope]);
+ useEffect(()=>{
   if(scanScope!=="europe"||!hasPendingEuropeanHistoryContinuation(today))return;
   const interval=window.setInterval(()=>setQuotaClock(Date.now()),60_000);
   return()=>window.clearInterval(interval);
@@ -1085,20 +1093,27 @@ async function importGlobalG3ManualCsv(){
   }
  },[latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,query.dataUpdatedAt,runAutomaticCouponGeneration]);
  useEffect(()=>{
-  if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||autoScanAttemptedDate.current===today)return;
-  autoScanAttemptedDate.current=today;
+  if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
   const resumeEuropeanHistory=europeHistoryEnabled&&hasPendingEuropeanHistoryContinuation(today);
-  if(shouldRunEuropeDailyScan(latestScanQuery.data,today)||resumeEuropeanHistory){
-   const slotKey=today+":"+Math.floor(quotaClock/(15*60_000));
-   if(autoEuropeHistoryAttemptedSlot.current!==slotKey){
-    autoEuropeHistoryAttemptedSlot.current=slotKey;
-    toast.info(resumeEuropeanHistory
-     ?"Automatycznie wznawiam niekompletną historię drużyn EUROPA."
+  const due=shouldRunEuropeDailyScan(latestScanQuery.data,today,quotaClock);
+  if(!due&&!resumeEuropeanHistory)return;
+  const refreshSlot=Math.floor(quotaClock/EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS);
+  const scanStatus=String(latestScanQuery.data?.europe_scan_today?.status??"").trim().toLowerCase();
+  const attemptKey=today+":"+refreshSlot+(scanStatus==="started"?":resume":":scan");
+  if(autoEuropeScanAttemptedSlot.current===attemptKey)return;
+  autoEuropeScanAttemptedSlot.current=attemptKey;
+  // History-only continuation is already handled by its separate 15-minute
+  // resume path. A full scan is due once on entry, then every three hours.
+  if(due){
+   const completedToday=scanStatus==="completed";
+   toast.info(completedToday
+    ?"Odświeżam aktywny skan EUROPA i kursy (limit: raz na 3 godziny)."
+    :scanStatus==="started"
+     ?"Wznawiam nieukończony skan EUROPA po upływie blokady."
      :"Automatycznie uruchamiam dzienny skan europejskich lig.");
-    scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
-   }
+   scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
   }
- },[apiKeySaved,europeHistoryEnabled,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
+ },[apiKeySaved,europeHistoryEnabled,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,quotaClock]);
  useEffect(()=>{
   if(scanScope!=="global"||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
   const independentGlobal=shouldUseIndependentGlobalOdds({
