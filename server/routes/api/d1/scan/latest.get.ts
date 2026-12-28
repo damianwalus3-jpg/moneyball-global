@@ -20,7 +20,7 @@ export default defineHandler(async (event) => {
       day: "2-digit",
     }).format(new Date());
     const requestedDate = new URL(request.url).searchParams.get("date");
-    if (requestedDate && !/^\\d{4}-\\d{2}-\\d{2}$/.test(requestedDate)) {
+    if (requestedDate && !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
       return jsonResponse({ ok: false, error: "INVALID_DATE" }, 400);
     }
     const scanQuery = requestedDate
