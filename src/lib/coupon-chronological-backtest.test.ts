@@ -72,12 +72,12 @@ describe("chronological coupon selection backtest", () => {
     const input = rows();
     input[0]!.verified = 0;
     input[1]!.data_coverage = { fixture_scope: "europe", home_history_matches: 9, away_history_matches: 10, model_coverage: 90 };
-    input[2]!.settled_at = new Date(baseDate + 11 * 24 * 60 * 60_000).toISOString();
+    input[2]!.settled_at = new Date(baseDate + 19 * 60 * 60_000).toISOString();
     const result = runChronologicalCouponSelectionBacktest(input);
     expect(result.eligible_rows).toBe(97);
     expect(result.leakage_controls.unverified_rows_excluded).toBe(1);
     expect(result.leakage_controls.non_european_or_low_coverage_rows_excluded).toBe(1);
-    expect(result.leakage_controls.results_settled_after_target_excluded).toBe(1);
+    expect(result.leakage_controls.invalid_or_unsettled_result_rows_excluded).toBe(1);
   });
 
   it("does not use a result that settled after a validation target kickoff as calibration evidence", () => {
@@ -87,6 +87,7 @@ describe("chronological coupon selection backtest", () => {
     const result = runChronologicalCouponSelectionBacktest(input);
     expect(result.status).toBe("COMPLETE");
     expect(result.partitions.validation?.settled_training_rows_available_at_target).toBeLessThan(60);
+    expect(result.partitions.validation?.future_training_settlements_excluded).toBeGreaterThan(0);
   });
 
   it("returns an explicit insufficient-data status rather than inventing a holdout", () => {
