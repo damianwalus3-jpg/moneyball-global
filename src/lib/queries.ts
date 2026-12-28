@@ -85,10 +85,10 @@ export function d1CouponPageDataQuery() {
   });
 }
 
-export function d1LatestScanRunQuery() {
+export function d1LatestScanRunQuery(date?: string) {
   return queryOptions({
-    queryKey: ["d1-latest-scan-run"] as const,
-    queryFn: fetchD1LatestScanRun,
+    queryKey: ["d1-latest-scan-run", date ?? "latest"] as const,
+    queryFn: () => fetchD1LatestScanRun(date),
     retry: false,
     staleTime: 2 * 60_000,
     gcTime: 900_000,
@@ -174,10 +174,10 @@ export function bankrollPageQuery() {
   });
 }
 
-export function liveD1MatchPageQuery() {
+export function liveD1MatchPageQuery(date?: string) {
   return queryOptions({
-    queryKey: ["live-d1-match-page"] as const,
-    queryFn: fetchD1MatchPage,
+    queryKey: ["live-d1-match-page", date ?? "today"] as const,
+    queryFn: () => fetchD1MatchPage(date),
     retry: false,
     staleTime: 60_000,
     gcTime: 600_000,
