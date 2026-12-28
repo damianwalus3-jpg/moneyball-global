@@ -477,7 +477,7 @@ jobs:
             password,
             credentials.password_hash,
             credentials.password_salt,
-          ].join("\\n") + "\\n");
+          ].join("\n") + "\n");
           BUN
           )
           user_id="${credentials[0]}"
