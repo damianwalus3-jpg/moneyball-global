@@ -65,6 +65,7 @@ const REQUIRED_MIGRATIONS = [
   "0029_global_prematch_quote_snapshots_final6h.sql",
   "0030_global_public_results_archive.sql",
   "0031_auth_rate_limit_table_readiness.sql",
+  "0032_provider_odds_observation_history.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -153,8 +154,8 @@ export default defineHandler(async (event) => {
       "moneyball_import_state",
     ]),
     inspectDatabase(env.ODDS, databaseNames.odds, [
-      "app_users", "matches", "provider_odds", "global_prematch_quote_snapshots",
-      "global_prematch_quote_snapshots_v2", "moneyball_import_state",
+      "app_users", "matches", "provider_odds", "provider_odds_observations",
+      "global_prematch_quote_snapshots", "global_prematch_quote_snapshots_v2", "moneyball_import_state",
     ]),
   ]);
 
