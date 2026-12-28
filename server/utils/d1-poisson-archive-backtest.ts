@@ -1424,16 +1424,18 @@ function eligibleArchiveHistoryForTarget(
 }
 
 /**
- * Build a deterministic synthetic baseline from at most four prior public
- * archive matches per target team. Relabelling happens in memory only; no
- * database rows or user data are written.
+ * Build a deterministic synthetic baseline from at least the live ten prior
+ * public archive matches per target team, capped at the model's 80-match limit.
+ * Relabelling happens in memory only; no database rows or user data are written.
  */
 export function buildSyntheticLimitedArchiveBaseline(
   targets: EuropeanArchiveBacktestTarget[],
   archiveHistory: Map<number, HistoricalMatchRow[]>,
-  matchesPerTeam = 4,
+  matchesPerTeam = MIN_HISTORY_MATCHES_PER_TEAM,
 ): Map<number, HistoricalMatchRow[]> {
-  const limit = Number.isSafeInteger(matchesPerTeam) ? Math.max(1, Math.min(10, matchesPerTeam)) : 4;
+  const limit = Number.isSafeInteger(matchesPerTeam)
+    ? Math.max(MIN_HISTORY_MATCHES_PER_TEAM, Math.min(MAX_ARCHIVE_MATCHES_PER_TEAM, matchesPerTeam))
+    : MIN_HISTORY_MATCHES_PER_TEAM;
   const result = new Map<number, HistoricalMatchRow[]>();
 
   for (const target of targets) {
@@ -1545,7 +1547,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     args.baselineMode === "synthetic_limited_archive"
       ? "Wersja bazowa to kontrolowana symulacja: do czterech wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
       : "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
-    "Obie wersje stosują minimum 4 wcześniejsze mecze na drużynę, dane od 2025-01-01, limit do 80 meczów na drużynę i ten sam wzór Poissona.",
+    "Obie wersje stosują aktualne minimum 10 wcześniejszych zweryfikowanych meczów na drużynę, dane od 2025-01-01, limit do 80 meczów na drużynę i ten sam wzór Poissona.",
     args.modelOptions?.recency_half_life_days === 730
       ? "Porównanie używa tej samej konfiguracji Poissona co skaner produkcyjny Moneyball: ważenie wykładnicze historii z okresem półtrwania 730 dni."
       : "Porównanie używa domyślnych, równych wag historii; nie jest to konfiguracja produkcyjnego skanera, jeśli przekazano inną wagę świeżości.",
