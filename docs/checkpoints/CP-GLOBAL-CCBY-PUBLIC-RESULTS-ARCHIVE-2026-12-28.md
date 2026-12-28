@@ -15,12 +15,29 @@ competitions not represented in the current OpenFootball World match archive.
   licensed under CC BY 4.0.
 
 ## Exact allow-list / eligible 2024+ rows
+
+First batch:
 - India — Indian Super League: 247
 - Kuwait — Kuwait Premier League: 188
 - South Korea — K League 1: 396
 - South Korea — K League 2: 507
 - Thailand — Thai League 1: 480
-- Total eligible source rows: 1,818.
+- Subtotal: 1,818.
+
+Second non-overlapping batch:
+- Brazil — Série A 2024: 380
+- Brazil — Série B 2024: 373
+- China — Super League 2024: 240
+- Japan — J1 League 2024: 380
+- Japan — J2 League 2024 and 2025: 760
+- Saudi Arabia — Pro League 2025-26: 306
+- Saudi Arabia — First Division 2024-25 and 2025-26: 613
+- Morocco — Botola Pro 2025-26: 240
+- Subtotal: 3,292.
+
+Combined eligible source rows: 5,110 across thirteen competition/season datasets.
+Exact season labels exclude every overlap already present in OpenFootball (for
+example Brazil/China/Japan J1 2025, Saudi Pro 2024-25 and Morocco 2024-25).
 
 All 2023 / 2023-24 data excluded. Egypt and women's competitions excluded.
 Only rows with valid full-time score and strict UTC kickoff timestamp imported.
