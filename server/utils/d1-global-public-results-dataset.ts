@@ -36,9 +36,10 @@ export interface GlobalResultsDatasetBatchSummary {
 }
 
 const SOURCE_KEY = "football-results-dataset";
-const SOURCE_NAME = "Football Results Dataset";
+const SOURCE_NAME = "Football Results Dataset by ddevetak";
 const SOURCE_LICENSE = "CC BY 4.0" as const;
 const SOURCE_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
+const SOURCE_MODIFICATIONS = "Filtered to five allow-listed senior mens GLOBAL leagues and seasons starting in 2024; normalized to UTC full-time result rows.";
 const IMPORT_DATASET = "football_results_dataset_cc_by4_global_v1";
 const RAW_BASE = "https://raw.githubusercontent.com/ddevetak/football-results-dataset/main/";
 const MAX_FILES_PER_RUN = 1;
@@ -233,15 +234,15 @@ async function saveGlobalPublicResults(
   const sourceUrl = RAW_BASE + league.file;
   const statements = rows.map(row => db.prepare(
     "INSERT INTO mb_global_public_results " +
-    "(source_key,source_name,source_license,source_license_url,source_url,league_key,country,competition,season,season_label,kickoff_at,status_short,home_team,away_team,fulltime_home,fulltime_away,halftime_home,halftime_away,imported_at) " +
-    "VALUES (?,?,?,?,?,?,?,?,?,?,?,'FT',?,?,?,?,?,?,?) " +
+    "(source_key,source_name,source_license,source_license_url,source_modifications,source_url,league_key,country,competition,season,season_label,kickoff_at,status_short,home_team,away_team,fulltime_home,fulltime_away,halftime_home,halftime_away,imported_at) " +
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'FT',?,?,?,?,?,?,?) " +
     "ON CONFLICT(source_key,league_key,season_label,kickoff_at,home_team,away_team) DO UPDATE SET " +
-    "source_name=excluded.source_name,source_license=excluded.source_license,source_license_url=excluded.source_license_url,source_url=excluded.source_url," +
+    "source_name=excluded.source_name,source_license=excluded.source_license,source_license_url=excluded.source_license_url,source_modifications=excluded.source_modifications,source_url=excluded.source_url," +
     "country=excluded.country,competition=excluded.competition,season=excluded.season,status_short=excluded.status_short," +
     "fulltime_home=excluded.fulltime_home,fulltime_away=excluded.fulltime_away,halftime_home=excluded.halftime_home," +
     "halftime_away=excluded.halftime_away,imported_at=excluded.imported_at"
   ).bind(
-    SOURCE_KEY,SOURCE_NAME,SOURCE_LICENSE,SOURCE_LICENSE_URL,sourceUrl,league.key,row.country,row.competition,row.season,
+    SOURCE_KEY,SOURCE_NAME,SOURCE_LICENSE,SOURCE_LICENSE_URL,SOURCE_MODIFICATIONS,sourceUrl,league.key,row.country,row.competition,row.season,
     row.season_label,row.kickoff_at,row.home_team,row.away_team,row.fulltime_home,row.fulltime_away,
     row.halftime_home,row.halftime_away,importedAt
   ));
