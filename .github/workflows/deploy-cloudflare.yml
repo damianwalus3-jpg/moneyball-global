@@ -467,6 +467,7 @@ jobs:
           parsed_file="$(mktemp)"
           cat > "$generator_file" <<'BUN'
           import { randomUUID, randomBytes } from "node:crypto";
+          import { writeFileSync } from "node:fs";
           const { hashPassword } = await import(`${process.cwd()}/server/utils/d1-auth.ts`);
 
           const id = randomUUID();
@@ -474,15 +475,17 @@ jobs:
           const password = randomBytes(32).toString("base64url");
           const salt = randomBytes(16).toString("hex");
           const credentials = await hashPassword(password, salt);
-          process.stdout.write(JSON.stringify({
+          const outputPath = process.env.PROBE_CREDENTIALS_FILE;
+          if (!outputPath) throw new Error("Missing PROBE_CREDENTIALS_FILE");
+          writeFileSync(outputPath, JSON.stringify({
             id,
             email,
             password,
             password_hash: credentials.password_hash,
             password_salt: credentials.password_salt,
-          }) + "\\n");
+          }), "utf8");
           BUN
-          if ! bun run "$generator_file" > "$credentials_file"; then
+          if ! PROBE_CREDENTIALS_FILE="$credentials_file" bun run "$generator_file" > /dev/null; then
             echo "FAIL: Bun run could not generate synthetic auth credentials."
             rm -f "$generator_file" "$credentials_file" "$parsed_file"
             exit 1
