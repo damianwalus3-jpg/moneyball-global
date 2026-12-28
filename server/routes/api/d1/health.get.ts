@@ -659,6 +659,7 @@ export default defineHandler(async (event) => {
       source_name: "Football Results Dataset by ddevetak",
       source_license: "CC BY 4.0",
       source_license_url: "https://creativecommons.org/licenses/by/4.0/",
+      source_modifications: "Five allow-listed senior mens GLOBAL leagues; seasons starting in 2024; normalized to UTC full-time results.",
       expected_files: Number(cursor?.["expected_rows"] ?? 5),
       completed_files: Number(completed?.["complete"] ?? 0),
       imported_results: Number(totals?.["results"] ?? 0),
@@ -675,6 +676,7 @@ export default defineHandler(async (event) => {
       status: "unavailable",
       source_license: "CC BY 4.0",
       source_license_url: "https://creativecommons.org/licenses/by/4.0/",
+      source_modifications: "Five allow-listed senior mens GLOBAL leagues; seasons starting in 2024; normalized to UTC full-time results.",
     };
   }
 
