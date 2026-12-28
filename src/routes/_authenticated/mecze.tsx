@@ -487,6 +487,7 @@ function Mecze(){
  const autoScanAttemptedDate=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
  const autoCouponAttemptedScan=useRef<string|null>(null);
+ const autoGlobalG3ApiFootballAttemptedSlot=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
@@ -574,14 +575,17 @@ function Mecze(){
    let progress=await runD1GlobalG3ApiFootballOddsHistoryImport("status");
    setGlobalG3ApiFootballImportProgress(progress);
    if(!progress.key_configured){
-    toast.error("Brakuje klucza API_FOOTBALL_KEY w produkcyjnym Cloudflare Workerze.");
+    toast.error("Zapisz klucz API-Football na tym urządzeniu albo skonfiguruj sekret w Cloudflare Workerze.");
     return;
    }
+   if(progress.status==="complete"||(progress.targets_total>0&&progress.targets_pending===0))return;
    progress=await runD1GlobalG3ApiFootballOddsHistoryImport("step");
    setGlobalG3ApiFootballImportProgress(progress);
    await globalValidationQuery.refetch();
    if((progress.quotes_saved_this_step??0)>0){
-    toast.success("API-Football Pro: zapisano "+progress.quotes_saved_this_step+" historycznych cen 1/X/2 z rzeczywistym timestampem update. Raport G3 odświeżony.");
+    toast.success("API-Football Pro: zapisano "+progress.quotes_saved_this_step+" historycznych cen 1/X/2 z rzeczywistym timestampem update"+(progress.browser_transport==="device_direct"?" przez bezpośrednie łącze telefonu":"")+". Raport G3 odświeżony.");
+   }else if(progress.browser_error){
+    toast.info("Bezpośredni importer API-Football: "+progress.browser_error+". Zachowałem zapisany postęp i nie ponawiam żądania w tej samej partii.");
    }else if(progress.status==="complete"){
     toast.info("API-Football sprawdziło ostatnie 7 dni; nie znalazło dodatkowych kwalifikujących się kursów dla tej próby G3.");
    }else{
@@ -904,6 +908,20 @@ async function importGlobalG3ManualCsv(){
   scanScope,apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,
   scan.isPending,oddsContinuation.pending,oddsContinuation.blockedReason,
   globalHistoryEnabled,quotaClock,today,
+ ]);
+ useEffect(()=>{
+  if(scanScope!=="global"||!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||
+     scan.isPending||globalG3ApiFootballImportBusy)return;
+  // When the phone has a saved API-Football key, use its independent network
+  // once per 15-minute slot to advance recent G3 odds without Cloudflare egress.
+  const slot=Math.floor(quotaClock/(15*60_000));
+  const attemptKey=today+":"+slot;
+  if(autoGlobalG3ApiFootballAttemptedSlot.current===attemptKey)return;
+  autoGlobalG3ApiFootballAttemptedSlot.current=attemptKey;
+  void runGlobalG3ApiFootballRecentHistoryImport();
+ },[
+  scanScope,apiKeySaved,latestScanQuery.isSuccess,latestScanQuery.isFetching,
+  scan.isPending,globalG3ApiFootballImportBusy,quotaClock,today,
  ]);
  if(query.isPending)return <PageLoader/>;
  if(query.isError||!query.data)return <div role="alert" className="surface-card p-5 text-sm text-destructive">
