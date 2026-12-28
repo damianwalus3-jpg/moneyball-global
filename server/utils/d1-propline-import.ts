@@ -8,6 +8,7 @@ import {
   parsePropLineBulkOdds,
   selectPropLineSportKeys,
   listActivePropLineSoccerCatalog,
+  type PropLineFixtureScope,
   type PropLineTarget,
 } from "./d1-propline";
 
@@ -81,6 +82,7 @@ export async function importD1PropLineOdds(
   matches: PropLineTarget[],
   oddsDb: D1DatabaseBinding,
   discoverCatalogWhenEmpty = false,
+  fixtureScope: PropLineFixtureScope = "global",
 ): Promise<PropLineImportStats> {
   const empty: PropLineImportStats = {
     status: "no_quotes",
@@ -108,9 +110,9 @@ export async function importD1PropLineOdds(
       ...(typeof row["title"] === "string" ? { title: row["title"] } : {}),
       active: row["active"] !== false,
     }));
-    const unsupportedScopes = diagnosePropLineSportCoverage(sports, eligibleMatches);
+    const unsupportedScopes = diagnosePropLineSportCoverage(sports, eligibleMatches, fixtureScope);
     const availableSoccerSportCatalog = listActivePropLineSoccerCatalog(sports);
-    const bySport = selectPropLineSportKeys(sports, eligibleMatches);
+    const bySport = selectPropLineSportKeys(sports, eligibleMatches, fixtureScope);
     if (!bySport.size) {
       return {
         ...empty,
@@ -166,7 +168,7 @@ export async function importD1PropLineOdds(
         const rawQuote = JSON.stringify({
           source: "PropLine free soccer odds API",
           source_url: "https://prop-line.com/soccer-odds-api",
-          fixture_scope: "global",
+          fixture_scope: fixtureScope,
           evidence_window: "last_6h_before_kickoff",
           sport_key: quote.sportKey,
           event_id: quote.fixtureId,
