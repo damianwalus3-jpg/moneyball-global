@@ -626,6 +626,7 @@ function Mecze(){
  const autoEuropeHistoryAttemptedSlot=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
  const autoCouponAttemptedData=useRef<Map<string,string>>(new Map());
+ const autoCouponEvidenceRefreshAttemptedAt=useRef<number>(0);
  const autoCouponInFlight=useRef(false);
  const [couponGenerationReport,setCouponGenerationReport]=useState<StoredAutomaticCouponReport|null>(null);
  const autoGlobalG3ApiFootballAttemptedSlot=useRef<string|null>(null);
@@ -1084,7 +1085,11 @@ async function importGlobalG3ManualCsv(){
   // can make new picks eligible without repeating the paid fixture scan. The
   // generator and D1 coupon writer re-check every candidate before any write.
   if(europeScan?.status==="completed"&&europeScan.automatic_coupon_generation_ready===true){
-   void runAutomaticCouponGeneration(europeScan.id);
+   const queryUpdate=query.dataUpdatedAt;
+   if(queryUpdate>0&&autoCouponEvidenceRefreshAttemptedAt.current!==queryUpdate){
+    autoCouponEvidenceRefreshAttemptedAt.current=queryUpdate;
+    void runAutomaticCouponGeneration(europeScan.id);
+   }
   }
  },[latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,query.dataUpdatedAt,runAutomaticCouponGeneration]);
  useEffect(()=>{
