@@ -80,3 +80,22 @@ describe("createD1ScanMarketRejectionCounts", () => {
     expect(Object.values(createD1ScanMarketRejectionCounts())).toEqual([0, 0, 0, 0, 0]);
   });
 });
+
+
+describe("selectOddsFallbackModelPicks", () => {
+  it("requests prices for sub-65% 1X2 outcomes without changing the coupon probability gate", () => {
+    const picks = [
+      { market: "1X2", selection: "2", probability: 54.2 },
+      { market: "1X2", selection: "1", probability: 68.1 },
+      { market: "GOALS", selection: "OVER_1.5", probability: 83 },
+      { market: "DOUBLE_CHANCE", selection: "1X", probability: 76 },
+      { market: "GOALS", selection: "—", probability: null },
+      { market: "OTHER", selection: "YES", probability: 90 },
+    ];
+    expect(selectOddsFallbackModelPicks(picks)).toEqual(picks.slice(0, 4));
+    expect(classifyD1ScanMarketDecision({
+      ...complete,
+      probability: 54.2,
+    })).toBe("PROBABILITY_BELOW_THRESHOLD");
+  });
+});
