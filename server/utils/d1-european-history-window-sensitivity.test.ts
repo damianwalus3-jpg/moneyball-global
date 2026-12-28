@@ -47,16 +47,16 @@ describe("EUROPA history window sensitivity", () => {
     const targetNeeds2024History = makeTarget(-9001, "Liverpool", "Everton");
     const historyByTarget = new Map<number, HistoricalMatchRow[]>([
       [targetWith2025Depth.fixture_id, [
-        ...teamHistory(targetWith2025Depth.fixture_id, targetWith2025Depth.home_team, 2025, 10),
-        ...teamHistory(targetWith2025Depth.fixture_id, targetWith2025Depth.away_team, 2025, 10),
-        ...teamHistory(targetWith2025Depth.fixture_id, targetWith2025Depth.home_team, 2024, 5),
-        ...teamHistory(targetWith2025Depth.fixture_id, targetWith2025Depth.away_team, 2024, 5),
+        ...teamHistory(targetWith2025Depth.fixture_id, targetWith2025Depth.home_team, 2025, 20),
+        ...teamHistory(targetWith2025Depth.fixture_id, targetWith2025Depth.away_team, 2025, 20),
+        ...teamHistory(targetWith2025Depth.fixture_id, targetWith2025Depth.home_team, 2024, 10),
+        ...teamHistory(targetWith2025Depth.fixture_id, targetWith2025Depth.away_team, 2024, 10),
       ]],
       [targetNeeds2024History.fixture_id, [
-        ...teamHistory(targetNeeds2024History.fixture_id, targetNeeds2024History.home_team, 2025, 5),
-        ...teamHistory(targetNeeds2024History.fixture_id, targetNeeds2024History.away_team, 2025, 5),
-        ...teamHistory(targetNeeds2024History.fixture_id, targetNeeds2024History.home_team, 2024, 5),
-        ...teamHistory(targetNeeds2024History.fixture_id, targetNeeds2024History.away_team, 2024, 5),
+        ...teamHistory(targetNeeds2024History.fixture_id, targetNeeds2024History.home_team, 2025, 8),
+        ...teamHistory(targetNeeds2024History.fixture_id, targetNeeds2024History.away_team, 2025, 8),
+        ...teamHistory(targetNeeds2024History.fixture_id, targetNeeds2024History.home_team, 2024, 12),
+        ...teamHistory(targetNeeds2024History.fixture_id, targetNeeds2024History.away_team, 2024, 12),
       ]],
     ]);
 
@@ -81,10 +81,10 @@ describe("EUROPA history window sensitivity", () => {
   it("keeps all archive results strictly before each target kickoff", () => {
     const target = makeTarget(-9010, "Arsenal", "Chelsea");
     const history = [
-      ...teamHistory(target.fixture_id, target.home_team, 2024, 5),
-      ...teamHistory(target.fixture_id, target.away_team, 2024, 5),
-      ...teamHistory(target.fixture_id, target.home_team, 2025, 5),
-      ...teamHistory(target.fixture_id, target.away_team, 2025, 5),
+      ...teamHistory(target.fixture_id, target.home_team, 2024, 12),
+      ...teamHistory(target.fixture_id, target.away_team, 2024, 12),
+      ...teamHistory(target.fixture_id, target.home_team, 2025, 8),
+      ...teamHistory(target.fixture_id, target.away_team, 2025, 8),
       {
         id: "EUROPEAN_ARCHIVE:future",
         league_id: -39,
