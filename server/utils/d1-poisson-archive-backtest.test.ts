@@ -376,7 +376,7 @@ describe("chronological European archive Poisson backtest", () => {
     const target = { ...TARGET };
     const kickoffMs = Date.parse(target.kickoff_at);
     const teamRows: HistoricalMatchRow[] = [];
-    for (let index = 0; index < 8; index += 1) {
+    for (let index = 0; index < 10; index += 1) {
       const kickoffAt = new Date(kickoffMs - (index + 1) * 5 * 24 * 60 * 60 * 1000).toISOString();
       teamRows.push({
         id: "EUROPEAN_ARCHIVE:league-arsenal-" + index,
@@ -552,7 +552,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.baseline.predictions).toBe(0);
     expect(result.with_archive.predictions).toBe(1);
     expect(result.paired.fixtures).toBe(0);
-    expect(result.archive_history_matches_used).toBe(9);
+    expect(result.archive_history_matches_used).toBe(19);
     expect(result.paired.accuracy_change_percentage_points).toBeNull();
     expect(result.notes.some((note) => note.includes("Brak wspólnych meczów"))).toBe(true);
   });
@@ -704,7 +704,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(result.history_start_date).toBe("2025-01-01");
     expect(result.history_lookback_days).toBeGreaterThan(240);
     expect(result.target_fixtures).toBe(1);
-    // Two personal result rows exist, but are insufficient to forecast either team.
+    // Personal rows are deliberately fewer than the ten-match live gate for both teams.
     // The fallback must be based on forecast eligibility rather than row count.
     expect(result.baseline_mode).toBe("synthetic_limited_archive");
     expect(result.owner_history_predictions_available).toBe(0);
@@ -730,7 +730,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(historyBinds[0]).toBe("England");
     expect(historyBinds[1]).toBe("2025-01-01T00:00:00.000Z");
     expect(String(historyBinds[2])).toBe(TARGET.kickoff_at);
-    expect(result.archive_history_links).toBe(9);
+    expect(result.archive_history_links).toBe(19);
     expect(result.archive_history_matches_used).toBe(9);
   });
   it("uses one indexed shared archive snapshot for a full 200-target backtest", async () => {
