@@ -1241,6 +1241,29 @@ export async function fetchD1CouponPageData(): Promise<CouponPageData> {
   return result.data;
 }
 
+export interface D1EuropeanCouponEvidenceRefreshResult {
+  scan_run_id: string;
+  matches_checked: number;
+  predictions_checked: number;
+  predictions_refreshed: number;
+  predictions_created: number;
+  predictions_linked_to_coupons_skipped: number;
+  history_ready_matches: number;
+  history_blocked_matches: number;
+  retry_quotes_available: number;
+  current_provider_quotes: number;
+  updated_at: string;
+}
+
+export async function refreshD1EuropeanCouponEvidence(
+  scanRunId: string,
+): Promise<D1EuropeanCouponEvidenceRefreshResult> {
+  return await d1Request<D1ApiEnvelope & D1EuropeanCouponEvidenceRefreshResult>(
+    "/api/d1/coupon-evidence/refresh",
+    { method: "POST", body: JSON.stringify({ scan_run_id: scanRunId }) },
+  );
+}
+
 export async function fetchD1CouponMarketCalibrationProfiles(): Promise<CouponMarketCalibrationProfile[]> {
   const result = await d1Request<D1ApiEnvelope & {
     profiles: CouponMarketCalibrationProfile[];
