@@ -275,9 +275,9 @@ export async function runD1GlobalPublicResultsDatasetBatch(
   const ordered = rotateQueue(GLOBAL_RESULTS_LEAGUES, cursor?.last_id ?? null);
   const states = await Promise.all(GLOBAL_RESULTS_LEAGUES.map(async league => {
     const row = await db.prepare(
-      "SELECT status,imported_rows,expected_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+      "SELECT last_id,status,imported_rows,expected_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
     ).bind(leagueDatasetKey(league.key)).first<{
-      status: string; imported_rows: number; expected_rows: number; updated_at: string | null;
+      last_id: string | null; status: string; imported_rows: number; expected_rows: number; updated_at: string | null;
     }>();
     return { league, row };
   }));
@@ -300,8 +300,12 @@ export async function runD1GlobalPublicResultsDatasetBatch(
       continue;
     }
     const retryState = stateByKey.get(league.key);
-    const retryAtValue = Date.parse(String((retryState as Record<string, unknown> | null)?.["next_attempt_at"] ?? ""));
-    if (retryState?.status === "error" && Number.isFinite(retryAtValue) && retryAtValue > now.getTime()) {
+    const retryUpdatedAt = Date.parse(String(retryState?.updated_at ?? ""));
+    const retryDelay = String(retryState?.last_id ?? "").includes("HTTP_404")
+      ? 24 * 60 * 60 * 1000
+      : 6 * 60 * 60 * 1000;
+    if (retryState?.status === "error" && Number.isFinite(retryUpdatedAt) &&
+        now.getTime() - retryUpdatedAt < retryDelay) {
       summary.skipped += 1;
       continue;
     }
@@ -328,7 +332,7 @@ export async function runD1GlobalPublicResultsDatasetBatch(
       summary.files_imported += 1;
       summary.results_saved += rows.length;
       stateByKey.set(league.key, {
-        status: "complete", imported_rows: rows.length, expected_rows: rows.length, updated_at: nowIso,
+        last_id: league.key, status: "complete", imported_rows: rows.length, expected_rows: rows.length, updated_at: nowIso,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 240) : "GLOBAL_PUBLIC_RESULTS_IMPORT_FAILED";
@@ -339,6 +343,10 @@ export async function runD1GlobalPublicResultsDatasetBatch(
         "VALUES(?,?,0,?,'error',?) ON CONFLICT(dataset) DO UPDATE SET " +
         "last_id=excluded.last_id,status='error',updated_at=excluded.updated_at"
       ).bind(leagueDatasetKey(league.key), message.slice(0, 120), 1, nowIso).run().catch(() => undefined);
+      stateByKey.set(league.key, {
+        last_id: message.slice(0, 120), status: "error", imported_rows: 0,
+        expected_rows: 1, updated_at: nowIso,
+      });
     }
     await db.prepare(
       "INSERT INTO moneyball_import_state(dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
