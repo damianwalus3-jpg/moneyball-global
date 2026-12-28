@@ -16,7 +16,7 @@ import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-present
 import { assessFreshCouponDecisionCandidate } from "@/lib/coupon-decision-odds";
 import { isActivePredictionVersion, isActiveCouponGenerationModelVersion, isCouponCandidateForFreshQuote, isGlobalCouponCandidateForFreshQuote, isCouponRejectionGroupSpecific, isKickoffToday, buildSingleCouponBatchSeries, buildCouponBatchSeries, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, buildAutomaticCouponGenerationGroups, dailyCouponPackageRequestId, isCouponCandidateAvailable, couponCandidateMarketSelectionKey, europeanFixtureKey, europeanFixtureMarketSelectionKey } from "@/lib/domain";
 import type { Prediction } from "@/lib/types";
-import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey, shouldRequestGlobalTeamHistory } from "@/lib/api-football-browser";
+import { brusselsDateKey, clearBrowserApiFootballKey, clearEuropeanHistoryContinuation, getBrowserApiFootballOddsContinuationState, hasPendingEuropeanHistoryContinuation, markEuropeanHistoryContinuation, readBrowserApiFootballKey, saveBrowserApiFootballKey, shouldRequestGlobalTeamHistory } from "@/lib/api-football-browser";
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
 import { GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
@@ -485,6 +485,7 @@ function Mecze(){
   return()=>window.clearInterval(interval);
  },[oddsContinuation.pending,oddsContinuation.blockedReason,scanScope]);
  const autoScanAttemptedDate=useRef<string|null>(null);
+ const autoEuropeHistoryAttemptedSlot=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
  const autoCouponAttemptedScan=useRef<string|null>(null);
  const autoGlobalG3ApiFootballAttemptedSlot=useRef<string|null>(null);
@@ -724,6 +725,17 @@ async function importGlobalG3ManualCsv(){
  const scan=useMutation({
   mutationFn:(args:{scope:"europe"|"global";includeTeamHistory:boolean;forceIndependentGlobal?:boolean})=>runD1DailyScan(args.scope,args.includeTeamHistory,args.forceIndependentGlobal??false),
   onSuccess:(result:D1ScanResult)=>{
+   if(!result.global_analysis_only&&result.history_sync){
+    const historyError=result.history_sync.error?.code;
+    if(result.history_sync.complete||result.history_sync.daily_quota_remaining===0||
+       historyError==="AUTHENTICATION_ERROR"||historyError==="PLAN_ACCESS"){
+     clearEuropeanHistoryContinuation(today);
+    }else if(result.history_sync.teams_pending>0){
+     markEuropeanHistoryContinuation(today);
+     setQuotaClock(Date.now());
+     autoEuropeHistoryAttemptedSlot.current=today+":"+Math.floor(Date.now()/(15*60_000));
+    }
+   }
    const oddsTier=result.selected_odds_by_bookmaker_tier;
    const oddsSummary=oddsTier
     ?" · kursy do typów: Bwin "+oddsTier.bwin+", belgijskie alternatywne "+oddsTier.belgian_alternatives+", pozostali "+oddsTier.other_fallback
@@ -797,7 +809,11 @@ async function importGlobalG3ManualCsv(){
     void runGlobalGeneratorFlow(result.scan_id??null);
    }else if(canGenerateAutomaticCouponsAfterScan({
     oddsComplete:result.api_football_odds_complete,
+    // The browser history batch supplements the persistent verified D1 + shared
+    // Europe archive. Each coupon candidate still has to pass 10 matches/team,
+    // 55% model coverage, calibrated P and fresh quote/EV checks independently.
     historyComplete:result.history_sync?.complete,
+    historyRequired:false,
     freshBookmakerQuotes:result.fresh_bookmaker_quotes??0,
    })){
     if(result.api_football_odds_complete===false){
@@ -815,6 +831,27 @@ async function importGlobalG3ManualCsv(){
   },
   onError:(e:Error)=>toast.error(e.message),
  });
+ useEffect(()=>{
+  if(scanScope!=="europe"||!hasPendingEuropeanHistoryContinuation(today))return;
+  const interval=window.setInterval(()=>setQuotaClock(Date.now()),60_000);
+  return()=>window.clearInterval(interval);
+ },[scanScope,today,scan.data?.history_sync?.complete]);
+
+ useEffect(()=>{
+  if(scanScope!=="europe"||!apiKeySaved||!europeHistoryEnabled||
+     !latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||
+     !hasPendingEuropeanHistoryContinuation(today))return;
+  const attemptKey=today+":"+Math.floor(quotaClock/(15*60_000));
+  if(autoEuropeHistoryAttemptedSlot.current===attemptKey)return;
+  autoEuropeHistoryAttemptedSlot.current=attemptKey;
+  toast.info("Wznawiam historię EUROPA — poprzednio pobrano tylko część drużyn. Wykorzystuję zapisany cache, więc ponawiam wyłącznie brakujące zespoły.");
+  scan.mutate({scope:"europe",includeTeamHistory:true});
+ },[
+  scanScope,apiKeySaved,europeHistoryEnabled,latestScanQuery.isSuccess,
+  latestScanQuery.isFetching,scan.isPending,scan.data?.history_sync?.complete,
+  quotaClock,today,
+ ]);
+
  const startScan=()=>{
   // EUROPA keeps the existing API-Football quota stop. GLOBAL can switch to
   // the server-side free PropLine feed without sending another API-Football call.
@@ -866,9 +903,16 @@ async function importGlobalG3ManualCsv(){
  useEffect(()=>{
   if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||autoScanAttemptedDate.current===today)return;
   autoScanAttemptedDate.current=today;
-  if(shouldRunEuropeDailyScan(latestScanQuery.data,today)){
-   toast.info("Automatycznie uruchamiam dzienny skan europejskich lig.");
-   scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
+  const resumeEuropeanHistory=europeHistoryEnabled&&hasPendingEuropeanHistoryContinuation(today);
+  if(shouldRunEuropeDailyScan(latestScanQuery.data,today)||resumeEuropeanHistory){
+   const slotKey=today+":"+Math.floor(quotaClock/(15*60_000));
+   if(autoEuropeHistoryAttemptedSlot.current!==slotKey){
+    autoEuropeHistoryAttemptedSlot.current=slotKey;
+    toast.info(resumeEuropeanHistory
+     ?"Automatycznie wznawiam niekompletną historię drużyn EUROPA."
+     :"Automatycznie uruchamiam dzienny skan europejskich lig.");
+    scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
+   }
   }
  },[apiKeySaved,europeHistoryEnabled,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  useEffect(()=>{
