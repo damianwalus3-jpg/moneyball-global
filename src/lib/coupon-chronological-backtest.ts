@@ -12,6 +12,7 @@ import {
   isFreshCouponQuoteForKickoff,
 } from "../../supabase/functions/_shared/coupon-quote-freshness";
 import type { ProviderOddsQuote } from "../../supabase/functions/_shared/provider-odds-validation";
+import { brusselsDayKey } from "./time";
 
 export interface ChronologicalCouponBacktestRow extends CouponMarketCalibrationRow {
   id: string;
@@ -265,7 +266,7 @@ function scorePartition(
     });
     scored.push({
       source: row,
-      date: row.kickoff_at.slice(0, 10),
+      date: brusselsDayKey(row.kickoff_at),
       probability,
       outcome: String(row.settlement_status).toLowerCase() === "won" ? 1 : 0,
       calibrationSample: calibration.calibration_sample,
@@ -275,7 +276,7 @@ function scorePartition(
 
   const modelPicks = selectDaily(scored, "MODEL_P", maximumPicksPerDay);
   const conservativePicks = selectDaily(scored, "CONSERVATIVE_EV", maximumPicksPerDay);
-  const dates = evaluationRows.map(row => row.kickoff_at.slice(0, 10)).sort();
+  const dates = evaluationRows.map(row => brusselsDayKey(row.kickoff_at)).sort();
   const uniqueDates = [...new Set(dates)];
   return {
     date_from: uniqueDates[0] ?? "",
@@ -329,7 +330,7 @@ export function runChronologicalCouponSelectionBacktest(
     if (isValidTrainingOrEvaluationRow(row)) validRows.push(row);
   }
 
-  const dates = [...new Set(validRows.map(row => row.kickoff_at.slice(0, 10)))].sort();
+  const dates = [...new Set(validRows.map(row => brusselsDayKey(row.kickoff_at)))].sort();
   const developmentEnd = Math.floor(dates.length * 0.6);
   const validationEnd = Math.floor(dates.length * 0.8);
   const developmentDates = new Set(dates.slice(0, developmentEnd));
@@ -403,7 +404,7 @@ export function runChronologicalCouponSelectionBacktest(
     leakage_controls: {
       random_split: false,
       future_forecasts_excluded: futureForecastsExcluded,
-      results_settled_after_target_excluded: futureSettlementsExcluded,
+      invalid_or_unsettled_result_rows_excluded: invalidSettlementRowsExcluded,
       unverified_rows_excluded: unverifiedExcluded,
       non_european_or_low_coverage_rows_excluded: lowCoverageExcluded,
       holdout_outcomes_used_for_calibration: false,
