@@ -1221,7 +1221,15 @@ async function importGlobalG3ManualCsv(){
  }).length;
  const finishedMatches=matches.filter(match=>getVerifiedD1MatchResult(match)!==null).length;
  const liveMatches=matches.filter(match=>["live","inplay","1h","2h","ht","et","p"].includes(String(match["status"]??"").toLowerCase())).length;
- const latest=data.latest_scan as R|null,result=scan.data as D1ScanResult|undefined;
+ const latest=data.latest_scan as R|null;
+ const rawScanResult=scan.data as D1ScanResult|undefined;
+ const result=rawScanResult&&rawScanResult.date===selectedScanDate&&(
+  scanScope==="global"
+   ?rawScanResult.global_analysis_only===true
+   :analysisDayMode==="tomorrow"
+    ?rawScanResult.tomorrow_analysis_only===true
+    :rawScanResult.global_analysis_only!==true&&rawScanResult.tomorrow_analysis_only!==true
+ )?rawScanResult:undefined;
  return <div>
   <PageHeader eyebrow={scanScope==="global"?"GLOBAL · terminarz poza Europą · kursy i kupony":analysisDayMode==="tomorrow"?"EUROPA JUTRO · prognozy przedmeczowe":"EUROPA · terminarz · kursy · model Poisson · Europe/Brussels"} title="Mecze i prognozy"
    description={scanScope==="global"?"GLOBAL: ligi krajowe poziomu 1–2 oraz wybrane puchary i rozgrywki klubowe seniorów mężczyzn poza zakresem EUROPA (Europa geograficzna i kraje UEFA). Europę obsługuje wyłącznie osobny tryb EUROPA. Prognozy, kursy i rozliczenia GLOBAL są odrębne. Przy każdym rynku pokazujemy świeży kurs dla dokładnej selekcji i EV. Generator kuponów zostaje zamknięty do zaliczenia G3, G4 i G6.":analysisDayMode==="tomorrow"?"Osobna analiza europejskich lig na "+selectedScanDate+". Terminarz, prognozy i świeże kursy zapisujemy pod datą jutrzejszą; nie mieszamy ich z dzisiejszym skanem ani kuponami.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
