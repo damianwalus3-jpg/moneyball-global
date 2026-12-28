@@ -63,6 +63,7 @@ const REQUIRED_MIGRATIONS = [
   "0028_global_prematch_quote_snapshots.sql",
   "0029_global_prematch_quote_snapshots_final6h.sql",
   "0030_global_public_results_archive.sql",
+  "0031_auth_rate_limit_table_readiness.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -137,7 +138,7 @@ export default defineHandler(async (event) => {
       "coupon_legs", "match_results", "bankroll_transactions",
       "moneyball_import_state", "project_work_log", "moneyball_coupon_requests",
       "moneyball_result_sync_runs", "moneyball_highlightly_sync_runs", "moneyball_highlightly_observations",
-      "moneyball_device_pairing_codes", "mb_european_archive_catalog",
+      "moneyball_device_pairing_codes", "moneyball_auth_attempts", "mb_european_archive_catalog",
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
       "mb_european_archive_standings", "api_football_forecasts", "mb_european_archive_fixture_stats",
       "mb_global_public_results",

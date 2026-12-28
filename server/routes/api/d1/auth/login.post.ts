@@ -31,7 +31,8 @@ export default defineHandler(async (event) => {
     if (!(await allowAuthAttempt(db, request, email, 8))) {
       return jsonResponse({ ok: false, error: "TOO_MANY_LOGIN_ATTEMPTS" }, 429, { "Retry-After": "600" });
     }
-  } catch {
+  } catch (error) {
+    console.error("[d1-auth-login] rate_limit_check_failed", error instanceof Error ? error.message : String(error));
     return jsonResponse({ ok: false, error: "AUTHENTICATION_UNAVAILABLE" }, 503);
   }
 
@@ -65,7 +66,8 @@ export default defineHandler(async (event) => {
       200,
       { "Set-Cookie": session.cookie },
     );
-  } catch {
+  } catch (error) {
+    console.error("[d1-auth-login] credential_or_session_operation_failed", error instanceof Error ? error.message : String(error));
     return jsonResponse({ ok: false, error: "AUTHENTICATION_UNAVAILABLE" }, 503);
   }
 });
