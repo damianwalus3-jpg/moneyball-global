@@ -1,3 +1,27 @@
+## Current verified update — PR #731: coupon-page main predictions D1 read fix (2026-12-28)
+
+### Merged and deployed
+- PR #731 merged to main: https://github.com/damianwalus3-jpg/moneyball-global/pull/731.
+- Merge commit: `62474701bb931e194cb4ed0015d69975ec13f5d3`.
+- Exact-head CI #4305: **SUCCESS** — 1,588 tests across 133 files; TypeScript, production build, Cron validation and Wrangler dry-run passed.
+- Post-merge CI #4306: **SUCCESS**.
+- Cloudflare production deploy #1974: **SUCCESS**.
+- Production health: `ok=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds each **31/31 migrations**, no missing tables.
+
+### What changed
+- Coupon-page current-match predictions are read directly using the existing `predictions_owner_match_idx(owner_id, match_id)`.
+- Removed the former two-query ID lookup (match_id to prediction IDs, then prediction IDs back to full rows).
+- Serialized the two reads on the operational main D1 database; independent prediction shards A/B remain parallel.
+- All predictions for selected fixtures are returned. No LIMIT, model filter, or coupon rule was weakened.
+
+### Remaining Android acceptance
+- Deployment and public database health are confirmed.
+- The authenticated Android coupon-page query still needs one user-side retry. Reload normally, keep the saved API-Football key and local storage, then allow the current generator to retry once.
+- A page load with zero eligible coupons is valid; no pick will be forced through the existing quality gates.
+
+### Checkpoint
+- `docs/checkpoints/CP-COUPON-PAGE-MAIN-PREDICTIONS-503-2026-12-28.md`.
+
 ## Current verified update — PR #730: EUROPA evidence refresh 503 recovery (2026-12-28)
 
 ### Merged and deployed
