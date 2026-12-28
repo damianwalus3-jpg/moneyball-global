@@ -468,13 +468,16 @@ jobs:
           cat > "$generator_file" <<'BUN'
           import { randomUUID, randomBytes } from "node:crypto";
           import { writeFileSync } from "node:fs";
-          const { hashPassword } = await import(`${process.cwd()}/server/utils/d1-auth.ts`);
+          const { hashPassword, verifyPassword } = await import(`${process.cwd()}/server/utils/d1-auth.ts`);
 
           const id = randomUUID();
           const email = `moneyball-session-probe-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}@invalid.example`;
           const password = randomBytes(32).toString("base64url");
           const salt = randomBytes(16).toString("hex");
           const credentials = await hashPassword(password, salt);
+          if (!(await verifyPassword(password, credentials.password_hash, credentials.password_salt))) {
+            throw new Error("Local hashPassword/verifyPassword consistency check failed.");
+          }
           const outputPath = process.env.PROBE_CREDENTIALS_FILE;
           if (!outputPath) throw new Error("Missing PROBE_CREDENTIALS_FILE");
           writeFileSync(outputPath, JSON.stringify({
@@ -535,6 +538,16 @@ jobs:
           trap cleanup EXIT
           bunx wrangler d1 execute moneyball-global-db --remote \
             --command "INSERT INTO app_users (id,email,password_hash,password_salt) VALUES ('${user_id}','${email}','${password_hash}','${password_salt}')"
+          roundtrip_file="$(mktemp)"
+          bunx wrangler d1 execute moneyball-global-db --remote --json \
+            --command "SELECT CASE WHEN password_hash = '${password_hash}' AND password_salt = '${password_salt}' THEN 1 ELSE 0 END AS credentials_match FROM app_users WHERE id = '${user_id}'" > "$roundtrip_file"
+          if ! grep -Eq '"credentials_match"[[:space:]]*:[[:space:]]*1' "$roundtrip_file"; then
+            echo "FAIL: production D1 did not round-trip the exact synthetic password hash and salt."
+            rm -f "$roundtrip_file"
+            exit 1
+          fi
+          rm -f "$roundtrip_file"
+          echo "PASS: D1 stored the exact generated password hash and salt."
           response_file="$(mktemp)"
           status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
             -X POST "https://moneyball-global.damianwalus3.workers.dev/api/d1/auth/login" \
