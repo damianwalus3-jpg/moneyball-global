@@ -859,8 +859,9 @@ async function importGlobalG3ManualCsv(){
      }
     }catch{/* A malformed local report must not affect evidence eligibility. */}
    }
-   if(scanRunId&&shouldRefreshEuropeanCouponEvidence({refreshEnabled:evidenceRefreshEnabled,scope,scanRunId,bootstrapG6,targetDate,today})){
-    evidenceRefresh=await refreshD1EuropeanCouponEvidence(scanRunId);
+   const evidenceRefreshScanRunId=scanRunId;
+   if(typeof evidenceRefreshScanRunId==="string"&&shouldRefreshEuropeanCouponEvidence({refreshEnabled:evidenceRefreshEnabled,scope,scanRunId:evidenceRefreshScanRunId,bootstrapG6,targetDate,today})){
+    evidenceRefresh=await refreshD1EuropeanCouponEvidence(evidenceRefreshScanRunId);
     if(evidenceRefresh.predictions_refreshed>0||evidenceRefresh.predictions_created>0){
      await client.invalidateQueries({queryKey:["live-d1-match-page"]});
     }
