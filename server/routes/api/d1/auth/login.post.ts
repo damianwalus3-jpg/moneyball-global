@@ -7,7 +7,6 @@ import {
   parseJson,
   validOrigin,
   verifyPassword,
-  hashPassword,
   OWNER_KEY_AUTH_MARKER,
 } from "../../../../utils/d1-auth";
 
@@ -59,12 +58,8 @@ export default defineHandler(async (event) => {
     return jsonResponse({ ok: false, error: "AUTH_ACCOUNT_LOOKUP_FAILED" }, 503);
   }
 
-  const isEphemeralProbe = /^moneyball-session-probe-\d+-\d+@invalid\.example$/.test(email);
   if (!user || user.disabled) {
-    return jsonResponse({
-      ok: false,
-      error: isEphemeralProbe ? "SYNTHETIC_PROBE_OWNER_NOT_FOUND" : "INVALID_CREDENTIALS",
-    }, 401);
+    return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
   }
 
   if (user.password_hash === OWNER_KEY_AUTH_MARKER &&
@@ -73,44 +68,6 @@ export default defineHandler(async (event) => {
   }
 
   if (!(await verifyPassword(password, user.password_hash, user.password_salt))) {
-    if (isEphemeralProbe) {
-      try {
-        const workerDerived = await hashPassword(password, user.password_salt);
-        const derivedMatchesStored = workerDerived.password_hash === user.password_hash;
-        console.error("[d1-auth-login] synthetic_probe_crypto_diagnostic", JSON.stringify({
-          derivedMatchesStored,
-          storedHashLength: user.password_hash.length,
-          workerHashLength: workerDerived.password_hash.length,
-          saltLength: user.password_salt.length,
-          passwordLength: password.length,
-        }));
-        return jsonResponse({
-          ok: false,
-          error: derivedMatchesStored
-            ? "SYNTHETIC_PROBE_VERIFY_COMPARE_MISMATCH"
-            : "SYNTHETIC_PROBE_WORKER_DERIVATION_MISMATCH",
-          diagnostic: {
-            derivedMatchesStored,
-            storedHashLength: user.password_hash.length,
-            workerHashLength: workerDerived.password_hash.length,
-            saltLength: user.password_salt.length,
-            passwordLength: password.length,
-          },
-        }, 401);
-      } catch (error) {
-        const errorName = error instanceof Error ? error.name : "UnknownError";
-        const errorMessage = error instanceof Error ? error.message.slice(0, 180) : "Unknown crypto error";
-        console.error("[d1-auth-login] synthetic_probe_crypto_diagnostic_failed", JSON.stringify({
-          errorName,
-          errorMessage,
-        }));
-        return jsonResponse({
-          ok: false,
-          error: "SYNTHETIC_PROBE_WORKER_DERIVATION_ERROR",
-          diagnostic: { errorName, errorMessage },
-        }, 401);
-      }
-    }
     return jsonResponse({ ok: false, error: "INVALID_CREDENTIALS" }, 401);
   }
 
