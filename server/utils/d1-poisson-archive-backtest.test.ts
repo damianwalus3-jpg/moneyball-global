@@ -460,7 +460,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(standardComparison.league_strength_comparison).toBeUndefined();
   });
 
-  it("builds a per-target synthetic baseline with no look-ahead and at most four matches per team", () => {
+  it("builds a per-target synthetic baseline with no look-ahead and ten matches per team", () => {
     const target = { ...TARGET };
     const baseline = buildSyntheticLimitedArchiveBaseline(
       [target],
@@ -731,7 +731,7 @@ describe("chronological European archive Poisson backtest", () => {
     expect(historyBinds[1]).toBe("2025-01-01T00:00:00.000Z");
     expect(String(historyBinds[2])).toBe(TARGET.kickoff_at);
     expect(result.archive_history_links).toBe(19);
-    expect(result.archive_history_matches_used).toBe(9);
+    expect(result.archive_history_matches_used).toBe(19);
   });
   it("uses one indexed shared archive snapshot for a full 200-target backtest", async () => {
     const fixtures = Array.from({ length: 200 }, (_, index) => ({
