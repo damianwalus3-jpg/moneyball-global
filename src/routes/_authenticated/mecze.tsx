@@ -1535,7 +1535,7 @@ async function importGlobalG3ManualCsv(){
     </div>
    </div>
   </details>
-  {couponGenerationReport&&couponGenerationReport.scope===scanScope&&couponGenerationReport.date===today&&<section className="surface-card mb-4 p-3 sm:p-4" aria-live="polite">
+  {analysisDayMode==="today"&&couponGenerationReport&&couponGenerationReport.scope===scanScope&&couponGenerationReport.date===today&&<section className="surface-card mb-4 p-3 sm:p-4" aria-live="polite">
    <div className="flex flex-wrap items-start justify-between gap-2">
     <div><div className="eyebrow text-primary">Raport generatora · {scanScope==="europe"?"EUROPA":"GLOBAL"}</div><h2 className="mt-1 font-bold">Kontrola tworzenia i zapisu kuponów</h2><p className="mt-1 text-xs text-muted-foreground">Ostatnia próba: {when(couponGenerationReport.generated_at)} · skan: {couponGenerationReport.scan_run_id??"brak ID"}</p></div>
     <Badge variant={couponGenerationReport.error?"warning":couponGenerationReport.diagnostics.persisted_coupons>0?"success":"warning"}>{couponGenerationReport.error?"BŁĄD PRÓBY":couponGenerationReport.diagnostics.persisted_coupons>0?"ZAPIS POTWIERDZONY W D1":"BRAK NOWEGO ZAPISU"}</Badge>
