@@ -128,6 +128,22 @@ describe("D1 read client", () => {
     );
   });
 
+  it("loads the requested calendar date from D1 matches without using today's cache key", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, date: "2026-12-29", matches: [], predictions: [], latest_scan: null, api_football_configured: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1MatchPage("2026-12-29")).resolves.toMatchObject({ date: "2026-12-29", matches: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/d1/matches?date=2026-12-29",
+      expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
+    );
+  });
+
   it("returns null for an expired D1 session rather than treating it as a network error", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ ok: false, error: "UNAUTHENTICATED" }), {
@@ -153,6 +169,22 @@ describe("D1 read client", () => {
       "/api/d1/scan/latest",
       expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
     );
+
+  it("requests a latest scan for a selected Europe calendar day", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, scan: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1LatestScanRun("2026-12-29")).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/d1/scan/latest?date=2026-12-29",
+      expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
+    );
+  });
   });
 });
 
