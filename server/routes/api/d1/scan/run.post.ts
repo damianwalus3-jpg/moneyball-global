@@ -10,6 +10,7 @@ import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-o
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectGlobalProviderQuoteForMinimumExpectedValue, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
+import { MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../../../../src/lib/european-history-policy";
 import { EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableGlobalPrematchQuoteSnapshotId, stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
@@ -1872,7 +1873,7 @@ export default defineHandler(async(event)=>{
         if(rejectionReason)marketRejectionBreakdown[rejectionReason]++;
         const rejectionMessages={
           MODEL_NOT_CALCULATED:"Brak minimum 3 zweryfikowanych wyników każdej drużyny — model nie wyliczył prognozy.",
-          INSUFFICIENT_HISTORY:"Za mało zweryfikowanej historii: wymagane minimum 4 mecze każdej drużyny i pokrycie co najmniej 55%.",
+          INSUFFICIENT_HISTORY:"Za mało zweryfikowanej historii: wymagane minimum "+MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES+" meczów każdej drużyny i pokrycie co najmniej 55%.",
           PROBABILITY_BELOW_THRESHOLD:"Prawdopodobieństwo modelu nie przekracza 65%.",
           NO_FRESH_QUOTE:"Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
           EV_BELOW_THRESHOLD:"Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
