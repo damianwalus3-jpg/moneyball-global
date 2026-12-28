@@ -462,24 +462,23 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          mapfile -t credentials < <(node <<'NODE'
-          const { randomUUID, randomBytes, webcrypto } = require("node:crypto");
-          (async () => {
-            const id = randomUUID();
-            const email = `moneyball-session-probe-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}@invalid.example`;
-            const password = randomBytes(32).toString("base64url");
-            const salt = randomBytes(16).toString("hex");
-            const key = await webcrypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-            const bits = await webcrypto.subtle.deriveBits({
-              name: "PBKDF2",
-              salt: Buffer.from(salt, "hex"),
-              iterations: 120000,
-              hash: "SHA-256",
-            }, key, 256);
-            const hash = Buffer.from(bits).toString("base64");
-            process.stdout.write([id, email, password, hash, salt].join("\n") + "\n");
-          })().catch(error => { console.error(error); process.exit(1); });
-          NODE
+          mapfile -t credentials < <(bun <<'BUN'
+          import { randomUUID, randomBytes } from "node:crypto";
+          import { hashPassword } from "./server/utils/d1-auth.ts";
+
+          const id = randomUUID();
+          const email = `moneyball-session-probe-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}@invalid.example`;
+          const password = randomBytes(32).toString("base64url");
+          const salt = randomBytes(16).toString("hex");
+          const credentials = await hashPassword(password, salt);
+          process.stdout.write([
+            id,
+            email,
+            password,
+            credentials.password_hash,
+            credentials.password_salt,
+          ].join("\\n") + "\\n");
+          BUN
           )
           user_id="${credentials[0]}"
           email="${credentials[1]}"
