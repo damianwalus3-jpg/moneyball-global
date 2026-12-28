@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1EuropeanOddsAudit, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, refreshD1EuropeanCouponEvidence, type D1EuropeanCouponEvidenceRefreshResult, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1EuropeanOddsAudit, fetchD1EuropeanCouponBacktest, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, refreshD1EuropeanCouponEvidence, type D1EuropeanCouponEvidenceRefreshResult, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, getCouponCandidateDecisionProbability, COUPON_MARKET_CALIBRATION_POLICY, type CouponProbabilityDecision } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
@@ -752,6 +752,8 @@ function Mecze(){
  const autoCouponEvidenceRefreshAttemptedAt=useRef<number>(0);
  const autoCouponInFlight=useRef(false);
  const [couponGenerationReport,setCouponGenerationReport]=useState<StoredAutomaticCouponReport|null>(null);
+ const [europeChronologicalBacktest,setEuropeChronologicalBacktest]=useState<Awaited<ReturnType<typeof fetchD1EuropeanCouponBacktest>>|null>(null);
+ const [europeChronologicalBacktestBusy,setEuropeChronologicalBacktestBusy]=useState(false);
  const autoGlobalG3ApiFootballAttemptedSlot=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
