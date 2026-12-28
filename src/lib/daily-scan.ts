@@ -24,21 +24,50 @@ export interface DailyScanIdentity {
   scan_date?: unknown;
   source?: unknown;
   europe_scan_completed_today?: unknown;
+  europe_scan_today?: {
+    started_at?: unknown;
+    completed_at?: unknown;
+    status?: unknown;
+  } | null;
 }
 
+/** EUROPA refreshes the fixture/odds snapshot every three hours while its page is active. */
+export const EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS = 3 * 60 * 60 * 1000;
+export const EUROPE_DAILY_SCAN_STALE_STARTED_MS = 10 * 60 * 1000;
+
 /**
- * Run the daily browser scan when today's record is absent or was created by
- * the legacy/incomplete fixture source. This lets a newly deployed full scan
- * replace the same-day FootyNomad run once, without repeated scans.
+ * Run the initial full EUROPA scan when today's record is absent/legacy, then
+ * refresh the active browser view at the same conservative three-hour cadence
+ * as GLOBAL. Stuck "started" runs can be resumed after a ten-minute lease.
+ * Old payloads with only europe_scan_completed_today retain their once-daily
+ * behavior to avoid accidentally repeating a scan without a timestamp.
  */
 export function shouldRunEuropeDailyScan(
   latest: DailyScanIdentity | null | undefined,
   today: string,
+  nowMs = Date.now(),
 ): boolean {
+  const scanDate = String(latest?.scan_date ?? "");
+  const source = String(latest?.source ?? "");
+  const europeScan = latest?.europe_scan_today;
+  if (scanDate === today && source === EUROPE_DAILY_SCAN_SOURCE && europeScan) {
+    const status = String(europeScan.status ?? "").trim().toLowerCase();
+    const startedAt = Date.parse(String(europeScan.started_at ?? ""));
+    if (status === "started") {
+      return !Number.isFinite(startedAt) || nowMs - startedAt >= EUROPE_DAILY_SCAN_STALE_STARTED_MS;
+    }
+    if (status === "completed") {
+      const completedAt = Date.parse(String(europeScan.completed_at ?? ""));
+      const lastRunAt = Number.isFinite(completedAt) ? completedAt : startedAt;
+      if (!Number.isFinite(lastRunAt)) return true;
+      return nowMs - lastRunAt >= EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS;
+    }
+    // Failed/partial runs are eligible for a retry on the next active-page check.
+    return true;
+  }
   if (latest?.europe_scan_completed_today === true ||
       String(latest?.europe_scan_completed_today ?? "").toLowerCase() === "true") return false;
-  return String(latest?.scan_date ?? "") !== today ||
-    String(latest?.source ?? "") !== EUROPE_DAILY_SCAN_SOURCE;
+  return scanDate !== today || source !== EUROPE_DAILY_SCAN_SOURCE;
 }
 
 
