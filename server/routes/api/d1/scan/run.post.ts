@@ -24,7 +24,7 @@ import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM, GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERC
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
 import { calculateOddsPapiMonthlyAppRequestLimit, ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE, getOddsPapiAccountAccessFailure, isOddsPapiKeyConfigured, isOddsPapiSoccerFixtureInAppScope, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
-import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts } from "../../../../utils/d1-scan-market-diagnostics";
+import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts, selectOddsFallbackModelPicks } from "../../../../utils/d1-scan-market-diagnostics";
 import { getOwnerVerifiedHistorySources, getOwnerVerifiedHistoryStartAt, isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
@@ -1386,7 +1386,7 @@ export default defineHandler(async(event)=>{
       }
       :null;
     const oddsPapiKeyConfigured=isOddsPapiKeyConfigured(env.ODDSPAPI_API_KEY);
-    const propLineApiKeyConfigured=globalAnalysisOnly&&Boolean(env.PROPLINE_API_KEY?.trim());
+    const propLineApiKeyConfigured=Boolean(env.PROPLINE_API_KEY?.trim());
     if(browserMode&&globalAnalysisOnly&&browserFixtureError){
       // A deliberately skipped odds feed must never hide a real fixture-provider
       // failure. Keep the fixture failure visible while the scan uses FootyNomad.
@@ -1565,8 +1565,11 @@ export default defineHandler(async(event)=>{
         const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
         const away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
         const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS});
-        const likelyPicks=picks.filter(pick=>pick.probability!=null&&pick.probability>65&&pick.selection!=="—");
-        const needsMarketPrice=likelyPicks.some(pick=>{
+        // Quote discovery is deliberately independent of the coupon probability
+        // floor. Even sub-65% markets need an exact live price/EV on the analysis
+        // card; the separate decision gate still rejects them for coupons.
+        const quoteCandidates=selectOddsFallbackModelPicks(picks);
+        const needsMarketPrice=quoteCandidates.some(pick=>{
           const matching=available.filter(quote=>
             String(quote.mapped_market).toUpperCase()===pick.market.toUpperCase()&&
             String(quote.mapped_selection).toUpperCase()===pick.selection.toUpperCase()
@@ -1577,7 +1580,7 @@ export default defineHandler(async(event)=>{
             ((Number(pick.probability)/100)*Number(quote.odds)-1)*100+Number.EPSILON>=3
           );
         });
-        if(needsMarketPrice||!available.length)output.push(match);
+        if(quoteCandidates.length>0&&(needsMarketPrice||!available.length))output.push(match);
       }
       return output;
     };
@@ -1617,8 +1620,19 @@ export default defineHandler(async(event)=>{
         oddsProviderStats = emptyOddsPapiStats;
       }
     } else {
-      // Keep EUROPA's existing data path unchanged; the GLOBAL-only PropLine
-      // fallback is not used for European fixtures.
+      // EUROPA uses PropLine as a secondary exact-market quote source after
+      // the primary provider cache. Country/competition routing is controlled
+      // by the independent European allow-list; GLOBAL rows never enter it.
+      const matchesStillNeedingPropLine = propLineApiKeyConfigured
+        ? findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
+        : [];
+      if (matchesStillNeedingPropLine.length > 0) {
+        propLineProviderStats = await importD1PropLineOdds(
+          env.PROPLINE_API_KEY!, matchesStillNeedingPropLine, oddsDb, false, "europe",
+        );
+        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
+      }
+
       const matchesStillNeedingOddsPapi = oddsPapiKeyConfigured
         ? findMatchesNeedingOddsFallback(matchesNeedingOddsFallback)
         : [];

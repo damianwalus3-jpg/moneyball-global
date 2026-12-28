@@ -53,3 +53,29 @@ export function createD1ScanMarketRejectionCounts(): D1ScanMarketRejectionCounts
     EV_BELOW_THRESHOLD: 0,
   };
 }
+
+
+export interface OddsFallbackModelPick {
+  market: unknown;
+  selection: unknown;
+  probability: unknown;
+}
+
+/**
+ * Select real Poisson markets whose prices can be queried from the current
+ * soccer odds providers. Pricing discovery is deliberately independent of the
+ * coupon probability floor: a 54% 1X2 outcome may still need a displayed live
+ * quote/EV, although it remains ineligible for a coupon under the 65% gate.
+ */
+export function selectOddsFallbackModelPicks<T extends OddsFallbackModelPick>(
+  picks: readonly T[],
+): T[] {
+  return picks.filter(pick => {
+    const market = String(pick.market ?? "").trim().toUpperCase();
+    const selection = String(pick.selection ?? "").trim().toUpperCase();
+    const probability = Number(pick.probability);
+    return Number.isFinite(probability) && probability > 0 && probability <= 100 &&
+      selection.length > 0 && selection !== "—" &&
+      (market === "1X2" || market === "DOUBLE_CHANCE" || market === "GOALS");
+  });
+}

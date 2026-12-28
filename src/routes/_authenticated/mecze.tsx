@@ -488,6 +488,7 @@ function Mecze(){
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
+ const [europeHistoryEnabled,setEuropeHistoryEnabled]=useState(true);
  const [globalValidationRequested,setGlobalValidationRequested]=useState(false);
  const [globalG3HistoryImportProgress,setGlobalG3HistoryImportProgress]=useState<D1GlobalG3HistoricalOddsImportResponse|null>(null);
  const [globalG3HistoryImportBusy,setGlobalG3HistoryImportBusy]=useState(false);
@@ -715,7 +716,7 @@ async function importGlobalG3ManualCsv(){
  const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
  const scan=useMutation({
-  mutationFn:(args:{scope:"europe"|"global";includeGlobalTeamHistory:boolean;forceIndependentGlobal?:boolean})=>runD1DailyScan(args.scope,args.includeGlobalTeamHistory,args.forceIndependentGlobal??false),
+  mutationFn:(args:{scope:"europe"|"global";includeTeamHistory:boolean;forceIndependentGlobal?:boolean})=>runD1DailyScan(args.scope,args.includeTeamHistory,args.forceIndependentGlobal??false),
   onSuccess:(result:D1ScanResult)=>{
    const oddsTier=result.selected_odds_by_bookmaker_tier;
    const oddsSummary=oddsTier
@@ -834,7 +835,7 @@ async function importGlobalG3ManualCsv(){
    if(scanScope==="europe")autoScanAttemptedDate.current=today;
    scan.mutate({
     scope:scanScope,
-    includeGlobalTeamHistory:!independentGlobal&&shouldRequestGlobalTeamHistory(scanScope,hasLocalApiKey,globalHistoryEnabled),
+    includeTeamHistory:!independentGlobal&&(scanScope==="europe"?europeHistoryEnabled&&hasLocalApiKey:shouldRequestGlobalTeamHistory(scanScope,hasLocalApiKey,globalHistoryEnabled)),
     forceIndependentGlobal:independentGlobal,
    });
   }catch(e){
@@ -855,7 +856,7 @@ async function importGlobalG3ManualCsv(){
   autoScanAttemptedDate.current=today;
   if(shouldRunEuropeDailyScan(latestScanQuery.data,today)){
    toast.info("Automatycznie uruchamiam dzienny skan europejskich lig.");
-   scan.mutate({scope:"europe",includeGlobalTeamHistory:false});
+   scan.mutate({scope:"europe",includeTeamHistory:false});
   }
  },[apiKeySaved,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today]);
  useEffect(()=>{
@@ -888,7 +889,7 @@ async function importGlobalG3ManualCsv(){
         :"Automatycznie uruchamiam / odświeżam skan GLOBAL (co 3 godziny).");
   scan.mutate({
    scope:"global",
-   includeGlobalTeamHistory:!independentGlobal&&shouldRequestGlobalTeamHistory("global",apiKeySaved,globalHistoryEnabled),
+   includeTeamHistory:!independentGlobal&&shouldRequestGlobalTeamHistory("global",apiKeySaved,globalHistoryEnabled),
    forceIndependentGlobal:independentGlobal,
   });
  },[
@@ -940,11 +941,15 @@ async function importGlobalG3ManualCsv(){
      <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>{setScanScope("europe");setGlobalHistoryEnabled(false);}} disabled={scan.isPending}>Europa</Button>
      <Button size="sm" variant={scanScope==="global"?"default":"outline"} onClick={()=>{setScanScope("global");setGlobalHistoryEnabled(true);}} disabled={scan.isPending}>Global · poza Europą</Button>
     </div>
+    {scanScope==="europe"&&<label className="flex w-full items-start gap-2 rounded-lg border border-border p-2 text-left text-xs leading-5">
+     <input type="checkbox" className="mt-1 accent-primary" checked={europeHistoryEnabled} onChange={event=>setEuropeHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
+     <span><strong>Uzupełnij brakującą historię drużyn z API-Football</strong><br/>Pobierze ostatnie zakończone mecze drużyn z analizowanych spotkań i zapisze ich zweryfikowane wyniki w D1. Świeży cache 12 godzin ogranicza ponowne zapytania. Do 200 zapytań na ręczny skan, ale rzeczywisty budżet jest automatycznie ograniczany potwierdzonym limitem dziennym i minutowym oraz rezerwą na pobieranie kursów. Cache 12 godzin. Ta opcja nie działa przy automatycznym skanie dziennym.</span>
+    </label>}
     {scanScope==="global"&&<label className="flex w-full items-start gap-2 rounded-lg border border-border p-2 text-left text-xs leading-5">
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
      <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Wspólne archiwum GLOBAL łączy wyniki tej samej drużyny w obrębie tego samego kraju, również z jej ligi i pucharów krajowych. To pole pobiera brakujące wyniki drużyn; model GLOBAL używa maksymalnie 17 najnowszych meczów na drużynę dla nadchodzących meczów przedmeczowych. Do 100 zapytań na skan przy potwierdzonej subskrypcji; rzeczywisty budżet jest ograniczany nagłówkiem limitu minutowego i dziennego API-Football. Tempo dla Pro/Ultra/Mega: maksymalnie 2 zapytania na sekundę. Cache 12 godzin. Nie pobiera kursów ani nie tworzy kuponów.</span>
     </label>}
-    <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&oddsContinuation.blockedReason!==null)}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(oddsContinuation.blockedReason?"Uruchom GLOBAL z PropLine":oddsContinuation.pending?"Kontynuuj kursy GLOBAL":globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":"Uruchom skan"}</Button>
+    <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&oddsContinuation.blockedReason!==null)}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(oddsContinuation.blockedReason?"Uruchom GLOBAL z PropLine":oddsContinuation.pending?"Kontynuuj kursy GLOBAL":globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":europeHistoryEnabled?"Uruchom skan + historię":"Uruchom skan"}</Button>
     {oddsContinuation.pending&&!(scanScope==="global"&&oddsContinuation.blockedReason)&&<span className="text-[11px] text-muted-foreground">{(scanScope==="global"?"GLOBAL · ":"EUROPA · ")+(oddsContinuation.blockedReason==="DAILY_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API":"następna strona kursów "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal)}</span>}
    </div>}/>
   {scanScope==="global"&&<section className="surface-card mb-4 p-3 sm:p-4" aria-live="polite">
@@ -1913,6 +1918,7 @@ async function importGlobalG3ManualCsv(){
         </div>
         {quotePresentation.quoteDetail&&<div className="mt-1 text-xs text-muted-foreground">{isGlobalAnalysis?"Kurs do analizy: ":"Kurs do bieżącej decyzji: "}{val(cov["decision_quote_bookmaker"])} · źródło: {val(cov["decision_quote_source"])} · {when(cov["decision_quote_captured_at"])}</div>}
         {quotePresentation.warning&&<div className="mt-1 text-xs text-warning">{quotePresentation.warning}</div>}
+        {!isGlobalAnalysis&&(Number(cov["home_history_matches"]??0)<4||Number(cov["away_history_matches"]??0)<4||Number(cov["model_coverage"]??0)<55)&&<div className="mt-1 rounded-md border border-warning/30 bg-warning/5 p-2 text-xs text-muted-foreground">Historia do kwalifikacji: gospodarze {Number(cov["home_history_matches"]??0)}/4 · goście {Number(cov["away_history_matches"]??0)}/4 · pokrycie {fmtPct(Number(cov["model_coverage"]??0))}. Wymagane są co najmniej 4 wcześniejsze wyniki każdej drużyny i 55% pokrycia. Obniżony próg nie jest stosowany.</div>}
         {quotePresentation.researchNote&&<div className="mt-1 text-xs text-muted-foreground">{quotePresentation.researchNote}</div>}
         {modelCalibration&&<div className="mt-2 rounded-md border border-border/70 bg-muted/30 p-2 text-xs">
          <div className="font-semibold">P do doboru kuponu po korekcie wiarygodności rynku: {modelCalibration.effective_probability.toFixed(1)}%</div>

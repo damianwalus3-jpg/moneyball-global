@@ -350,3 +350,156 @@ describe("PropLine bulk 1X2 matching", () => {
     expect(parsePropLineBulkOdds([baseEvent], [target, secondTarget], "soccer_mls", now)).toEqual([]);
   });
 });
+
+
+describe("PropLine additional soccer match markets", () => {
+  it("maps game totals, Double Chance and BTTS to exact Moneyball market selections", () => {
+    const seenAt = "2026-12-25T17:59:30.000Z";
+    const market = (key: string, outcomes: Array<Record<string, unknown>>, team?: string) => ({
+      key,
+      last_update: seenAt,
+      suspended_at: null,
+      ...(team ? { team } : { team: null }),
+      outcomes,
+    });
+    const baseBook = baseEvent.bookmakers[0]!;
+    const event = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseBook,
+        markets: [
+          ...baseBook.markets,
+          market("totals", [
+            { name: "Over", point: 1.5, price: -250, last_seen_at: seenAt },
+            { name: "Under", point: 1.5, price: 180, last_seen_at: seenAt },
+          ]),
+          market("totals", [
+            { name: "Over", point: 2.5, price: -110, last_seen_at: seenAt },
+            { name: "Under", point: 2.5, price: -110, last_seen_at: seenAt },
+          ], "Inter Miami CF"),
+          market("double_chance", [
+            { name: "Inter Miami or Draw", price: -450, last_seen_at: seenAt },
+            { name: "Inter Miami or Orlando City", price: -300, last_seen_at: seenAt },
+            { name: "Draw or Orlando City", price: -400, last_seen_at: seenAt },
+          ]),
+          market("both_teams_to_score", [
+            { name: "Yes", price: -105, last_seen_at: seenAt },
+            { name: "No", price: -115, last_seen_at: seenAt },
+          ]),
+        ],
+      }],
+    };
+
+    const result = parsePropLineBulkOdds([event], [target], "soccer_mls", now);
+    const goals = result.filter(row => row.mappedMarket === "GOALS");
+    const doubleChance = result.filter(row => row.mappedMarket === "DOUBLE_CHANCE");
+
+    expect(result.filter(row => row.mappedMarket === "1X2")).toHaveLength(3);
+    expect(goals.map(row => row.selection).sort()).toEqual([
+      "BTTS_NO", "BTTS_YES", "OVER_1.5", "UNDER_1.5",
+    ]);
+    expect(doubleChance.map(row => row.selection).sort()).toEqual(["12", "1X", "X2"]);
+    expect(goals.every(row => row.matchId === target.id && row.bookmaker === "Pinnacle")).toBe(true);
+    expect(result.find(row => row.selection === "OVER_1.5")?.odds).toBe(1.4);
+    // Team totals must not be mistaken for the whole-match goals market.
+    expect(goals.some(row => row.marketId === "totals_2_5")).toBe(false);
+  });
+
+  it("rejects incomplete or stale goal-market pairs", () => {
+    const baseBook = baseEvent.bookmakers[0]!;
+    const incomplete = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseBook,
+        markets: [{
+          key: "totals",
+          team: null,
+          last_update: "2026-12-25T17:59:30.000Z",
+          outcomes: [
+            { name: "Over", point: 1.5, price: -250, last_seen_at: "2026-12-25T17:59:30.000Z" },
+          ],
+        }],
+      }],
+    };
+    const stale = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseBook,
+        markets: [{
+          key: "both_teams_to_score",
+          last_update: "2026-12-25T17:59:30.000Z",
+          outcomes: [
+            { name: "Yes", price: -105, last_seen_at: "2026-12-25T17:00:00.000Z" },
+            { name: "No", price: -115, last_seen_at: "2026-12-25T17:00:00.000Z" },
+          ],
+        }],
+      }],
+    };
+    expect(parsePropLineBulkOdds([incomplete, stale], [target], "soccer_mls", now)).toEqual([]);
+  });
+});
+
+
+describe("PropLine separate EUROPA scope mapping", () => {
+  it("maps exact European country/competition aliases only in the Europe scope", () => {
+    expect(propLineSportAliasesForTarget("Belgium", "Pro League", "europe"))
+      .toContain("soccer_belgium_first_div");
+    expect(propLineSportAliasesForTarget("England", "Premier League", "europe"))
+      .toContain("soccer_epl");
+    expect(propLineSportAliasesForTarget("Spain", "La Liga", "europe"))
+      .toContain("soccer_spain_la_liga");
+    expect(propLineSportAliasesForTarget("Belgium", "Pro League")).toEqual([]);
+    expect(propLineSportAliasesForTarget("Egypt", "Premier League", "europe")).toEqual([]);
+    expect(propLineSportAliasesForTarget("Brazil", "Serie A", "europe")).toEqual([]);
+  });
+
+  it("only queries active European sport keys for EUROPA targets", () => {
+    const sports = [
+      { key: "soccer_belgium_first_div", title: "Belgian Pro League", active: true },
+      { key: "soccer_epl", title: "EPL", active: true },
+      { key: "soccer_brasileirao", title: "Brasileirão", active: true },
+      { key: "soccer_egypt_premier_league", title: "Egypt Premier League", active: true },
+    ];
+    const targets = [
+      { ...target, id: "be", country: "Belgium", competition: "Pro League" },
+      { ...target, id: "eng", country: "England", competition: "Premier League" },
+      { ...target, id: "br", country: "Brazil", competition: "Serie A" },
+      { ...target, id: "eg", country: "Egypt", competition: "Premier League" },
+    ];
+    const selected = selectPropLineSportKeys(sports, targets, "europe");
+    expect([...selected.keys()].sort()).toEqual(["soccer_belgium_first_div", "soccer_epl"]);
+    expect([...selected.values()].flat().map(row => row.id).sort()).toEqual(["be", "eng"]);
+  });
+});
+
+
+describe("PropLine multiple totals lines", () => {
+  it("extracts complete Over/Under pairs separately when one market contains multiple points", () => {
+    const seenAt = "2026-12-25T17:59:30.000Z";
+    const event = {
+      ...baseEvent,
+      bookmakers: [{
+        ...baseEvent.bookmakers[0]!,
+        markets: [{
+          key: "totals",
+          team: null,
+          last_update: seenAt,
+          suspended_at: null,
+          outcomes: [
+            { name: "Over", point: 1.5, side: "over", price: -250, last_seen_at: seenAt },
+            { name: "Under", point: 1.5, side: "under", price: 180, last_seen_at: seenAt },
+            { name: "Over", point: 2.5, side: "over", price: -110, last_seen_at: seenAt },
+            { name: "Under", point: 2.5, side: "under", price: -110, last_seen_at: seenAt },
+          ],
+        }],
+      }],
+    };
+    const result = parsePropLineBulkOdds([event], [target], "soccer_mls", now);
+    expect(result.map(row => row.selection).sort()).toEqual([
+      "OVER_1.5", "OVER_2.5", "UNDER_1.5", "UNDER_2.5",
+    ]);
+    expect(result.map(row => row.marketId).sort()).toEqual([
+      "totals_1_5", "totals_1_5", "totals_2_5", "totals_2_5",
+    ]);
+  });
+});
