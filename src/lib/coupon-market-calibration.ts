@@ -232,3 +232,21 @@ export function calibrateCouponLegProbability(
     overconfidence_gap_percentage_points: profile.overconfidence_gap_percentage_points,
   };
 }
+
+/**
+ * Return the probability already stored on a ranked coupon candidate.
+ * Candidate construction applies the market haircut once and stores its
+ * CouponProbabilityDecision. Re-running calibrateCouponLegProbability on
+ * that effective probability would apply the same haircut a second time.
+ */
+export function getCouponCandidateDecisionProbability(
+  candidateProbability: number | string | null,
+  calibration: CouponProbabilityDecision | null | undefined,
+): number {
+  if (calibration && Number.isFinite(calibration.effective_probability)) {
+    return Math.max(0, Math.min(100, calibration.effective_probability));
+  }
+  const parsed = Number(candidateProbability);
+  return Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0;
+}
+
