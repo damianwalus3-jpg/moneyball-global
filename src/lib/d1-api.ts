@@ -1738,7 +1738,9 @@ export function canUseManualEuropeanHistoryFallback(
 }
 
 function nextBrusselsDayKey(day: string): string {
- const [year,month,date]=day.split("-").map(Number);
+ const year=Number(day.slice(0,4));
+ const month=Number(day.slice(5,7));
+ const date=Number(day.slice(8,10));
  return new Date(Date.UTC(year,month-1,date+1)).toISOString().slice(0,10);
 }
 
