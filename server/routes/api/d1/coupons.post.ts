@@ -31,6 +31,7 @@ import type { Match } from "../../../../src/lib/types";
 import { addCalendarDaysToDayKey, brusselsDayKey, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
 import { getCouponEffectiveBrusselsDay } from "../../../../src/lib/coupon-date-filter";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
+import { isFreshManualCouponQuoteForKickoff } from "../../../../supabase/functions/_shared/coupon-quote-freshness";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functions/_shared/team-normalization";
 import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
@@ -472,6 +473,7 @@ export default defineHandler(async (event) => {
             prediction.market,
             prediction.selection,
             couponMarketCalibration,
+            match?.competition ?? null,
           )
         : {
             model_probability: Number(prediction.probability),
@@ -510,9 +512,10 @@ export default defineHandler(async (event) => {
       const manualQuoteIsCurrent = isManualSource
         && hasFreshConfirmedOdds(prediction as never, nowMs)
         && !!coverage
-        && isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs);
+        && isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs)
+        && isFreshManualCouponQuoteForKickoff(coverage["odds_captured_at"], String(match?.kickoff_at ?? ""), nowMs);
       const decisionQuote = selectFreshDecisionQuoteForCoupon(
-        prediction,
+        { ...prediction, kickoff_at: match?.kickoff_at ?? null },
         calibrationDecision.effective_probability,
         nowMs,
         minimumExpectedValue,
