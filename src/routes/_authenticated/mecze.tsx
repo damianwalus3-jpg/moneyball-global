@@ -14,7 +14,8 @@ import { calibrateCouponLegProbability, getCouponCandidateDecisionProbability, C
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
 import { assessFreshCouponDecisionCandidate } from "@/lib/coupon-decision-odds";
-import { isActivePredictionVersion, isActiveCouponGenerationModelVersion, isCouponCandidateForFreshQuote, isGlobalCouponCandidateForFreshQuote, isCouponRejectionGroupSpecific, isKickoffToday, buildSingleCouponBatchSeries, buildCouponBatchSeries, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, buildAutomaticCouponGenerationGroups, dailyCouponPackageRequestId, isCouponCandidateAvailable, couponCandidateMarketSelectionKey, europeanFixtureKey, europeanFixtureMarketSelectionKey } from "@/lib/domain";
+import { isActivePredictionVersion, isActiveCouponGenerationModelVersion, isCouponCandidateForFreshQuote, isGlobalCouponCandidateForFreshQuote, isCouponRejectionGroupSpecific, isKickoffToday, isEligibleEuropeanMatch, hasSufficientPredictionEvidence, isValidPick, buildSingleCouponBatchSeries, buildCouponBatchSeries, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, buildAutomaticCouponGenerationGroups, dailyCouponPackageRequestId, isCouponCandidateAvailable, couponCandidateMarketSelectionKey, europeanFixtureKey, europeanFixtureMarketSelectionKey } from "@/lib/domain";
+import { hasMinimumEuropeanTeamHistory } from "@/lib/european-history-policy";
 import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, clearEuropeanHistoryContinuation, getBrowserApiFootballOddsContinuationState, hasPendingEuropeanHistoryContinuation, markEuropeanHistoryContinuation, readBrowserApiFootballKey, saveBrowserApiFootballKey, shouldRequestGlobalTeamHistory } from "@/lib/api-football-browser";
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
@@ -91,19 +92,88 @@ type CalibratedAutomaticCouponCandidate = Prediction & {
  raw_probability:number|null;
  calibration:CouponProbabilityDecision|null;
 };
+type AutomaticCouponTypeDiagnostics = { evaluated:number; eligible:number; [reason:string]:number; };
+type AutomaticCouponDiagnostics = {
+ gate_counts: Record<string, number>;
+ by_coupon_type: Record<AutomaticCouponType, AutomaticCouponTypeDiagnostics>;
+ write_rejections: Record<string, number>;
+ persisted_coupons: number;
+ persisted_legs: number;
+};
 type AutomaticCouponReport = {
  created: string[];
  candidates: number;
  uniqueMatches: number;
  outcomes: string[];
  skippedAlreadyGenerated: boolean;
+ diagnostics: AutomaticCouponDiagnostics;
 };
+type StoredAutomaticCouponReport = AutomaticCouponReport & {
+ scope: "europe" | "global";
+ date: string;
+ generated_at: string;
+ scan_run_id: string | null;
+ error?: string;
+};
+type CouponPageSnapshot = Awaited<ReturnType<typeof fetchD1CouponPageData>>;
 
 const AUTOMATIC_COUPON_TARGETS = { MAIN: 3, MEGA: 2, JACKPOT: 1 } as const;
+const AUTOMATIC_COUPON_REPORT_KEY = (scope:"europe"|"global",date:string)=>"moneyball.auto-coupon-report.v1:"+scope+":"+date;
+const AUTOMATIC_COUPON_GATE_LABELS:Record<string,string>={
+ predictions_in_scope:"Prognozy w zakresie",inactive_model:"Nieaktywny model",match_out_of_scope:"Poza zakresem / brak meczu",
+ invalid_prediction_state:"Status lub decyzja prognozy",raw_probability:"P modelu ≤65% / brak P",
+ insufficient_team_history:"Historia drużyny poniżej 10/10",insufficient_model_evidence:"Pokrycie modelu poniżej 55% / brak dowodów",
+ kickoff_not_today:"Mecz nie jest zaplanowany dziś",invalid_market_selection:"Nieprawidłowy rynek lub selekcja",
+ candidate_policy_recheck:"Dodatkowa kontrola kwalifikacji",calibrated_probability:"P po kalibracji ≤65%",
+ already_used:"Duplikat lub typ użyty w kuponie",candidates_after_all_gates:"Kandydaci po wszystkich bramkach",
+};
+const AUTOMATIC_COUPON_REASON_LABELS:Record<string,string>={
+ evaluated:"Sprawdzone typy",eligible:"Kwalifikują się",ELIGIBLE:"Przeszły bramki kursu/EV",
+ PROBABILITY_BELOW_THRESHOLD:"P po kalibracji ≤65%",JACKPOT_PROBABILITY_TOO_LOW:"JACKPOT: P poniżej 80%",
+ NO_FRESH_DECISION_QUOTE:"Brak świeżego potwierdzonego kursu",MAIN_ODDS_BELOW_MINIMUM:"MAIN: kurs poniżej 1,40",
+ EXPECTED_VALUE_TOO_LOW:"EV poniżej wymaganego progu",
+};
+function newAutomaticCouponDiagnostics():AutomaticCouponDiagnostics{
+ const by_coupon_type={} as Record<AutomaticCouponType,AutomaticCouponTypeDiagnostics>;
+ for(const type of ["MAIN","MEGA","JACKPOT","TADZIA"] as const)by_coupon_type[type]={evaluated:0,eligible:0};
+ return {gate_counts:{},by_coupon_type,write_rejections:{},persisted_coupons:0,persisted_legs:0};
+}
+function automaticCouponDataFingerprint(page:CouponPageSnapshot,scope:"europe"|"global"){
+ const isGlobal=(prediction:Prediction)=>{
+  const coverage=prediction.data_coverage??{};
+  return (coverage["global_analysis_only"]===true||String(coverage["global_analysis_only"]??"").toLowerCase()==="true")&&
+   String(coverage["fixture_scope"]??"").toLowerCase()==="global"&&prediction.model_version.toUpperCase().includes("GLOBAL_BETA");
+ };
+ const predictions=page.predictions.filter(p=>isGlobal(p)===(scope==="global")).map(p=>[
+  p.id,p.match_id,p.model_version,p.verdict,p.rejection_reason,p.probability,p.settlement_status,
+  JSON.stringify(p.data_coverage??{}),p.decision_status,
+ ]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+ const matches=page.matches.map(m=>[m.id,m.status,m.kickoff_at,m.country,m.competition,m.gender,m.source]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+ const scopeCoupons=page.coupons.filter(c=>{
+  const isGlobalCoupon=String(c.name??"").startsWith("MONEYBALL AUTO GLOBAL ")||String(c.notes??"").includes("GLOBAL_COUPON_SCOPE_V1");
+  return isGlobalCoupon===(scope==="global");
+ });
+ const scopeCouponIds=new Set(scopeCoupons.map(c=>c.id));
+ const coupons=scopeCoupons.map(c=>[c.id,c.name,c.status,c.created_at,c.coupon_type]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+ const legs=page.legs.filter(l=>scopeCouponIds.has(l.coupon_id)).map(l=>[l.id,l.coupon_id,l.prediction_id,l.match_id,l.odds_quote_id]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+ const serialized=JSON.stringify([scope,predictions,matches,coupons,legs]);
+ let hash=2166136261;
+ for(let i=0;i<serialized.length;i++)hash=Math.imul(hash^serialized.charCodeAt(i),16777619)>>>0;
+ return hash.toString(16).padStart(8,"0");
+}
+function isRetryableEuropeanPriceRejection(prediction:Prediction){
+ return prediction.verdict==="ODRZUCONY"&&[
+  "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+  "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+  "EV modelu jest niższe niż wymagane +3%.",
+  "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
+ ].includes(String(prediction.rejection_reason??""));
+}
 
-async function autoGenerateDailyCoupons(scanRunId:string|null,scope:"europe"|"global"="europe",bootstrapG6=false):Promise<AutomaticCouponReport>{
+async function autoGenerateDailyCoupons(scanRunId:string|null,scope:"europe"|"global"="europe",bootstrapG6=false,pageOverride?:CouponPageSnapshot):Promise<AutomaticCouponReport>{
  if(bootstrapG6&&scope!=="global")throw new Error("Kupon kontrolny G6 jest dostępny wyłącznie dla GLOBAL.");
- const page=await fetchD1CouponPageData();
+ const page=pageOverride??await fetchD1CouponPageData();
+ const diagnostics=newAutomaticCouponDiagnostics();
  const todayKey=brusselsDateKey(new Date());
  const isGlobalPrediction=(prediction:Prediction)=>{
   const coverage=prediction.data_coverage??{};
@@ -138,7 +208,7 @@ async function autoGenerateDailyCoupons(scanRunId:string|null,scope:"europe"|"gl
  if(overTarget)return {
   created:[],candidates:0,uniqueMatches:0,
   outcomes:["Wykryto więcej dziennych kuponów automatycznych niż zakłada pakiet. Nie dopisuję kolejnych stawek."],
-  skippedAlreadyGenerated:true,
+  skippedAlreadyGenerated:true,diagnostics,
  };
  const missingCounts=bootstrapG6
   ?{main:1,mega:0,jackpot:0 as 0|1}
@@ -150,7 +220,7 @@ async function autoGenerateDailyCoupons(scanRunId:string|null,scope:"europe"|"gl
  if(!bootstrapG6&&missingCounts.main===0&&missingCounts.mega===0&&missingCounts.jackpot===0&&existingTadziaCount===1)return {
   created:[],candidates:0,uniqueMatches:0,
   outcomes:["Pełny pakiet 3 MAIN, 2 MEGA, 1 JACKPOT PRIME i 1 Kupony Tadzia został już zapisany dzisiaj."],
-  skippedAlreadyGenerated:true,
+  skippedAlreadyGenerated:true,diagnostics,
  };
 
  // Ranking uses the same owner-scoped calibration profiles as the coupon writer.
@@ -182,29 +252,74 @@ async function autoGenerateDailyCoupons(scanRunId:string|null,scope:"europe"|"gl
  // provider quotes for the exact match/market/selection and enforces EV >= +3%.
  // A fresh Belgian price can therefore rescue a pick whose old Bwin quote no longer
  // clears value, without weakening any server-side eligibility gate.
- const candidates=scopePredictions
-  .filter(p=>isActiveCouponGenerationModelVersion(p.model_version,scope))
-  .filter(p=>scope==="global"?isGlobalCouponCandidateForFreshQuote(p,matchById.get(p.match_id),now):isCouponCandidateForFreshQuote(p,matchById.get(p.match_id),now))
-  .filter(p=>scope==="global"
-    ?isFutureBrusselsKickoffWithinDays(matchById.get(p.match_id)?.kickoff_at,now)
-    :isKickoffToday(matchById.get(p.match_id)?.kickoff_at,now))
-  .map(p=>{
+ let candidates:CalibratedAutomaticCouponCandidate[];
+ if(scope==="europe"){
+  diagnostics.gate_counts["predictions_in_scope"]=scopePredictions.length;
+  let remaining=scopePredictions;
+  const filterStage=(rows:Prediction[],predicate:(prediction:Prediction)=>boolean,gate:string)=>{
+   const kept=rows.filter(predicate);
+   diagnostics.gate_counts[gate]=(diagnostics.gate_counts[gate]??0)+(rows.length-kept.length);
+   return kept;
+  };
+  remaining=filterStage(remaining,p=>isActiveCouponGenerationModelVersion(p.model_version,scope),"inactive_model");
+  remaining=filterStage(remaining,p=>{
+   const match=matchById.get(p.match_id);
+   return Boolean(match&&isEligibleEuropeanMatch(match));
+  },"match_out_of_scope");
+  remaining=filterStage(remaining,p=>p.settlement_status==="pending"&&(p.verdict==="WYBRANY"||isRetryableEuropeanPriceRejection(p)),"invalid_prediction_state");
+  remaining=filterStage(remaining,p=>p.probability!=null&&Number.isFinite(Number(p.probability))&&Number(p.probability)>65&&Number(p.probability)<=100,"raw_probability");
+  remaining=filterStage(remaining,p=>hasMinimumEuropeanTeamHistory(
+   p.data_coverage?.["home_history_matches"],p.data_coverage?.["away_history_matches"],
+  ),"insufficient_team_history");
+  remaining=filterStage(remaining,p=>hasSufficientPredictionEvidence(p),"insufficient_model_evidence");
+  remaining=filterStage(remaining,p=>{
+   const match=matchById.get(p.match_id);
+   return Boolean(match&&String(match.status??"").toLowerCase()==="scheduled"&&match.kickoff_at&&
+    new Date(match.kickoff_at).getTime()>now&&isKickoffToday(match.kickoff_at,now));
+  },"kickoff_not_today");
+  remaining=filterStage(remaining,p=>p.selection!=="—"&&isValidPick(p.market,p.selection),"invalid_market_selection");
+  remaining=filterStage(remaining,p=>isCouponCandidateForFreshQuote(p,matchById.get(p.match_id),now),"candidate_policy_recheck");
+  const calibrated=remaining.map(p=>{
    const calibration=p.model_version.startsWith("MONEYBALL D1 POISSON 1.0")
     ?calibrateCouponLegProbability(Number(p.probability),p.market,p.selection,calibrationProfiles)
     :null;
    const effectiveProbability=calibration?.effective_probability??Number(p.probability);
-   return {
-    ...p,
-    probability:effectiveProbability,
-    raw_probability:p.probability,
-    calibration,
-    fixture_key:fixtureKeyByMatchId.get(p.match_id)??p.match_id,
-   };
-  })
-  .filter(p=>Number(p.probability)>65)
-  .filter(p=>!activePickKeys.has(couponCandidateMarketSelectionKey(p))&&!alreadyUsedTodayPickKeys.has(couponCandidateMarketSelectionKey(p)))
-  .sort((a,b)=>Number(b.probability)-Number(a.probability)) as
-   CalibratedAutomaticCouponCandidate[];
+   return {...p,probability:effectiveProbability,raw_probability:p.probability,calibration,fixture_key:fixtureKeyByMatchId.get(p.match_id)??p.match_id};
+  });
+  const afterCalibration=calibrated.filter(p=>Number(p.probability)>65);
+  diagnostics.gate_counts["calibrated_probability"]=calibrated.length-afterCalibration.length;
+  const afterDuplicates=afterCalibration.filter(p=>
+   !activePickKeys.has(couponCandidateMarketSelectionKey(p))&&!alreadyUsedTodayPickKeys.has(couponCandidateMarketSelectionKey(p))
+  );
+  diagnostics.gate_counts["already_used"]=afterCalibration.length-afterDuplicates.length;
+  candidates=afterDuplicates.sort((a,b)=>Number(b.probability)-Number(a.probability)) as CalibratedAutomaticCouponCandidate[];
+ }else{
+  candidates=scopePredictions
+   .filter(p=>isActiveCouponGenerationModelVersion(p.model_version,scope))
+   .filter(p=>isGlobalCouponCandidateForFreshQuote(p,matchById.get(p.match_id),now))
+   .filter(p=>isFutureBrusselsKickoffWithinDays(matchById.get(p.match_id)?.kickoff_at,now))
+   .map(p=>{
+    const calibration=p.model_version.startsWith("MONEYBALL D1 POISSON 1.0")?calibrateCouponLegProbability(Number(p.probability),p.market,p.selection,calibrationProfiles):null;
+    const effectiveProbability=calibration?.effective_probability??Number(p.probability);
+    return {...p,probability:effectiveProbability,raw_probability:p.probability,calibration,fixture_key:fixtureKeyByMatchId.get(p.match_id)??p.match_id};
+   })
+   .filter(p=>Number(p.probability)>65)
+   .filter(p=>!activePickKeys.has(couponCandidateMarketSelectionKey(p))&&!alreadyUsedTodayPickKeys.has(couponCandidateMarketSelectionKey(p)))
+   .sort((a,b)=>Number(b.probability)-Number(a.probability)) as CalibratedAutomaticCouponCandidate[];
+ }
+ diagnostics.gate_counts["candidates_after_all_gates"]=candidates.length;
+ const couponTypes:AutomaticCouponType[]=["MAIN","MEGA","JACKPOT","TADZIA"];
+ for(const type of couponTypes){
+  const summary=diagnostics.by_coupon_type[type];
+  summary.evaluated=candidates.length;
+  for(const candidate of candidates){
+   const decisionProbability=getCouponCandidateDecisionProbability(candidate.probability,candidate.calibration);
+   const assessment=assessFreshCouponDecisionCandidate(candidate,decisionProbability,type,now);
+   const reason=assessment.reason;
+   summary[reason]=(summary[reason]??0)+1;
+   if(assessment.eligible)summary.eligible+=1;
+  }
+ }
  const uniqueMatches=new Set(candidates.map(p=>p.fixture_key)).size;
  // This is a quote-free supply check only. Never preflight against Prediction.odds:
  // those are immutable historical prices; the API independently loads fresh
@@ -362,6 +477,24 @@ async function autoGenerateDailyCoupons(scanRunId:string|null,scope:"europe"|"gl
        ?"Automatyczny pakiet dzienny · "+groupNotes+" · świeże potwierdzone kursy prematch z ostatnich 6 godzin."
        :"Automatyczny pakiet dzienny · "+groupNotes+" · P>65%, EV>=+3%, świeży potwierdzony kurs.",
     });
+    if(response.couponIds.length!==batches.length||response.couponIds.some(id=>!id)){
+     throw new Error("D1_WRITE_RECEIPT_MISMATCH: serwer nie zwrócił identyfikatora dla każdego zapisywanego kuponu.");
+    }
+    const persistedPage=await fetchD1CouponPageData();
+    const persisted= response.couponIds.every((couponId,index)=>{
+     const coupon=persistedPage.coupons.find(row=>row.id===couponId);
+     const expectedBatch=batches[index];
+     if(!coupon||!expectedBatch)return false;
+     const actualLegs=persistedPage.legs.filter(leg=>leg.coupon_id===couponId);
+     const expectedIds=expectedBatch.map(prediction=>prediction.id).sort();
+     const actualIds=actualLegs.map(leg=>leg.prediction_id).sort();
+     return actualLegs.length===expectedIds.length&&expectedIds.every((id,legIndex)=>id===actualIds[legIndex]);
+    });
+    if(!persisted){
+     throw new Error("D1_PERSISTENCE_NOT_CONFIRMED: kupon lub jego nogi nie są jeszcze widoczne w odczycie bazy D1.");
+    }
+    diagnostics.persisted_coupons+=response.couponIds.length;
+    diagnostics.persisted_legs+=batches.reduce((total,batch)=>total+batch.length,0);
     created.push(group.type+"="+response.created);
     for(const prediction of batches.flat()){
      used.add(couponCandidateMarketSelectionKey(prediction));
@@ -375,10 +508,14 @@ async function autoGenerateDailyCoupons(scanRunId:string|null,scope:"europe"|"gl
     const message=error instanceof Error?error.message:String(error);
     const code=["MATCH_NOT_ELIGIBLE","DUPLICATE_EUROPEAN_MATCH","DUPLICATE_MARKET_PICK","MATCH_REPEATED_IN_COUPON_BATCH","PREDICTION_NOT_ELIGIBLE","EXPECTED_VALUE_TOO_LOW","ODDS_NOT_FRESH_OR_NOT_CONFIRMED","ODDS_NOT_CURRENT","JACKPOT_ODDS_TOO_LOW","JACKPOT_ODDS_TOO_HIGH","MAIN_ODDS_BELOW_MINIMUM","JACKPOT_PROBABILITY_TOO_LOW","CALIBRATION_ADJUSTED_PROBABILITY_TOO_LOW"].find(value=>message.includes(value));
     if(!code){
+     const writeCode=message.match(/^([A-Z0-9_]+)/)?.[1]??"UNCLASSIFIED_WRITE_ERROR";
+     diagnostics.write_rejections[writeCode]=(diagnostics.write_rejections[writeCode]??0)+1;
+     diagnostics.write_rejections["RETRY_REQUIRED"]=1;
      outcomes.push(group.type+": błąd zapisu: "+message);
      fatalError=true;
      break;
     }
+    diagnostics.write_rejections[code]=(diagnostics.write_rejections[code]??0)+1;
     if(code==="JACKPOT_ODDS_TOO_LOW"&&group.type==="JACKPOT"){
      // JACKPOT PRIME is exactly three legs. Do not dilute the selection by
      // adding fixtures solely to force AKO into the target band.
@@ -434,7 +571,7 @@ async function autoGenerateDailyCoupons(scanRunId:string|null,scope:"europe"|"gl
   }
   if(fatalError)break;
  }
- return {created,candidates:candidates.length,uniqueMatches,outcomes,skippedAlreadyGenerated:false};
+ return {created,candidates:candidates.length,uniqueMatches,outcomes,skippedAlreadyGenerated:false,diagnostics};
 }
 
 function Mecze(){
@@ -487,7 +624,9 @@ function Mecze(){
  const autoScanAttemptedDate=useRef<string|null>(null);
  const autoEuropeHistoryAttemptedSlot=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
- const autoCouponAttemptedScan=useRef<string|null>(null);
+ const autoCouponAttemptedData=useRef<Map<string,string>>(new Map());
+ const autoCouponInFlight=useRef(false);
+ const [couponGenerationReport,setCouponGenerationReport]=useState<StoredAutomaticCouponReport|null>(null);
  const autoGlobalG3ApiFootballAttemptedSlot=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
@@ -664,13 +803,42 @@ async function importGlobalG3ManualCsv(){
  }
 
  useEffect(()=>{const saved=readBrowserApiFootballKey();setApiKeyInput(saved);setApiKeySaved(Boolean(saved));},[]);
- const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe",bootstrapG6=false)=>{
-  const attemptKey=scope+":"+(scanRunId??brusselsDateKey())+(bootstrapG6?":g6-bootstrap":"");
-  if(autoCouponAttemptedScan.current===attemptKey)return;
-  autoCouponAttemptedScan.current=attemptKey;
+ useEffect(()=>{
+  if(typeof window==="undefined")return;
   try{
-   const generated=await autoGenerateDailyCoupons(scanRunId,scope,bootstrapG6);
+   const raw=window.localStorage.getItem(AUTOMATIC_COUPON_REPORT_KEY(scanScope,today));
+   if(!raw){setCouponGenerationReport(null);return;}
+   const parsed=JSON.parse(raw) as StoredAutomaticCouponReport;
+   setCouponGenerationReport(parsed.scope===scanScope&&parsed.date===today?parsed:null);
+  }catch{setCouponGenerationReport(null);}
+ },[scanScope,today]);
+ const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe",bootstrapG6=false)=>{
+  if(autoCouponInFlight.current)return;
+  const attemptKey=scope+":"+today+":"+(scanRunId??"latest")+(bootstrapG6?":g6-bootstrap":"");
+  autoCouponInFlight.current=true;
+  try{
+   const sourcePage=await fetchD1CouponPageData();
+   const sourceFingerprint=automaticCouponDataFingerprint(sourcePage,scope);
+   // Re-run the same completed scan only when its D1 evidence materially changes.
+   // Failed network/write attempts are never marked as evaluated.
+   if(autoCouponAttemptedData.current.get(attemptKey)===sourceFingerprint)return;
+   const generated=await autoGenerateDailyCoupons(scanRunId,scope,bootstrapG6,sourcePage);
+   let finalFingerprint=sourceFingerprint;
+   try{
+    const confirmedPage=await fetchD1CouponPageData();
+    finalFingerprint=automaticCouponDataFingerprint(confirmedPage,scope);
+   }catch{
+    // The coupon writer already verified each saved coupon and leg directly in D1.
+    // Keep the source fingerprint so a later successful refresh can safely retry.
+   }
+   if(generated.diagnostics.write_rejections["RETRY_REQUIRED"]!==1)autoCouponAttemptedData.current.set(attemptKey,finalFingerprint);
+   else autoCouponAttemptedData.current.delete(attemptKey);
+   const stored:StoredAutomaticCouponReport={...generated,scope,date:today,generated_at:new Date().toISOString(),scan_run_id:scanRunId};
+   setCouponGenerationReport(stored);
+   try{window.localStorage.setItem(AUTOMATIC_COUPON_REPORT_KEY(scope,today),JSON.stringify(stored));}catch{/* Report remains visible for this page session. */}
    if(generated.created.length){
+    // Refresh coupon views only after every returned coupon ID and all its legs
+    // have been read back and confirmed from the D1 coupon-page endpoint.
     await Promise.all([
      client.invalidateQueries({queryKey:["d1-bankroll"]}),
      client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
@@ -685,21 +853,29 @@ async function importGlobalG3ManualCsv(){
      client.invalidateQueries({queryKey:["d1-coupons"]}),
     ]);
     toast.success(bootstrapG6
-      ?"Utworzono pierwszy kupon kontrolny G6 za 5 €. Czekam na rzeczywiste, niezależne rozliczenie."
-      :"Moneyball sam zapisał dostępne kupony: "+generated.created.join(", ")+". Stawka 5 € za kupon.");
+      ?"Zapis kuponu kontrolnego potwierdzony w D1. Czekam na rzeczywiste, niezależne rozliczenie."
+      :"Zapis w D1 potwierdzony: "+generated.created.join(", ")+". Stawka 5 € za kupon.");
     const partialDetails=generated.outcomes.filter(outcome=>!outcome.includes(": zapisano "));
     if(partialDetails.length)toast.info("Pozostałe grupy: "+partialDetails.join(" | "));
-   }
-   if(generated.skippedAlreadyGenerated){
+   }else if(generated.skippedAlreadyGenerated){
     toast.info(generated.outcomes[0]??"Dzienny pakiet został już zapisany.");
-   }else if(!generated.created.length){
-    toast.info("Automatyczny generator: "+generated.outcomes.join(" | ")+" Dostępne typy: "+generated.candidates+" / mecze: "+generated.uniqueMatches+".");
+   }else{
+    toast.info("Generator EUROPA: "+generated.outcomes.join(" | ")+" Typy po bramkach: "+generated.candidates+" / meczów: "+generated.uniqueMatches+". Szczegóły są zapisane w raporcie generatora.");
    }
   }catch(error){
-   autoCouponAttemptedScan.current=null;
-   toast.error("Skan jest gotowy, ale automatyczny zapis kuponów nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera"));
+   const message=error instanceof Error?error.message:"błąd serwera";
+   const failed:StoredAutomaticCouponReport={
+    created:[],candidates:0,uniqueMatches:0,outcomes:[],skippedAlreadyGenerated:false,
+    diagnostics:newAutomaticCouponDiagnostics(),scope,date:today,generated_at:new Date().toISOString(),scan_run_id:scanRunId,error:message,
+   };
+   setCouponGenerationReport(failed);
+   try{window.localStorage.setItem(AUTOMATIC_COUPON_REPORT_KEY(scope,today),JSON.stringify(failed));}catch{/* Ignore local report storage errors. */}
+   // Do not remember this fingerprint: a later active-page data refresh may retry.
+   toast.error("Generator nie zakończył próby: "+message);
+  }finally{
+   autoCouponInFlight.current=false;
   }
- },[client]);
+ },[client,today]);
  const runGlobalGeneratorFlow=useCallback(async(scanRunId:string|null)=>{
   try{
    const readiness=await fetchD1GlobalGeneratorReadiness();
@@ -807,7 +983,7 @@ async function importGlobalG3ManualCsv(){
     // stored G4 quotes even when the most recent API-Football page batch is partial.
     // It still requires a complete production G3 report and a live G4 PASS.
     void runGlobalGeneratorFlow(result.scan_id??null);
-   }else if(canGenerateAutomaticCouponsAfterScan({
+   }else if(result.api_football_odds_complete===true&&canGenerateAutomaticCouponsAfterScan({
     oddsComplete:result.api_football_odds_complete,
     // The browser history batch supplements the persistent verified D1 + shared
     // Europe archive. Each coupon candidate still has to pass 10 matches/team,
@@ -816,13 +992,10 @@ async function importGlobalG3ManualCsv(){
     historyRequired:false,
     freshBookmakerQuotes:result.fresh_bookmaker_quotes??0,
    })){
-    if(result.api_football_odds_complete===false){
-     toast.info("Nowe pobieranie kursów jest niepełne, ale baza zawiera "+(result.fresh_bookmaker_quotes??0)+" świeżych, zapisanych kursów. Generator sprawdzi wyłącznie te oferty; serwer ponownie zweryfikuje rynek, selekcję, świeżość i wszystkie progi.");
-    }
     void runAutomaticCouponGeneration(result.scan_id??null);
    }else{
     const pendingReasons=[
-     result.api_football_odds_complete===false?"kursy bukmacherskie — "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??0)+" stron":""
+     result.api_football_odds_complete!==true?"kursy bukmacherskie — "+(result.api_football_odds_pages_fetched??0)+"/"+(result.api_football_odds_pages_total??"?")+" stron; brak potwierdzenia pełnej paginacji":""
      ,result.history_sync?.complete===false
       ?"historia drużyn — pominięto "+(result.history_sync.fixtures_skipped??0)+" rekordów; pozostało "+result.history_sync.teams_pending+" zespołów":""
     ].filter(Boolean);
@@ -896,10 +1069,13 @@ async function importGlobalG3ManualCsv(){
   // Global Beta can be newer than today's European scan. Coupon recovery must
   // still use the independently retained completed Europe scan ID and readiness.
   const europeScan=latestScanQuery.data?.europe_scan_today;
-  if(europeScan?.automatic_coupon_generation_ready===true){
+  // The completed scan remains the source run, but later D1 history/quote updates
+  // can make new picks eligible without repeating the paid fixture scan. The
+  // generator and D1 coupon writer re-check every candidate before any write.
+  if(europeScan?.status==="completed"&&europeScan.automatic_coupon_generation_ready===true){
    void runAutomaticCouponGeneration(europeScan.id);
   }
- },[latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,runAutomaticCouponGeneration]);
+ },[latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,query.dataUpdatedAt,runAutomaticCouponGeneration]);
  useEffect(()=>{
   if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||autoScanAttemptedDate.current===today)return;
   autoScanAttemptedDate.current=today;
@@ -1315,6 +1491,23 @@ async function importGlobalG3ManualCsv(){
     </div>
    </div>
   </details>
+  {couponGenerationReport&&couponGenerationReport.scope===scanScope&&couponGenerationReport.date===today&&<section className="surface-card mb-4 p-3 sm:p-4" aria-live="polite">
+   <div className="flex flex-wrap items-start justify-between gap-2">
+    <div><div className="eyebrow text-primary">Raport generatora · {scanScope==="europe"?"EUROPA":"GLOBAL"}</div><h2 className="mt-1 font-bold">Kontrola tworzenia i zapisu kuponów</h2><p className="mt-1 text-xs text-muted-foreground">Ostatnia próba: {when(couponGenerationReport.generated_at)} · skan: {couponGenerationReport.scan_run_id??"brak ID"}</p></div>
+    <Badge variant={couponGenerationReport.error?"warning":couponGenerationReport.diagnostics.persisted_coupons>0?"success":"warning"}>{couponGenerationReport.error?"BŁĄD PRÓBY":couponGenerationReport.diagnostics.persisted_coupons>0?"ZAPIS POTWIERDZONY W D1":"BRAK NOWEGO ZAPISU"}</Badge>
+   </div>
+   {couponGenerationReport.error&&<p className="mt-2 text-xs text-destructive">{couponGenerationReport.error}</p>}
+   <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">Kandydaci po bramkach</div><div className="num text-lg font-bold">{couponGenerationReport.candidates}</div></div>
+    <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">Różne mecze</div><div className="num text-lg font-bold">{couponGenerationReport.uniqueMatches}</div></div>
+    <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">Kupony potwierdzone</div><div className="num text-lg font-bold">{couponGenerationReport.diagnostics.persisted_coupons}</div></div>
+    <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">Nogi potwierdzone</div><div className="num text-lg font-bold">{couponGenerationReport.diagnostics.persisted_legs}</div></div>
+   </div>
+   <div className="mt-3"><strong className="text-xs">Odrzucenia na kolejnych bramkach</strong><div className="mt-2 grid gap-1 sm:grid-cols-2">{Object.entries(couponGenerationReport.diagnostics.gate_counts).map(([key,count])=><div key={key} className="flex justify-between gap-3 rounded-md bg-muted/40 px-2 py-1 text-xs"><span>{AUTOMATIC_COUPON_GATE_LABELS[key]??key}</span><strong className="num">{count}</strong></div>)}</div></div>
+   <div className="mt-3"><strong className="text-xs">Kurs i EV według rodzaju kuponu</strong><div className="mt-2 grid gap-2 sm:grid-cols-2">{(["MAIN","MEGA","JACKPOT","TADZIA"] as const).map(type=><div key={type} className="rounded-lg border border-border p-2"><div className="mb-1 text-xs font-semibold">{type}</div>{Object.entries(couponGenerationReport.diagnostics.by_coupon_type[type]).map(([key,count])=><div key={key} className="flex justify-between gap-2 text-[11px] text-muted-foreground"><span>{AUTOMATIC_COUPON_REASON_LABELS[key]??key}</span><strong className="num text-foreground">{count}</strong></div>)}</div>)}</div></div>
+   {Object.keys(couponGenerationReport.diagnostics.write_rejections).length>0&&<div className="mt-3"><strong className="text-xs">Odrzucenia na zapisie D1</strong>{Object.entries(couponGenerationReport.diagnostics.write_rejections).map(([key,count])=><div key={key} className="flex justify-between gap-2 text-xs"><span>{key}</span><strong className="num">{count}</strong></div>)}</div>}
+   {couponGenerationReport.outcomes.length>0&&<div className="mt-3 space-y-1">{couponGenerationReport.outcomes.map((outcome,index)=><p key={index} className="text-xs leading-5 text-muted-foreground">{outcome}</p>)}</div>}
+  </section>}
   <section className="surface-card mb-4 p-3 sm:p-4">
    <div className="flex flex-wrap items-start justify-between gap-3">
     <div className="flex min-w-0 items-start gap-3">

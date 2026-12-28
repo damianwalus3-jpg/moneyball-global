@@ -291,13 +291,39 @@ export function assessFreshCouponDecisionCandidate(
       minimum_odds: minimumOdds, reason: "JACKPOT_PROBABILITY_TOO_LOW",
     };
   }
+  // Separate missing/stale prices from fresh prices that fail the coupon EV
+  // gate. A 0% diagnostic floor returns the best fresh quote even when no price
+  // is +EV; final eligibility still uses the unchanged +3%/+5% policy below.
+  const anyFreshQuote = selectFreshDecisionQuoteForCoupon(
+    prediction, probability, nowMs, 0, 1,
+  );
+  if (!anyFreshQuote) {
+    return {
+      eligible: false, quote: null, ev_percent: null, minimum_expected_value: minimumExpectedValue,
+      minimum_odds: minimumOdds, reason: "NO_FRESH_DECISION_QUOTE",
+    };
+  }
+  const quoteAtMinimumOdds = selectFreshDecisionQuoteForCoupon(
+    prediction, probability, nowMs, 0, minimumOdds,
+  );
+  if (couponType === "MAIN" && (!quoteAtMinimumOdds || Number(quoteAtMinimumOdds.odds) + Number.EPSILON < minimumOdds)) {
+    const odds = Number(anyFreshQuote.odds);
+    return {
+      eligible: false, quote: anyFreshQuote, ev_percent: Number.isFinite(odds) ? (probability / 100 * odds - 1) * 100 : null,
+      minimum_expected_value: minimumExpectedValue, minimum_odds: minimumOdds,
+      reason: "MAIN_ODDS_BELOW_MINIMUM",
+    };
+  }
   const quote = selectFreshDecisionQuoteForCoupon(
     prediction, probability, nowMs, minimumExpectedValue, minimumOdds,
   );
   if (!quote) {
+    const odds = Number(quoteAtMinimumOdds?.odds ?? anyFreshQuote.odds);
     return {
-      eligible: false, quote: null, ev_percent: null, minimum_expected_value: minimumExpectedValue,
-      minimum_odds: minimumOdds, reason: "NO_FRESH_DECISION_QUOTE",
+      eligible: false, quote: quoteAtMinimumOdds ?? anyFreshQuote,
+      ev_percent: Number.isFinite(odds) ? (probability / 100 * odds - 1) * 100 : null,
+      minimum_expected_value: minimumExpectedValue, minimum_odds: minimumOdds,
+      reason: "EXPECTED_VALUE_TOO_LOW",
     };
   }
   const odds = Number(quote.odds);
