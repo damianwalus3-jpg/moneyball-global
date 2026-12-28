@@ -26,7 +26,6 @@ import {
   isEligibleCouponPredictionForFreshQuote,
   isEligibleEuropeanMatch,
   isFinishedStatus,
-  isKickoffToday,
 } from "../../../../src/lib/domain";
 import type { Match } from "../../../../src/lib/types";
 import { addCalendarDaysToDayKey, brusselsDayKey, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
