@@ -547,7 +547,7 @@ export async function runD1GlobalG3ApiFootballOddsHistoryImport(
             browser_transport: "device_direct",
             browser_requests_made: batch.requests_made,
             browser_error: batch.error?.code ?? null,
-            daily_requests_remaining: batch.daily_requests_remaining ?? undefined,
+            ...(batch.daily_requests_remaining != null ? { daily_requests_remaining: batch.daily_requests_remaining } : {}),
           };
         }
         const status = await d1Request<D1ApiEnvelope & D1GlobalG3ApiFootballOddsHistoryResponse>(
@@ -560,7 +560,7 @@ export async function runD1GlobalG3ApiFootballOddsHistoryImport(
           browser_transport: "device_direct",
           browser_requests_made: 0,
           browser_error: batch.error?.code ?? "NO_BROWSER_ODDS_PAYLOADS",
-          daily_requests_remaining: batch.daily_requests_remaining ?? undefined,
+          ...(batch.daily_requests_remaining != null ? { daily_requests_remaining: batch.daily_requests_remaining } : {}),
         };
       }
     }
