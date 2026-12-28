@@ -912,17 +912,17 @@ async function importGlobalG3ManualCsv(){
  const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
  const scan=useMutation({
-  mutationFn:(args:{scope:"europe"|"global";includeTeamHistory:boolean;forceIndependentGlobal?:boolean})=>runD1DailyScan(args.scope,args.includeTeamHistory,args.forceIndependentGlobal??false),
+  mutationFn:(args:{scope:"europe"|"global";includeTeamHistory:boolean;forceIndependentGlobal?:boolean;targetDate?:string})=>runD1DailyScan(args.scope,args.includeTeamHistory,args.forceIndependentGlobal??false,args.targetDate),
   onSuccess:(result:D1ScanResult)=>{
-   if(!result.global_analysis_only&&result.history_sync){
+   if(!result.global_analysis_only&&!result.tomorrow_analysis_only&&result.history_sync){
     const historyError=result.history_sync.error?.code;
     if(result.history_sync.complete||result.history_sync.daily_quota_remaining===0||
        historyError==="AUTHENTICATION_ERROR"||historyError==="PLAN_ACCESS"){
-     clearEuropeanHistoryContinuation(today);
+     clearEuropeanHistoryContinuation(result.date);
     }else if(result.history_sync.teams_pending>0){
-     markEuropeanHistoryContinuation(today);
+     markEuropeanHistoryContinuation(result.date);
      setQuotaClock(Date.now());
-     autoEuropeHistoryAttemptedSlot.current=today+":"+Math.floor(Date.now()/(15*60_000));
+     autoEuropeHistoryAttemptedSlot.current=result.date+":"+Math.floor(Date.now()/(15*60_000));
     }
    }
    const oddsTier=result.selected_odds_by_bookmaker_tier;
@@ -966,7 +966,7 @@ async function importGlobalG3ManualCsv(){
      toast.info("Historia API-Football · zapisano "+result.history_sync.results_saved+" wyników · zapytania "+result.history_sync.teams_requested+"/"+result.history_sync.teams_total+" · cache "+result.history_sync.cached_teams+" · oczekuje "+result.history_sync.teams_pending+(result.history_sync.skipped_reason?" · "+result.history_sync.skipped_reason:"")+".");
     }
    }else{
-    toast.success("Analiza zakończona: "+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
+    toast.success((result.tomorrow_analysis_only?"Analiza JUTRO zakończona: ":"Analiza zakończona: ")+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
      (fixtureFilterSummary?" · odfiltrowane przez API: "+fixtureFilterSummary:"")+
      (extraFixtureSummary?" · dodatkowe źródła: "+extraFixtureSummary:"")+oddsSummary+
      (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
@@ -991,7 +991,9 @@ async function importGlobalG3ManualCsv(){
     client.invalidateQueries({queryKey:["d1-coupon-page-data"]}),
     client.invalidateQueries({queryKey:["live-d1-statistics"]}),
    ]);
-   if(result.global_analysis_only||result.scan_scope==="global"){
+   if(result.tomorrow_analysis_only){
+    toast.info("Prognozy na jutro zostały zapisane oddzielnie. Generator dziennych kuponów nie został uruchomiony; jutrzejsza analiza nie zmienia dzisiejszych kuponów ani statystyk.");
+   }else if(result.global_analysis_only||result.scan_scope==="global"){
     // The server readiness endpoint is authoritative and can reuse current
     // stored G4 quotes even when the most recent API-Football page batch is partial.
     // It still requires a complete production G3 report and a live G4 PASS.
@@ -1026,7 +1028,7 @@ async function importGlobalG3ManualCsv(){
   return()=>window.clearInterval(interval);
  },[scanScope]);
  useEffect(()=>{
-  if(scanScope!=="europe"||!apiKeySaved||!europeHistoryEnabled||
+  if(scanScope!=="europe"||analysisDayMode!=="today"||!apiKeySaved||!europeHistoryEnabled||
      !latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||
      !hasPendingEuropeanHistoryContinuation(today))return;
   const attemptKey=today+":"+Math.floor(quotaClock/(15*60_000));
@@ -1035,7 +1037,7 @@ async function importGlobalG3ManualCsv(){
   toast.info("Wznawiam historię EUROPA — poprzednio pobrano tylko część drużyn. Wykorzystuję zapisany cache, więc ponawiam wyłącznie brakujące zespoły.");
   scan.mutate({scope:"europe",includeTeamHistory:true});
  },[
-  scanScope,apiKeySaved,europeHistoryEnabled,latestScanQuery.isSuccess,
+  scanScope,analysisDayMode,apiKeySaved,europeHistoryEnabled,latestScanQuery.isSuccess,
   latestScanQuery.isFetching,scan.isPending,scan.data?.history_sync?.complete,
   quotaClock,today,
  ]);
@@ -1084,7 +1086,7 @@ async function importGlobalG3ManualCsv(){
   }
  };
  useEffect(()=>{
-  if(!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
+  if(analysisDayMode!=="today"||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
   // Global Beta can be newer than today's European scan. Coupon recovery must
   // still use the independently retained completed Europe scan ID and readiness.
   const europeScan=latestScanQuery.data?.europe_scan_today;
@@ -1098,9 +1100,9 @@ async function importGlobalG3ManualCsv(){
     void runAutomaticCouponGeneration(europeScan.id);
    }
   }
- },[latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,query.dataUpdatedAt,runAutomaticCouponGeneration]);
+ },[analysisDayMode,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,query.dataUpdatedAt,runAutomaticCouponGeneration]);
  useEffect(()=>{
-  if(!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
+  if(analysisDayMode!=="today"||scanScope!=="europe"||!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
   const due=shouldRunEuropeDailyScan(latestScanQuery.data,today,quotaClock);
   if(!due)return;
   const refreshSlot=Math.floor(quotaClock/EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS);
@@ -1115,7 +1117,7 @@ async function importGlobalG3ManualCsv(){
     ?"Wznawiam nieukończony skan EUROPA po upływie blokady."
     :"Automatycznie uruchamiam dzienny skan europejskich lig.");
   scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
- },[apiKeySaved,europeHistoryEnabled,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,quotaClock]);
+ },[analysisDayMode,scanScope,apiKeySaved,europeHistoryEnabled,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,quotaClock]);
  useEffect(()=>{
   if(scanScope!=="global"||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
   const independentGlobal=shouldUseIndependentGlobalOdds({
