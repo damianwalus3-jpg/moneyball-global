@@ -952,8 +952,9 @@ export async function fetchBrowserApiFootballHistoryBatch(
       }
       requestsMade += 1;
       items.push({ external_id: externalId, payload: body });
-      const minuteRemaining = Number(response.headers.get("X-RateLimit-Remaining"));
-      if (Number.isFinite(minuteRemaining) && minuteRemaining <= 5) break;
+      const minuteHeader = response.headers.get("X-RateLimit-Remaining");
+      const minuteRemaining = minuteHeader == null ? null : Number(minuteHeader);
+      if (minuteRemaining != null && Number.isFinite(minuteRemaining) && minuteRemaining <= 5) break;
       if (items.length < requestBudget) {
         await new Promise<void>(resolve => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
       }
