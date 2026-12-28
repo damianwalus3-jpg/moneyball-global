@@ -411,7 +411,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
     const includeGlobalPublicResults = sourceType === "GLOBAL_ARCHIVE";
     const statement = db.prepare(archiveHistoryTargetsSql(maxMatchesPerTeam, includeGlobalPublicResults))
       .bind(...(includeGlobalPublicResults
-        ? [JSON.stringify(payload), historyStartAt]
+        ? [JSON.stringify(payload), historyStartAt, historyStartAt]
         : [JSON.stringify(payload)]));
     prepared.push({
       fixture_ids: payload.map(target => target.fixture_id),
