@@ -2,6 +2,8 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
   BarChart3,
+  Grid2X2,
+  House,
   CalendarDays,
   History,
   ListOrdered,
@@ -10,8 +12,8 @@ import {
   Settings,
   ShieldHalf,
   Target,
-  Ticket,
-  Wallet,
+  TicketCheck,
+  WalletCards,
   type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -34,13 +36,13 @@ type NavTo =
   | "/ustawienia";
 
 const NAV: { to: NavTo; label: string; short: string; icon: LucideIcon }[] = [
-  { to: "/panel", label: "Panel główny", short: "Panel", icon: LayoutDashboard },
+  { to: "/panel", label: "Panel główny", short: "Panel", icon: House },
   { to: "/mecze", label: "Terminarz / Mecze", short: "Mecze", icon: CalendarDays },
   { to: "/prognozy-1x2", label: "Prognozy 1X2", short: "1X2", icon: Target },
   { to: "/double-chance", label: "Double Chance", short: "DC", icon: ShieldHalf },
   { to: "/prognozy-gole", label: "Gole / BTTS", short: "Gole", icon: Target },
-  { to: "/kupony", label: "Kupony", short: "Kupony", icon: Ticket },
-  { to: "/bankroll", label: "Bankroll", short: "Portfel", icon: Wallet },
+  { to: "/kupony", label: "Kupony", short: "Kupony", icon: TicketCheck },
+  { to: "/bankroll", label: "Bankroll", short: "Portfel", icon: WalletCards },
   { to: "/tracker", label: "Tracker", short: "Tracker", icon: ListOrdered },
   { to: "/wyniki", label: "Wyniki", short: "Wyniki", icon: ListOrdered },
   { to: "/historia", label: "Historia / Rozliczenia", short: "Historia", icon: History },
@@ -119,7 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               className={cn("app-nav-link", isActive(item.to) && "is-active")}
               style={{ animationDelay: `${index * 24}ms` }}
             >
-              <span className="app-nav-link__icon"><item.icon /></span>
+              <span className="app-nav-link__icon"><item.icon strokeWidth={2.1} /></span>
               <span>{item.label}</span>
               {isActive(item.to) && <span className="app-nav-link__indicator" />}
             </Link>
@@ -171,7 +173,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               aria-current={isActive(item.to) ? "page" : undefined}
               className={cn("mobile-dock__link", isActive(item.to) && "is-active")}
             >
-              <span className="mobile-dock__icon"><item.icon /></span>
+              <span className="mobile-dock__icon"><item.icon strokeWidth={2.2} /></span>
               <span className="mobile-dock__label">{item.short}</span>
             </Link>
           ))}
@@ -181,7 +183,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-expanded={moreOpen}
             className={cn("mobile-dock__link", moreActive && "is-active")}
           >
-            <span className="mobile-dock__icon"><MoreHorizontal /></span>
+            <span className="mobile-dock__icon"><Grid2X2 strokeWidth={2.2} /></span>
             <span className="mobile-dock__label">Więcej</span>
           </button>
         </div>
@@ -202,7 +204,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 onClick={() => setMoreOpen(false)}
                 className={cn("app-more-link", isActive(item.to) && "is-active")}
               >
-                <span><item.icon /></span>
+                <span><item.icon strokeWidth={2.1} /></span>
                 {item.label}
               </Link>
             ))}
