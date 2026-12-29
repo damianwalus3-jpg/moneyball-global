@@ -13,6 +13,7 @@ import {
 } from "../../../utils/d1-coupon-page";
 import { D1_QUERY_CHUNK_SIZE } from "../../../utils/d1-query-chunk";
 import { buildD1CouponPredictionMatchQueries } from "../../../utils/d1-coupon-predictions";
+import { withD1OverloadReadRetry } from "../../../utils/d1-safe-read";
 import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
 import { addCalendarDaysToDayKey, brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
 import type { Gender } from "../../../../src/lib/types";
@@ -82,7 +83,7 @@ export default defineHandler(async (event) => {
   }
 
   try {
-    const user = await atStage("session_lookup", getSessionUser(db, request));
+    const user = await atStage("session_lookup", withD1OverloadReadRetry(() => getSessionUser(db, request)));
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
     const day = brusselsDayKey(new Date());
