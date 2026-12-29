@@ -765,7 +765,7 @@ jobs:
               fi
               echo "Transient password-login HTTP $status on attempt $attempt/4; retrying."
             else
-              curl_error="$(tr '\\r\\n' ' ' < "$curl_error_file" | cut -c1-180)"
+              curl_error="$(tr '\r\n' ' ' < "$curl_error_file" | cut -c1-180)"
               echo "Transient password-login transport error on attempt $attempt/4: $curl_error"
             fi
             if [[ "$attempt" -lt 4 ]]; then sleep 2; fi
