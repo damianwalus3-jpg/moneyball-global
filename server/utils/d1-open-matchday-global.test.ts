@@ -76,7 +76,7 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
     const rows = parseOpenMatchdayGlobalFixtures(
       fixtures, oddsFixtures, odds, iraq, new Date("2026-12-29T08:00:00.000Z"), 7,
     );
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     const newroz = rows.find(row => row.home_team === "Newroz")!;
     expect(newroz.external_id).toBe("IRQ_20261230T1600_newroz_vs_erbil");
     expect(newroz.kickoff_at).toBe("2026-12-30T16:00:00.000Z");
@@ -89,6 +89,8 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
     ]);
     const duhok = rows.find(row => row.home_team === "Duhok")!;
     expect(JSON.parse(duhok.raw).odds_quotes).toEqual([]);
+    const unmatched = rows.find(row => row.home_team === "Future FC")!;
+    expect(unmatched.external_id).toContain("OM_IRQ_1_stars-league");
   });
 
   it("rejects stale odds snapshots and never treats consensus as a bookmaker", () => {
