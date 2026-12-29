@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildNoVigCouponMarketBenchmarks } from "./coupon-market-comparison";
-import { calculateConservativeCouponRanking } from "./coupon-candidate-ranking";
+import { calculateConservativeCouponRanking, compareConservativeCouponRankings } from "./coupon-candidate-ranking";
 
 const now = Date.parse("2026-12-28T12:00:00.000Z");
 function prediction(match: string, market: string, selection: string, bookmaker: string, odds: number) {
@@ -131,6 +131,29 @@ describe("conservative EV coupon ranking", () => {
     expect(ranking.disagreement_haircut_percentage_points).toBe(3);
     expect(ranking.conservative_probability_percent).toBe(85);
     expect(ranking.conservative_ev_percent).toBeCloseTo(14.75, 8);
+  });
+
+  it("ranks GLOBAL candidates by EV from the exact fresh quote when no historic market benchmark exists", () => {
+    const strongerEv = calculateConservativeCouponRanking({
+      modelProbabilityPercent: 72,
+      odds: 2,
+      marketBenchmark: null,
+    });
+    const higherProbability = calculateConservativeCouponRanking({
+      modelProbabilityPercent: 82,
+      odds: 1.5,
+      marketBenchmark: null,
+    });
+
+    expect(strongerEv.market_fair_probability_percent).toBeNull();
+    expect(strongerEv.market_bookmaker_snapshots).toBe(0);
+    expect(strongerEv.disagreement_haircut_percentage_points).toBe(0);
+    expect(strongerEv.conservative_ev_percent).toBeCloseTo(44, 8);
+    expect(higherProbability.conservative_ev_percent).toBeCloseTo(23, 8);
+    expect(compareConservativeCouponRankings(
+      { ...strongerEv, probability: 72 },
+      { ...higherProbability, probability: 82 },
+    )).toBeLessThan(0);
   });
 
   it("does not invent a market price or penalize a single-book snapshot", () => {
