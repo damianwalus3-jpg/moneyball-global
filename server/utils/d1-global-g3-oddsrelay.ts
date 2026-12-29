@@ -1075,6 +1075,7 @@ export function summarizeOddsRelayG3PublicHealth(
     discovery_requests: numeric(stats["discovery_requests"]),
     discovery_events_seen: numeric(stats["discovery_events_seen"]),
     discovery_target_links: numeric(stats["discovery_target_links"]),
+    discovery_window_splits: numeric(stats["discovery_window_splits"]),
     pages_fetched: numeric(stats["pages_fetched"]),
     events_seen: numeric(stats["events_seen"]),
     events_matched: numeric(stats["events_matched"]),
