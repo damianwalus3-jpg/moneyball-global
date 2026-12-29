@@ -180,6 +180,18 @@ export function matchOddsRelayG3SportKeys(
   return [...new Set(matches.map(item => item.key))].sort().slice(0, 8);
 }
 
+export function buildOddsRelayEventStateParams(region: string, date: string): URLSearchParams {
+  return new URLSearchParams({
+    region,
+    // /events/state filters by sport_key, not competition_key. Fetch soccer
+    // events for this region/day, then narrow in memory by competition_key.
+    sports: "soccer",
+    states: "started,merged",
+    commenceTimeFrom: date + "T00:00:00.000Z",
+    commenceTimeTo: date + "T23:59:59.999Z",
+  });
+}
+
 export function oddsRelayEventStateMatchesG3Target(
   event: unknown,
   target: OddsRelayG3Target,
@@ -607,59 +619,49 @@ async function buildPlan(
   // sport_key, the stable event id and previous_ids. One UTC day per request
   // stays inside OddsRelay's seven-day discovery window.
   for (const job of jobsByRegionDay.values()) {
-    const competitionKeys = [...new Set(
-      job.targets.flatMap(target => target.competition_keys ?? []),
-    )].sort();
-    for (let offset = 0; offset < competitionKeys.length; offset += MAX_COMPETITION_KEYS_PER_LOOKUP) {
-      const keyBatch = competitionKeys.slice(offset, offset + MAX_COMPETITION_KEYS_PER_LOOKUP);
-      let cursor: string | null = null;
-      let pages = 0;
-      do {
-        const params = new URLSearchParams({
-          region: job.region,
-          sports: keyBatch.join(","),
-          states: "started,merged",
-          commenceTimeFrom: job.date + "T00:00:00.000Z",
-          commenceTimeTo: job.date + "T23:59:59.999Z",
-        });
-        if (cursor) params.set("cursor", cursor);
-        const response = await fetchOddsRelayJson(apiKey, "/v2/events/state?" + params.toString());
-        discoveryRequests++;
-        if (!response.ok) {
-          throw new Error("ODDSRELAY_EVENT_STATE_" + job.region + "_" + job.date + "_" +
-            (response.error_code ?? "FAILED"));
-        }
-        const events = oddsRelayRows(response.payload, ["data", "events", "results", "response", "items"]);
-        discoveryEventsSeen += events.length;
-        for (const event of events) {
-          const candidates = job.targets.filter(target =>
-            (target.competition_keys ?? []).some(key => keyBatch.includes(key)) &&
-            oddsRelayEventStateMatchesG3Target(event, target, target.competition_keys ?? []),
-          );
-          const uniqueCandidates = [...new Map(candidates.map(target => [target.id, target])).values()];
-          if (uniqueCandidates.length !== 1) continue;
-          const target = uniqueCandidates[0]!;
-          const row = object(event);
-          if (!row) continue;
-          const sportKey = String(row["sport_key"] ?? "").trim();
-          const eventId = String(row["id"] ?? "").trim();
-          if (!sportKey.startsWith("soccer") || !eventId) continue;
-          if (!target.sport_keys.includes(sportKey)) target.sport_keys.push(sportKey);
-          const eventIds = [
-            eventId,
-            ...array(row["previous_ids"]).map(value => String(value ?? "").trim()),
-          ].filter(Boolean);
-          for (const id of eventIds) {
-            if (!target.provider_event_ids!.includes(id)) target.provider_event_ids!.push(id);
-          }
-          discoveryTargetLinks++;
-        }
-        cursor = oddsRelayNextCursor(response.payload);
-        pages++;
-      } while (cursor && pages < MAX_EVENT_STATE_PAGES);
-      if (cursor) {
-        throw new Error("ODDSRELAY_EVENT_STATE_PAGINATION_INCOMPLETE_" + job.region + "_" + job.date);
+    // The state endpoint sports filter is a sport_key filter, not a
+    // competition_key filter. Ask for football once per region/day and then
+    // identify the target leagues by each event's competition_key.
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const params = buildOddsRelayEventStateParams(job.region, job.date);
+      if (cursor) params.set("cursor", cursor);
+      const response = await fetchOddsRelayJson(apiKey, "/v2/events/state?" + params.toString());
+      discoveryRequests++;
+      if (!response.ok) {
+        throw new Error("ODDSRELAY_EVENT_STATE_" + job.region + "_" + job.date + "_" +
+          (response.error_code ?? "FAILED"));
       }
+      const events = oddsRelayRows(response.payload, ["data", "events", "results", "response", "items"]);
+      discoveryEventsSeen += events.length;
+      for (const event of events) {
+        const candidates = job.targets.filter(target =>
+          oddsRelayEventStateMatchesG3Target(event, target, target.competition_keys ?? []),
+        );
+        const uniqueCandidates = [...new Map(candidates.map(target => [target.id, target])).values()];
+        if (uniqueCandidates.length !== 1) continue;
+        const target = uniqueCandidates[0]!;
+        const row = object(event);
+        if (!row) continue;
+        const sportKey = String(row["sport_key"] ?? "").trim();
+        const eventId = String(row["id"] ?? "").trim();
+        if (!sportKey.startsWith("soccer") || !eventId) continue;
+        if (!target.sport_keys.includes(sportKey)) target.sport_keys.push(sportKey);
+        const eventIds = [
+          eventId,
+          ...array(row["previous_ids"]).map(value => String(value ?? "").trim()),
+        ].filter(Boolean);
+        for (const id of eventIds) {
+          if (!target.provider_event_ids!.includes(id)) target.provider_event_ids!.push(id);
+        }
+        discoveryTargetLinks++;
+      }
+      cursor = oddsRelayNextCursor(response.payload);
+      pages++;
+    } while (cursor && pages < MAX_EVENT_STATE_PAGES);
+    if (cursor) {
+      throw new Error("ODDSRELAY_EVENT_STATE_PAGINATION_INCOMPLETE_" + job.region + "_" + job.date);
     }
     job.targets = job.targets.filter(target => target.sport_keys.length > 0);
     job.sport_keys = [...new Set(job.targets.flatMap(target => target.sport_keys))].sort();
