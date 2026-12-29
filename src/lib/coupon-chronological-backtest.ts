@@ -25,6 +25,7 @@ export interface ChronologicalCouponBacktestRow extends CouponMarketCalibrationR
   quote: ProviderOddsQuote & { id: string };
   market_fair_probability_percent?: number | null;
   market_bookmaker_snapshots?: number;
+  market_de_margin_method?: "SHIN" | "PROPORTIONAL";
 }
 
 export interface ChronologicalBacktestStrategyMetrics {
@@ -262,6 +263,7 @@ function scorePartition(
         fair_probability_percent: row.market_fair_probability_percent,
         bookmaker_snapshots: Number(row.market_bookmaker_snapshots ?? 0),
         bookmaker_names: [],
+        de_margin_method: row.market_de_margin_method ?? "PROPORTIONAL",
       },
     });
     scored.push({
