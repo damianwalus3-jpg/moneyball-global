@@ -402,7 +402,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Verify all four production D1 databases and thirty-two migrations
+      - name: Verify all four production D1 databases and thirty-three migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -454,11 +454,11 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 32 or db.get("migrations_required") != 32:
-                  raise SystemExit(f"FAIL {key}: expected migration count 32/32, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 33 or db.get("migrations_required") != 33:
+                  raise SystemExit(f"FAIL {key}: expected migration count 33/33, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 32/32 migrations, no missing tables")
+              print(f"PASS {key}: ready, 33/33 migrations, no missing tables")
           PY
 
       - name: Smoke-test D1 password login backend without a real account
