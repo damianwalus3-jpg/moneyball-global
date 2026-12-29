@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1EuropeanOddsAudit, fetchD1EuropeanCouponBacktest, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, refreshD1EuropeanCouponEvidence, type D1EuropeanCouponEvidenceRefreshResult, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1EuropeanOddsAudit, fetchD1EuropeanCouponBacktest, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, runD1GlobalG3OddsRelayHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1GlobalG3OddsRelayHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, refreshD1EuropeanCouponEvidence, type D1EuropeanCouponEvidenceRefreshResult, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, getCouponCandidateDecisionProbability, COUPON_MARKET_CALIBRATION_POLICY, type CouponProbabilityDecision } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
@@ -840,6 +840,7 @@ function Mecze(){
   }
  }
  const autoGlobalG3ApiFootballAttemptedSlot=useRef<string|null>(null);
+ const autoGlobalG3OddsRelayAttemptedSlot=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
@@ -849,6 +850,8 @@ function Mecze(){
  const [globalG3HistoryImportBusy,setGlobalG3HistoryImportBusy]=useState(false);
  const [globalG3ApiFootballImportProgress,setGlobalG3ApiFootballImportProgress]=useState<D1GlobalG3ApiFootballOddsHistoryResponse|null>(null);
  const [globalG3ApiFootballImportBusy,setGlobalG3ApiFootballImportBusy]=useState(false);
+ const [globalG3OddsRelayImportProgress,setGlobalG3OddsRelayImportProgress]=useState<D1GlobalG3OddsRelayHistoryResponse|null>(null);
+ const [globalG3OddsRelayImportBusy,setGlobalG3OddsRelayImportBusy]=useState(false);
  const [g3CsvFile,setG3CsvFile]=useState<File|null>(null);
  const [g3CsvProvider,setG3CsvProvider]=useState("");
  const [g3CsvBookmaker,setG3CsvBookmaker]=useState("");
@@ -947,6 +950,42 @@ function Mecze(){
    toast.error("Import API-Football nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera")+". Postęp został zachowany i importer wznowi pracę automatycznie.");
   }finally{
    setGlobalG3ApiFootballImportBusy(false);
+  }
+ }
+
+ async function runGlobalG3OddsRelayHistoryImport(){
+  if(globalG3OddsRelayImportBusy)return;
+  setGlobalG3OddsRelayImportBusy(true);
+  try{
+   let progress=await runD1GlobalG3OddsRelayHistoryImport("status");
+   setGlobalG3OddsRelayImportProgress(progress);
+   if(!progress.key_configured){
+    toast.error("Worker nie widzi sekretu ODDSRELAY_API_KEY w środowisku Production.");
+    return;
+   }
+   if(progress.phase==="not_started"||progress.status==="not_started"){
+    progress=await runD1GlobalG3OddsRelayHistoryImport("initialize");
+    setGlobalG3OddsRelayImportProgress(progress);
+   }
+   if(progress.phase!=="complete"){
+    progress=await runD1GlobalG3OddsRelayHistoryImport("step");
+    setGlobalG3OddsRelayImportProgress(progress);
+   }
+   await globalValidationQuery.refetch();
+   if(progress.phase==="complete"){
+    toast.success("OddsRelay zakończył archiwum: "+(progress.quotes_saved_total??0)+" kursów · "+(progress.complete_bookmaker_triplets??0)+" kompletnych tripletów 1/X/2. Sprawdzam bramki GLOBAL.");
+    void runGlobalGeneratorFlow(null);
+   }else if(progress.last_step_reason==="TOKEN_RESERVE_PROTECTED"){
+    toast.info("OddsRelay zatrzymał pobieranie przy bezpiecznej rezerwie tokenów. Dotychczasowy import został zapisany.");
+   }else if(progress.targets_total===0){
+    toast.info("W archiwum OddsRelay nie znaleziono meczów z próby walidacyjnej/holdout po 16.11.2026. G3 pozostaje zablokowane; nie zmieniamy podziału ani progów.");
+   }else{
+    toast.info("OddsRelay postęp "+(progress.jobs_completed??0)+"/"+(progress.jobs_total??0)+" zadań · "+(progress.quotes_saved_total??0)+" kursów · "+(progress.tokens_spent??0)+" tokenów. Można wznowić następny krok.");
+   }
+  }catch(error){
+   toast.error("Import OddsRelay nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera")+". Zapisany kursor pozostaje do wznowienia.");
+  }finally{
+   setGlobalG3OddsRelayImportBusy(false);
   }
  }
 
@@ -1458,6 +1497,19 @@ async function importGlobalG3ManualCsv(){
   globalG3ApiFootballImportProgress?.targets_pending,runGlobalGeneratorFlow,
  ]);
  useEffect(()=>{
+  if(scanScope!=="global"||!globalValidationRequested||!latestScanQuery.isSuccess||latestScanQuery.isFetching||
+     scan.isPending||globalG3OddsRelayImportBusy||globalG3OddsRelayImportProgress?.status==="complete")return;
+  const slot=Math.floor(quotaClock/(15*60_000));
+  const attemptKey=today+":"+slot;
+  if(autoGlobalG3OddsRelayAttemptedSlot.current===attemptKey)return;
+  autoGlobalG3OddsRelayAttemptedSlot.current=attemptKey;
+  void runGlobalG3OddsRelayHistoryImport();
+ },[
+  scanScope,globalValidationRequested,latestScanQuery.isSuccess,latestScanQuery.isFetching,
+  scan.isPending,globalG3OddsRelayImportBusy,globalG3OddsRelayImportProgress?.status,
+  quotaClock,today,
+ ]);
+ useEffect(()=>{
   if(scanScope!=="global"||!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||
      scan.isPending||globalG3ApiFootballImportBusy)return;
   // When the phone has a saved API-Football key, use its independent network
@@ -1579,8 +1631,15 @@ async function importGlobalG3ManualCsv(){
       <Database className={globalG3ApiFootballImportBusy?"animate-pulse":""}/>
       {globalG3ApiFootballImportBusy?"Pobieram 7-dniową historię…":"API-Football Pro · 7 dni historii"}
      </Button>
+     {scanScope==="global"&&<Button size="sm" variant="outline" onClick={()=>void runGlobalG3OddsRelayHistoryImport()} disabled={globalG3OddsRelayImportBusy}>
+      <Database className={globalG3OddsRelayImportBusy?"animate-pulse":""}/>
+      {globalG3OddsRelayImportBusy?"Pobieram archiwum OddsRelay…":"OddsRelay · historyczne 1/X/2"}
+     </Button>}
      {globalG3ApiFootballImportProgress&&<span className="text-[11px] text-muted-foreground">
       API-Football: {globalG3ApiFootballImportProgress.targets_processed}/{globalG3ApiFootballImportProgress.targets_total} meczów · {globalG3ApiFootballImportProgress.quotes_saved_total} zapisanych kursów · oczekuje {globalG3ApiFootballImportProgress.targets_pending}
+     </span>}
+     {scanScope==="global"&&globalG3OddsRelayImportProgress&&<span className="text-[11px] text-muted-foreground">
+      OddsRelay: {globalG3OddsRelayImportProgress.jobs_completed??0}/{globalG3OddsRelayImportProgress.jobs_total??0} zadań · {globalG3OddsRelayImportProgress.quotes_saved_total??0} kursów · G3 walidacja {globalG3OddsRelayImportProgress.validation_targets_in_archive??0} / holdout {globalG3OddsRelayImportProgress.holdout_targets_in_archive??0} · tokeny {globalG3OddsRelayImportProgress.tokens_spent??0}
      </span>}
      {globalG3HistoryImportProgress&&<span className="text-[11px] text-muted-foreground">
       {globalG3HistoryImportProgress.phase==="discover"
