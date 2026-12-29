@@ -736,7 +736,7 @@ export default defineHandler(async (event) => {
   // separately in the ODDS database as provider=Open-Matchday.
   let openMatchdayGlobal: Record<string, unknown> = { status: "unavailable" };
   try {
-    const [cursor, totals, fixtures, odds] = await Promise.all([
+    const [cursor, totals, fixtures, odds, embeddedOdds] = await Promise.all([
       env.DB?.prepare(
         "SELECT last_id,imported_rows,expected_rows,status,updated_at FROM moneyball_import_state " +
         "WHERE dataset='openmatchday_global_2026_27_v1' LIMIT 1",
@@ -754,6 +754,15 @@ export default defineHandler(async (event) => {
         "SELECT COUNT(*) AS quotes,COUNT(DISTINCT match_id) AS fixtures," +
         "COUNT(DISTINCT bookmaker) AS bookmakers,MAX(captured_at) AS last_quote_capture_at " +
         "FROM provider_odds WHERE provider='Open-Matchday'",
+      ).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS fixtures,COALESCE(SUM(quote_count),0) AS quotes," +
+        "COUNT(CASE WHEN quote_count>0 THEN 1 END) AS quoted_fixtures," +
+        "MAX(odds_update_utc) AS last_source_price_update_at " +
+        "FROM (SELECT external_id," +
+        "COALESCE(json_array_length(CASE WHEN json_valid(raw) THEN json_extract(raw,'$.odds_quotes') ELSE '[]' END),0) AS quote_count," +
+        "CASE WHEN json_valid(raw) THEN json_extract(raw,'$.odds_update_utc') END AS odds_update_utc " +
+        "FROM moneyball_global_fixture_feed WHERE source='Open-Matchday')",
       ).first<Record<string, unknown>>(),
     ]);
     const completed = await env.DB?.prepare(
@@ -775,6 +784,11 @@ export default defineHandler(async (event) => {
       fixture_feed_rows: Number(fixtures?.["fixtures"] ?? 0),
       fixture_countries: Number(fixtures?.["countries"] ?? 0),
       last_feed_fetch_at: fixtures?.["last_feed_fetch_at"] ?? null,
+      // Embedded rows have only reached the raw GLOBAL feed. They become
+      // provider odds and G4 evidence after the authenticated GLOBAL scan.
+      embedded_named_bookmaker_quotes: Number(embeddedOdds?.["quotes"] ?? 0),
+      embedded_quoted_fixtures: Number(embeddedOdds?.["quoted_fixtures"] ?? 0),
+      last_embedded_source_price_update_at: embeddedOdds?.["last_source_price_update_at"] ?? null,
       named_bookmaker_quotes: Number(odds?.["quotes"] ?? 0),
       quoted_fixtures: Number(odds?.["fixtures"] ?? 0),
       named_bookmakers: Number(odds?.["bookmakers"] ?? 0),
