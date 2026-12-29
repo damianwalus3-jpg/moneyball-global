@@ -378,7 +378,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command \"EXPLAIN QUERY PLAN SELECT observation_id FROM provider_odds_observations INDEXED BY provider_odds_observations_owner_match_time_idx WHERE owner_id='__moneyball_observation_index_probe__' AND match_id='__moneyball_observation_index_probe__' ORDER BY captured_at DESC LIMIT 1\" --json)"
+          plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT observation_id FROM provider_odds_observations INDEXED BY provider_odds_observations_owner_match_time_idx WHERE owner_id='__moneyball_observation_index_probe__' AND match_id='__moneyball_observation_index_probe__' ORDER BY captured_at DESC LIMIT 1" --json)"
           printf '%s\\n' "$plan"
           OBSERVATION_PLAN="$plan" python - <<'PY'
           import json, os
