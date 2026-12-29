@@ -510,16 +510,28 @@ export interface GlobalOwnerOddsArchiveReadResult {
 }
 
 /**
- * Read the complete owner-scoped ODDS match universe that has at least one
- * valid same-provider/bookmaker prematch 1X2 triplet. Do not limit the search
- * to matches near a target kickoff: first find the actual ordered team pair,
- * then verify country, competition and kickoff in the resolver.
+ * Read the owner-scoped ODDS match universe across the complete date span of
+ * all G3 targets (plus the resolver's four-hour tolerance). Do not narrow the
+ * search separately around each target: first compare ordered teams across
+ * the whole relevant historical span, then verify country, competition and the
+ * exact per-target kickoff tolerance in the resolver.
  */
 export function buildGlobalOwnerOddsArchiveMatchQueries(
   ownerId: string,
+  targets: Array<Pick<GlobalOwnerOddsMatchCandidateTarget, "kickoff_at">>,
 ): Array<{ sql: string; bindings: string[] }> {
   const safeOwner = String(ownerId ?? "").trim();
-  if (!safeOwner) return [];
+  const targetKickoffs = targets
+    .map(target => Date.parse(String(target.kickoff_at ?? "")))
+    .filter(Number.isFinite);
+  if (!safeOwner || !targetKickoffs.length) return [];
+  // A candidate can only link if its kickoff is within four hours of at least
+  // one G3 target. Search that entire continuous target-history date span first
+  // (team-first), then keep the exact per-target ±4h check in the resolver.
+  // This is equivalent for final links but avoids scanning unrelated years and
+  // future fixtures in the owner's ODDS archive.
+  const archiveFrom = new Date(Math.min(...targetKickoffs) - 4 * 60 * 60 * 1000).toISOString();
+  const archiveTo = new Date(Math.max(...targetKickoffs) + 4 * 60 * 60 * 1000).toISOString();
   const recentQuote = "datetime(COALESCE(NULLIF(TRIM(o.price_timestamp),''),NULLIF(TRIM(o.provider_polled_at),''),NULLIF(TRIM(o.captured_at),'')))";
   const verifiedManualClosing =
     "lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv') " +
@@ -553,7 +565,7 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
       "m.country AS odds_country,m.competition AS odds_competition," +
       "m.home_team AS odds_home_team,m.away_team AS odds_away_team,m.kickoff_at AS odds_kickoff_at " +
       "FROM matches m INDEXED BY matches_owner_kickoff_idx " +
-      "WHERE m.owner_id=? AND m.kickoff_at IS NOT NULL " +
+      "WHERE m.owner_id=? AND m.kickoff_at>=? AND m.kickoff_at<=? " +
       "AND lower(trim(COALESCE(m.source,''))) NOT IN ('api-football-global-history','api-football-history') " +
       "AND trim(COALESCE(m.country,''))<>'' AND trim(COALESCE(m.competition,''))<>'' " +
       "AND trim(COALESCE(m.home_team,''))<>'' AND trim(COALESCE(m.away_team,''))<>'' " +
@@ -581,11 +593,11 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
       "WHERE timestamp_1 IS NOT NULL AND timestamp_x IS NOT NULL AND timestamp_2 IS NOT NULL " +
       "AND julianday(MAX(timestamp_1,timestamp_x,timestamp_2))-julianday(MIN(timestamp_1,timestamp_x,timestamp_2))<=1.0/24.0) " +
       "ORDER BY m.kickoff_at ASC,m.id ASC LIMIT 20001",
-    bindings: [safeOwner],
+    bindings: [safeOwner, archiveFrom, archiveTo],
   }];
 }
 
-/** Execute the archive-wide read once, with a sentinel row to fail closed. */
+/** Execute the bounded target-span archive read once, with a sentinel row to fail closed. */
 export async function readGlobalOwnerOddsArchiveMatches(
   db: D1DatabaseBinding,
   queries: Array<{ sql: string; bindings: string[] }>,
@@ -954,20 +966,29 @@ export function buildGlobalOwnerMarketQuoteQueries(
  * Read the bounded owner quote query list through D1 batches instead of
  * issuing one network round-trip per 40 fixture IDs.
  */
+export const GLOBAL_OWNER_MARKET_QUOTE_D1_BATCH_SIZE = 5;
+export const GLOBAL_OWNER_MARKET_QUOTE_D1_BATCH_DELAY_MS = 200;
+
 export async function readGlobalOwnerMarketQuoteRows(
   db: D1DatabaseBinding,
   queries: Array<{ sql: string; bindings: string[] }>,
 ): Promise<GlobalOwnerMarketQuoteRow[]> {
   const output: GlobalOwnerMarketQuoteRow[] = [];
   const statements = queries.map((query) => db.prepare(query.sql).bind(...query.bindings));
-  for (let offset = 0; offset < statements.length; offset += 20) {
-    const batch = statements.slice(offset, offset + 20);
+  for (let offset = 0; offset < statements.length; offset += GLOBAL_OWNER_MARKET_QUOTE_D1_BATCH_SIZE) {
+    const batch = statements.slice(offset, offset + GLOBAL_OWNER_MARKET_QUOTE_D1_BATCH_SIZE);
     const results = await db.batch(batch);
     if (results.length !== batch.length || results.some((result) => result.success !== true)) {
       throw new Error("GLOBAL_G3_MARKET_QUOTE_BATCH_FAILED");
     }
     for (const result of results) {
       output.push(...((result.results ?? []) as unknown as GlobalOwnerMarketQuoteRow[]));
+    }
+    if (offset + batch.length < statements.length) {
+      // G3 is read-only and can span thousands of historical targets. Pace
+      // small ODDS batches to stay below D1's rolling resource window without
+      // changing a single target, quote predicate or cutoff.
+      await new Promise<void>((resolve) => setTimeout(resolve, GLOBAL_OWNER_MARKET_QUOTE_D1_BATCH_DELAY_MS));
     }
   }
   return output;

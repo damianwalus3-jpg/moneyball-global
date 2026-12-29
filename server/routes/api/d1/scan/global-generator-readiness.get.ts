@@ -1,6 +1,7 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../../utils/d1-auth";
 import { readD1GlobalGeneratorReadiness } from "../../../../utils/d1-global-generator-readiness";
+import { getReadinessDiagnosticCode } from "../../../../utils/d1-readiness-diagnostic";
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
@@ -24,15 +25,18 @@ export default defineHandler(async (event) => {
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : "GLOBAL_GENERATOR_READINESS_FAILED";
+    const stagedCode = getReadinessDiagnosticCode(error);
     const archiveReadFailed = detail.startsWith("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:");
-    const code = archiveReadFailed
-      ? detail.slice("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:".length).split(":")[0] || "D1_QUERY_FAILED"
-      : "READINESS_QUERY_FAILED";
+    const code = stagedCode !== "READINESS_QUERY_FAILED"
+      ? stagedCode
+      : archiveReadFailed
+        ? detail.slice("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:".length).split(":")[0] || "D1_QUERY_FAILED"
+        : "READINESS_QUERY_FAILED";
     return jsonResponse({
       ok: false,
       error: "GLOBAL_GENERATOR_READINESS_UNAVAILABLE",
       diagnostic_code: code,
-      message: "Nie udało się potwierdzić gotowości G3/G4/G6. Generator pozostaje zablokowany.",
+      message: "Nie udało się odczytać kontroli GLOBAL (" + code + "). Generator pozostaje zablokowany; progi i zabezpieczenia nie zostały pominięte.",
     }, 503);
   }
 });

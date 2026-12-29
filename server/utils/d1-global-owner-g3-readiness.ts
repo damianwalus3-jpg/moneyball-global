@@ -1,4 +1,5 @@
 import type { D1DatabaseBinding } from "./d1-auth";
+import { createReadinessStageError } from "./d1-readiness-diagnostic";
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
 import {
   buildGlobalOwnerG3Report,
@@ -70,7 +71,12 @@ export async function buildD1GlobalOwnerG3ValidationSnapshot(
   now = new Date(),
 ): Promise<D1GlobalOwnerG3ValidationSnapshot> {
   const generatedAt = now.toISOString();
-  const historyPage = await readGlobalOwnerHistoryRows(db, ownerId, GLOBAL_G3_HISTORY_START_AT, generatedAt);
+  let historyPage: Awaited<ReturnType<typeof readGlobalOwnerHistoryRows>>;
+  try {
+    historyPage = await readGlobalOwnerHistoryRows(db, ownerId, GLOBAL_G3_HISTORY_START_AT, generatedAt);
+  } catch (error) {
+    throw createReadinessStageError("GLOBAL_G3_READINESS_STAGE", "OWNER_HISTORY", error);
+  }
   const rows: GlobalOwnerHistoryInput[] = historyPage.rows;
   const sourceRowsTruncated = historyPage.source_rows_truncated;
 
@@ -86,7 +92,9 @@ export async function buildD1GlobalOwnerG3ValidationSnapshot(
       const failedCode = detail.startsWith("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:")
         ? detail.slice("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:".length).split(":")[0] || "D1_QUERY_FAILED"
         : "";
-      if (failedCode !== "D1_RESOURCE_LIMIT") throw error;
+      if (failedCode !== "D1_RESOURCE_LIMIT") {
+        throw createReadinessStageError("GLOBAL_G3_READINESS_STAGE", "SHARED_ARCHIVE_HISTORY", error);
+      }
       // Owner-verified rows remain a valid model-history source. This fallback
       // does not add shared archive rows or relax any G3 sample/market gate.
       archiveHistoryReadStatus = "OWNER_HISTORY_ONLY_D1_RESOURCE_LIMIT";
@@ -105,23 +113,35 @@ export async function buildD1GlobalOwnerG3ValidationSnapshot(
       }))
     : [];
 
-  const oddsArchiveQueries = oddsDb && !sourceRowsTruncated
-    ? buildGlobalOwnerOddsArchiveMatchQueries(ownerId)
+  const oddsArchiveQueries = oddsDb && !sourceRowsTruncated && g3TargetRows.length
+    ? buildGlobalOwnerOddsArchiveMatchQueries(ownerId, g3TargetRows.map(row => ({
+        kickoff_at: String(row.kickoff_at ?? ""),
+      })))
     : [];
-  const oddsArchiveRead = oddsDb
-    ? await readGlobalOwnerOddsArchiveMatches(oddsDb, oddsArchiveQueries)
-    : { rows: [], truncated: false };
+  let oddsArchiveRead: Awaited<ReturnType<typeof readGlobalOwnerOddsArchiveMatches>>;
+  try {
+    oddsArchiveRead = oddsDb
+      ? await readGlobalOwnerOddsArchiveMatches(oddsDb, oddsArchiveQueries)
+      : { rows: [], truncated: false };
+  } catch (error) {
+    throw createReadinessStageError("GLOBAL_G3_READINESS_STAGE", "ODDS_ARCHIVE_MATCHES", error);
+  }
   const oddsMatchLinks = resolveGlobalOwnerOddsArchiveLinks(
     oddsMatchCandidateTargets,
     oddsArchiveRead.rows,
     oddsArchiveRead.truncated,
   );
 
-  const ownerHasAnySavedQuotes = oddsDb
-    ? await oddsDb.prepare(
-        "SELECT 1 AS found FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id=? LIMIT 1",
-      ).bind(ownerId).first<{ found: number }>()
-    : null;
+  let ownerHasAnySavedQuotes: { found: number } | null = null;
+  try {
+    ownerHasAnySavedQuotes = oddsDb
+      ? await oddsDb.prepare(
+          "SELECT 1 AS found FROM provider_odds INDEXED BY provider_odds_owner_match_capture_idx WHERE owner_id=? LIMIT 1",
+        ).bind(ownerId).first<{ found: number }>()
+      : null;
+  } catch (error) {
+    throw createReadinessStageError("GLOBAL_G3_READINESS_STAGE", "OWNER_QUOTE_PRESENCE", error);
+  }
   const marketQuoteQueries = !sourceRowsTruncated && oddsDb && g3TargetRows.length
     ? buildGlobalOwnerMarketQuoteQueries(ownerId, g3TargetRows.map(row => ({
         id: String(row.id ?? ""),
@@ -131,9 +151,14 @@ export async function buildD1GlobalOwnerG3ValidationSnapshot(
         odds_match_ids: oddsMatchLinks.oddsMatchIdsByTarget.get(String(row.id ?? "")) ?? [],
       })))
     : [];
-  const marketQuoteRows: GlobalOwnerMarketQuoteRow[] = oddsDb
-    ? await readGlobalOwnerMarketQuoteRows(oddsDb, marketQuoteQueries)
-    : [];
+  let marketQuoteRows: GlobalOwnerMarketQuoteRow[] = [];
+  try {
+    marketQuoteRows = oddsDb
+      ? await readGlobalOwnerMarketQuoteRows(oddsDb, marketQuoteQueries)
+      : [];
+  } catch (error) {
+    throw createReadinessStageError("GLOBAL_G3_READINESS_STAGE", "OWNER_MARKET_QUOTES", error);
+  }
   const marketEvidence = buildGlobalOwnerMarketProbabilities(marketQuoteRows);
 
   const report = buildGlobalOwnerG3Report(rows, {
