@@ -105,6 +105,7 @@ export default defineHandler(async (event) => {
       market: row.market,
       selection: row.selection,
       kickoff_at: row.kickoff_at,
+      as_of: row.created_at,
       data_coverage: row.data_coverage,
     }));
     const benchmarks = buildNoVigCouponMarketBenchmarks(benchmarkInputs, nowMs);
