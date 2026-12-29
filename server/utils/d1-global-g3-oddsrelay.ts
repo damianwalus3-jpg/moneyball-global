@@ -178,6 +178,7 @@ export interface OddsRelayG3ClosingQuote {
   target_id: string;
   event_id: string;
   sport_key: string;
+  provider_commence_time: string;
   bookmaker: string;
   bookmaker_key: string;
   market_key: string;
@@ -594,7 +595,8 @@ function buildOddsRelayQuoteRows(
       provider_date: date,
       provider_event_id: quote.event_id,
       provider_sport_key: quote.sport_key,
-      provider_commence_time: target.kickoff_at,
+      provider_commence_time: quote.provider_commence_time,
+      target_kickoff_at: target.kickoff_at,
       bookmaker_key: quote.bookmaker_key,
       market_key: quote.market_key,
       price_time_kind: "closing_before_kickoff",
