@@ -917,10 +917,10 @@ async function readPreviousOddsRelayPlan(
  * actual sport keys are byte-for-byte the same, so a cursor can never be
  * applied to a different provider query.
  */
-export function migrateOddsRelayG3PlanProgressV5<T extends Record<string, unknown>>(
-  next: T,
+export function migrateOddsRelayG3PlanProgressV5(
+  next: Record<string, unknown>,
   previousValue: unknown,
-): T {
+): Record<string, unknown> {
   const previous = object(previousValue);
   if (!previous || previous["version"] !== 4 || previous["owner_id"] !== next["owner_id"]) {
     return next;
@@ -1179,7 +1179,7 @@ async function buildPlan(
       };
       // Global fallback targets are identified by their exact target identity
       // below; "*" is an internal sentinel, never sent to the provider.
-      if (group.is_fallback || target.competition_keys.length) job.targets.push(target);
+      if (group.is_fallback || (target.competition_keys?.length ?? 0) > 0) job.targets.push(target);
       jobsByRegionDay.set(key, job);
     }
   }
