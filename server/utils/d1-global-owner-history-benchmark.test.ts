@@ -82,7 +82,7 @@ describe("shared GLOBAL archive read targeting", () => {
 
 
 describe("owner-scoped historical prematch market evidence", () => {
-  it("batches historical owner odds reads in groups of at most 20 D1 statements", async () => {
+  it("paces historical owner odds reads in groups of at most five D1 statements", async () => {
     const batchSizes: number[] = [];
     const db = {
       prepare(sql: string) {
@@ -116,7 +116,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     );
     const rows = await readGlobalOwnerMarketQuoteRows(db, queries);
     expect(queries).toHaveLength(22);
-    expect(batchSizes).toEqual([20, 2]);
+    expect(batchSizes).toEqual([5, 5, 5, 5, 2]);
     expect(rows).toHaveLength(22);
   });
 
