@@ -31,8 +31,18 @@ describe("OddsRelay discovery helpers", () => {
   it("extracts pagination cursor and historical product scope", () => {
     expect(oddsRelayNextCursor({ meta: { next_cursor: "next-page" } })).toBe("next-page");
     expect(summarizeOddsRelayUsage({
-      key: { products: ["raw", "historical"], regions: ["global", "gh"] },
-    })).toEqual({ products: ["raw", "historical"], region_scope: ["global", "gh"] });
+      plan: "free",
+      account: { status: "active" },
+      regions: ["global", "gh"],
+      key: { products: ["raw"], regions: ["global", "gh"] },
+      scope: { products: { raw: { sports: ["soccer"] }, historical: { sports: ["soccer"] } } },
+    })).toEqual({
+      products: ["raw"],
+      region_scope: ["global", "gh"],
+      account_status: "active",
+      plan: "free",
+      scope_products: ["historical", "raw"],
+    });
   });
 
   it("summarizes historical file date coverage", () => {
