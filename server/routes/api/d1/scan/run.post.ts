@@ -20,6 +20,7 @@ import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
 import { classifyApiFootballFailure, classifyApiFootballNetworkFailure, fetchApiFootball, readRateLimitRemaining, type ApiFootballFailure } from "../../../../utils/api-football";
 import { findMatchingTeamFixture, findMatchingTeamFixtureInScope, isUpcomingPreMatchFixture, sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import { mapApiFootballFixtures } from "../../../../utils/api-football-fixtures";
+import { validateBsdSportsGlobalFixtureRows } from "../../../../utils/bsd-sports-fixtures";
 import { mapPersistedDailyEuropeanFixture, mapPersistedDailyGlobalFixture, mergeSupplementalDailyFixtures } from "../../../../utils/d1-daily-fixture-merge";
 import { buildDecisionQuoteSnapshotCoverage, findFrozenPredictionQuote, findReusableUnpricedPrediction, isPendingRejectedPrediction, shouldDeferUnpricedPredictionUntilOddsComplete, type ExistingPredictionQuote, type FrozenPredictionQuote } from "../../../../utils/d1-odds-lock";
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM, GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT, GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES, globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks, summarizeGlobalBetaCountryHistoryCoverage } from "../../../../utils/d1-global-beta-analysis";
@@ -1023,7 +1024,7 @@ export default defineHandler(async(event)=>{
   const scanInput=await request.json().catch(()=>({})) as {
     api_football_source?:unknown;api_football_date?:unknown;api_football_scan_scope?:unknown;
     api_football_fixture_source?:unknown;api_football_fixtures?:unknown;
-    api_football_fixture_error?:unknown;api_football_history?:unknown;api_football_history_stats?:unknown;api_football_fixtures_total?:unknown;
+    api_football_fixture_error?:unknown;bsd_sports_fixture_summary?:unknown;bsd_sports_error?:unknown;api_football_history?:unknown;api_football_history_stats?:unknown;api_football_fixtures_total?:unknown;
     api_football_fixtures_eligible?:unknown;api_football_filter_diagnostics?:unknown;
     api_football_bookmakers_catalog?:unknown;api_football_bookmakers_catalog_total?:unknown;
     api_football_bookmakers_catalog_status?:unknown;api_football_bookmakers_catalog_error?:unknown;
@@ -1060,11 +1061,19 @@ export default defineHandler(async(event)=>{
     ?scanInput.api_football_prediction_stats as Record<string,unknown>:null;
   const providerPredictionError=providerPredictionStatsForRateLimit?.["error"]&&typeof providerPredictionStatsForRateLimit["error"]==="object"
     ?providerPredictionStatsForRateLimit["error"] as Record<string,unknown>:null;
-  const hasBrowserFixturePayload=browserMode&&scanInput.api_football_fixture_source==="api-football"
-    &&Array.isArray(scanInput.api_football_fixtures);
+  const hasBsdSportsBrowserFixtures=browserMode&&scanScope==="global"&&
+    scanInput.api_football_fixture_source==="bsd-sports"&&Array.isArray(scanInput.api_football_fixtures);
+  const hasBrowserFixturePayload=browserMode&&
+    (scanInput.api_football_fixture_source==="api-football"||hasBsdSportsBrowserFixtures)&&
+    Array.isArray(scanInput.api_football_fixtures);
   const hasCanonicalBrowserFixtures=hasBrowserFixturePayload&&!browserFixtureError;
+  const browserFixtureRows=hasCanonicalBrowserFixtures
+    ?(scanInput.api_football_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,3000)
+    :[];
   const browserFixtures=hasCanonicalBrowserFixtures
-    ?mapApiFootballFixtures((scanInput.api_football_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,3000),day,scanScope,scanScope==="global"?GLOBAL_FIXTURE_WINDOW_DAYS:1)
+    ?hasBsdSportsBrowserFixtures
+      ?validateBsdSportsGlobalFixtureRows(browserFixtureRows,day,GLOBAL_FIXTURE_WINDOW_DAYS)
+      :mapApiFootballFixtures(browserFixtureRows,day,scanScope,scanScope==="global"?GLOBAL_FIXTURE_WINDOW_DAYS:1)
     :null;
   const browserOdds=browserMode
     ?(Array.isArray(scanInput.api_football_odds)
@@ -1271,7 +1280,10 @@ export default defineHandler(async(event)=>{
         ?(hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day,"global"))
         :hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
       globalAnalysisOnly
-        ?Promise.resolve({fixtures:[],error:null as string|null})
+        ?hasBsdSportsBrowserFixtures
+          ?readFixtures(day,"global").then(fixtures=>({fixtures,error:null as string|null}))
+            .catch(error=>({fixtures:[],error:(error instanceof Error?error.message:"FOOTYNOMAD_FETCH_ERROR").slice(0,200)}))
+          :Promise.resolve({fixtures:[],error:null as string|null})
         :hasCanonicalBrowserFixtures
           ?readFixtures(day).then(fixtures=>({fixtures,error:null as string|null}))
             .catch(error=>({fixtures:[],error:(error instanceof Error?error.message:"FOOTYNOMAD_FETCH_ERROR").slice(0,200)}))
@@ -2260,7 +2272,9 @@ export default defineHandler(async(event)=>{
       tomorrow_analysis_only:tomorrowAnalysisOnly,global_analysis_only:globalAnalysisOnly,
       api_football_prediction_stats:apiFootballPredictionStats,
       api_football_prediction_snapshots_saved:providerForecastStatements.length,
-      api_football_fixture_source:globalAnalysisOnly?"API-Football Global Beta":hasCanonicalBrowserFixtures?(footyNomadFixtureError?"API-Football":"API-Football + FootyNomad"):"FootyNomad",
+      api_football_fixture_source:hasBsdSportsBrowserFixtures?"BSD Sports":globalAnalysisOnly?"API-Football Global Beta":hasCanonicalBrowserFixtures?(footyNomadFixtureError?"API-Football":"API-Football + FootyNomad"):"FootyNomad",
+      bsd_sports_fixture_summary:scanInput.bsd_sports_fixture_summary??null,
+      bsd_sports_error:typeof scanInput.bsd_sports_error==="string"?scanInput.bsd_sports_error:null,
       footynomad_fixture_candidates:footyNomadFixtureCandidates,
       footynomad_fixtures_added:fixtureMerge.supplemental_added,
       footynomad_fixtures_duplicates:fixtureMerge.supplemental_duplicates,
