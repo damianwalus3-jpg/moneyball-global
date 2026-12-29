@@ -1847,49 +1847,9 @@ export async function runD1DailyScan(
    if(candidate.fixtures.length)bsdSummary=candidate;
   }catch(error){
    const message=error instanceof Error?error.message:"BSD_SPORTS_PROVIDER_ERROR";
-   bsdError=message.replace(/Token\\s+\\S+/gi,"Token [REDACTED]").slice(0,180);
+   bsdError=message.replace(/Token\s+\S+/gi,"Token [REDACTED]").slice(0,180);
    if(message.includes("BSD_SPORTS_AUTH_FAILED")||message.includes("BSD_SPORTS_TOKEN_INVALID"))throw error;
   }
- }
- if(bsdSummary){
-  // BSD is an independent fixture source, not a bookmaker-price source. Its
-  // free consensus is never transformed into a named bookmaker quote.
-  const scan=await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{
-   method:"POST",
-   body:JSON.stringify({
-    api_football_source:"browser",
-    api_football_date:today,
-    api_football_scan_scope:"global",
-    api_football_fixture_source:"bsd-sports",
-    api_football_fixtures:bsdSummary.fixtures,
-    api_football_fixture_error:null,
-    api_football_error:null,
-    api_football_odds:[],
-    api_football_odds_pages_fetched:0,
-    api_football_odds_pages_total:0,
-    api_football_odds_complete:false,
-    api_football_history:[],
-    api_football_history_stats:{
-     teams_total:0,teams_requested:0,teams_pending:0,fixtures_received:0,cached_teams:0,
-     complete:false,error:{code:"BSD_SPORTS_NO_TEAM_HISTORY",message:"BSD darmowy terminarz nie uzupełnia historii wyników API-Football.",http_status:null},
-    },
-    api_football_predictions:[],
-    bsd_sports_fixture_summary:{
-     provider:"BSD Sports",date_from:bsdSummary.date_from,date_to:bsdSummary.date_to,
-     catalogue_rows:bsdSummary.catalogue.rows,catalogue_count:bsdSummary.catalogue.provider_count,
-     catalogue_pages:bsdSummary.catalogue.pages,events_rows:bsdSummary.events.rows,
-     events_count:bsdSummary.events.provider_count,events_pages:bsdSummary.events.pages,
-     events_truncated:bsdSummary.events.truncated,mapping:bsdSummary.mapping,
-    },
-   }),
-  });
-  return {...scan,bsd_sports_error:bsdError,bsd_sports_fixture_summary:scan.bsd_sports_fixture_summary??{
-   provider:"BSD Sports",date_from:bsdSummary.date_from,date_to:bsdSummary.date_to,
-   catalogue_rows:bsdSummary.catalogue.rows,catalogue_count:bsdSummary.catalogue.provider_count,
-   catalogue_pages:bsdSummary.catalogue.pages,events_rows:bsdSummary.events.rows,
-   events_count:bsdSummary.events.provider_count,events_pages:bsdSummary.events.pages,
-   events_truncated:bsdSummary.events.truncated,mapping:bsdSummary.mapping,
-  }};
  }
  const cooldown=await fetchD1ApiFootballCooldown();
  const localApiKey=readBrowserApiFootballKey();
@@ -1918,8 +1878,19 @@ export async function runD1DailyScan(
     method:"POST",
     body:JSON.stringify({
      api_football_source:"worker",
-     api_football_date:brusselsDateKey(),
+     api_football_date:brusselsDayKey(),
      api_football_scan_scope:"global",
+     ...(bsdSummary?{
+      bsd_sports_fixtures:bsdSummary.fixtures,
+      bsd_sports_fixture_summary:{
+      provider:"BSD Sports",date_from:bsdSummary!.date_from,date_to:bsdSummary!.date_to,
+      catalogue_rows:bsdSummary!.catalogue.rows,catalogue_count:bsdSummary!.catalogue.provider_count,
+      catalogue_pages:bsdSummary!.catalogue.pages,events_rows:bsdSummary!.events.rows,
+      events_count:bsdSummary!.events.count,events_pages:bsdSummary!.events.pages,
+      events_truncated:bsdSummary!.events.truncated,mapping:bsdSummary!.mapping,
+     },
+     }:{}),
+     ...(bsdError?{bsd_sports_error:bsdError}:{})
     }),
    });
   }
@@ -1938,6 +1909,17 @@ export async function runD1DailyScan(
    const today=brusselsDateKey();
    const fallbackInput={
     api_football_source:"browser",
+    ...(bsdSummary?{
+     bsd_sports_fixtures:bsdSummary.fixtures,
+     bsd_sports_fixture_summary:{
+      provider:"BSD Sports",date_from:bsdSummary!.date_from,date_to:bsdSummary!.date_to,
+      catalogue_rows:bsdSummary!.catalogue.rows,catalogue_count:bsdSummary!.catalogue.provider_count,
+      catalogue_pages:bsdSummary!.catalogue.pages,events_rows:bsdSummary!.events.rows,
+      events_count:bsdSummary!.events.count,events_pages:bsdSummary!.events.pages,
+      events_truncated:bsdSummary!.events.truncated,mapping:bsdSummary!.mapping,
+     },
+    }:{}),
+    ...(bsdError?{bsd_sports_error:bsdError}:{}),
     api_football_date:today,
     api_football_scan_scope:"global",
     api_football_fixture_source:"api-football",
@@ -2012,7 +1994,23 @@ export async function runD1DailyScan(
   const providerInput=await prepareBrowserApiFootballScanInput(
    targetDate,undefined,includeTeamHistory,providerScope,
   );
-  return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
+  return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{
+   method:"POST",
+   body:JSON.stringify({
+    ...providerInput,
+    ...(bsdSummary?{
+     bsd_sports_fixtures:bsdSummary.fixtures,
+     bsd_sports_fixture_summary:{
+      provider:"BSD Sports",date_from:bsdSummary!.date_from,date_to:bsdSummary!.date_to,
+      catalogue_rows:bsdSummary!.catalogue.rows,catalogue_count:bsdSummary!.catalogue.provider_count,
+      catalogue_pages:bsdSummary!.catalogue.pages,events_rows:bsdSummary!.events.rows,
+      events_count:bsdSummary!.events.count,events_pages:bsdSummary!.events.pages,
+      events_truncated:bsdSummary!.events.truncated,mapping:bsdSummary!.mapping,
+     },
+    }:{}),
+    ...(bsdError?{bsd_sports_error:bsdError}:{})
+   }),
+  });
  }catch(error){
   restoreBrowserApiFootballOddsCursor(cursorBefore,providerScope);
   throw error;
