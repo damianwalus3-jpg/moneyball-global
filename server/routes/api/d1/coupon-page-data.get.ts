@@ -13,6 +13,8 @@ import {
 } from "../../../utils/d1-coupon-page";
 import { D1_QUERY_CHUNK_SIZE } from "../../../utils/d1-query-chunk";
 import { buildD1CouponPredictionMatchQueries } from "../../../utils/d1-coupon-predictions";
+import { classifyD1ApiFootballCooldownReadError } from "../../../utils/d1-api-football-circuit-breaker";
+import { withD1PreflightReadRetry } from "../../../utils/d1-preflight-read-retry";
 import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
 import { addCalendarDaysToDayKey, brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
 import type { Gender } from "../../../../src/lib/types";
@@ -21,13 +23,19 @@ import type { Gender } from "../../../../src/lib/types";
 const QUERY_CHUNK = D1_QUERY_CHUNK_SIZE;
 
 class CouponPageQueryError extends Error {
-  constructor(readonly stage: string) { super("Coupon page query failed at " + stage); }
+  constructor(readonly stage: string, readonly diagnosticCode: string) {
+    super("Coupon page query failed at " + stage + " (" + diagnosticCode + ")");
+  }
 }
 async function atStage<T>(stage: string, operation: Promise<T>): Promise<T> {
   try { return await operation; }
   catch (error) {
-    console.error("[coupon-page-data] " + stage, error instanceof Error ? error.message : String(error));
-    throw new CouponPageQueryError(stage);
+    const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
+    console.error("[coupon-page-data] " + stage, {
+      diagnostic_code: diagnosticCode,
+      detail: error instanceof Error ? error.message.slice(0, 180) : "unknown",
+    });
+    throw new CouponPageQueryError(stage, diagnosticCode);
   }
 }
 
@@ -82,7 +90,10 @@ export default defineHandler(async (event) => {
   }
 
   try {
-    const user = await atStage("session_lookup", getSessionUser(db, request));
+    const user = await atStage(
+      "session_lookup",
+      withD1PreflightReadRetry(() => getSessionUser(db, request)),
+    );
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
     const day = brusselsDayKey(new Date());
@@ -210,7 +221,18 @@ export default defineHandler(async (event) => {
     });
   } catch (error) {
     const stage = error instanceof CouponPageQueryError ? error.stage : "assemble_response";
-    console.error("[coupon-page-data] request failed at " + stage, error instanceof Error ? error.message : String(error));
-    return jsonResponse({ ok: false, error: "COUPON_PAGE_QUERY_FAILED", diagnostic_stage: stage }, 503);
+    const diagnosticCode = error instanceof CouponPageQueryError
+      ? error.diagnosticCode
+      : classifyD1ApiFootballCooldownReadError(error);
+    console.error("[coupon-page-data] request failed at " + stage, {
+      diagnostic_code: diagnosticCode,
+      detail: error instanceof Error ? error.message.slice(0, 180) : "unknown",
+    });
+    return jsonResponse({
+      ok: false,
+      error: "COUPON_PAGE_QUERY_FAILED",
+      diagnostic_stage: stage,
+      diagnostic_code: diagnosticCode,
+    }, 503);
   }
 });
