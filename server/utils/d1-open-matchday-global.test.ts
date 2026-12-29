@@ -27,6 +27,24 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
     );
   });
 
+  it("prioritizes only leagues with populated named 1X2 feeds", () => {
+    const manifest = getOpenMatchdayGlobalManifest();
+    const oddsLeagues = manifest.filter(league => league.hasNamedOdds);
+    const firstNoOddsIndex = manifest.findIndex(league => !league.hasNamedOdds);
+    expect(oddsLeagues.map(league => league.folder)).toEqual([
+      "ALG_1_ligue-1",
+      "CRC_1_primera-division",
+      "IRQ_1_stars-league",
+      "JOR_1_premier-league",
+      "MAR_1_botola-pro",
+      "TAN_1_ligi-kuu-bara",
+      "UAE_1_uae-league",
+    ]);
+    expect(firstNoOddsIndex).toBe(oddsLeagues.length);
+    expect(manifest.slice(0, firstNoOddsIndex).every(league => league.hasNamedOdds)).toBe(true);
+    expect(manifest.slice(firstNoOddsIndex).every(league => !league.hasNamedOdds)).toBe(true);
+  });
+
   it("imports only historical results from approved upstream rows and rejects football-data.co.uk", () => {
     const csv = [
       "gw,date,time,home,away,ft_home,ft_away,ft_result,ht_home,ht_away,source",
