@@ -101,7 +101,7 @@ export function hasCouponEligibleEuropeanCalibrationEvidence(
   const scope = String(coverage["fixture_scope"] ?? "").trim().toLowerCase();
   const globalOnly = coverage["global_analysis_only"] === true ||
     String(coverage["global_analysis_only"] ?? "").trim().toLowerCase() === "true";
-  if (globalOnly || scope === "global" || (scope && scope !== "europe")) return false;
+  if (globalOnly || scope !== "europe") return false;
   return Number.isSafeInteger(homeMatches) && homeMatches >= 10 &&
     Number.isSafeInteger(awayMatches) && awayMatches >= 10 &&
     Number.isFinite(modelCoverage) && modelCoverage >= 55;
