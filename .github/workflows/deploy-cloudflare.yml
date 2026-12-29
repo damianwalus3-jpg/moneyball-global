@@ -538,21 +538,30 @@ jobs:
           url="https://moneyball-global.damianwalus3.workers.dev/api/d1/health"
           response=""
           schema_ready="false"
+          markers_available="false"
           for attempt in 1 2 3 4 5; do
             if response="$(curl --silent --show-error "$url")"; then
-              schema_ready="$(D1_HEALTH_RESPONSE="$response" python - <<'PY'
+              readiness="$(D1_HEALTH_RESPONSE="$response" python - <<'PY'
           import json, os
           try:
               payload = json.loads(os.environ["D1_HEALTH_RESPONSE"])
-              print("true" if payload.get("schema_ready") is True else "false")
+              markers = payload.get("migration_markers")
+              required = ("core", "predictions_a", "predictions_b", "odds_dependencies", "provider_odds")
+              markers_available = isinstance(markers, dict) and all(
+                  isinstance(markers.get(key), str) and markers[key] != "unavailable"
+                  for key in required
+              )
+              print(("true" if payload.get("schema_ready") is True else "false") + " " +
+                    ("true" if markers_available else "false"))
           except Exception:
-              print("false")
+              print("false false")
           PY
           )"
-              if [[ "$schema_ready" == "true" ]]; then
+              read -r schema_ready markers_available <<< "$readiness"
+              if [[ "$schema_ready" == "true" && "$markers_available" == "true" ]]; then
                 break
               fi
-              echo "Production D1 health returned schema_ready=false on attempt $attempt/5; retrying the read-only health check."
+              echo "Production D1 health is transiently not ready on attempt $attempt/5 (schema_ready=$schema_ready, migration_markers_available=$markers_available); retrying the read-only health check."
             else
               echo "Production D1 health endpoint did not respond on attempt $attempt/5; retrying."
             fi
@@ -562,8 +571,8 @@ jobs:
             echo "Production D1 health endpoint did not respond after five attempts."
             exit 1
           fi
-          if [[ "$schema_ready" != "true" ]]; then
-            echo "Production D1 health remained schema_ready=false after five bounded attempts."
+          if [[ "$schema_ready" != "true" || "$markers_available" != "true" ]]; then
+            echo "Production D1 health remained transiently unavailable after five bounded attempts."
             echo "$response"
             exit 1
           fi
