@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   advanceOddsRelayG3Import,
+  buildOddsRelayEventStateParams,
   matchOddsRelayG3SportKeys,
   oddsRelayEventMatchesG3Target,
   withOddsRelayG3ImportLease,
@@ -55,6 +56,16 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(matchOddsRelayG3SportKeys(target, [
       { key: "soccer_global_premier_league", title: "Premier League", group: "Global" },
     ], "global")).toEqual([]);
+  });
+
+  it("queries event-state with the broad soccer sport filter and a one-day window", () => {
+    const params = buildOddsRelayEventStateParams("gh", "2026-12-12");
+    expect(params.get("region")).toBe("gh");
+    expect(params.get("sports")).toBe("soccer");
+    expect(params.get("states")).toBe("started,merged");
+    expect(params.get("commenceTimeFrom")).toBe("2026-12-12T00:00:00.000Z");
+    expect(params.get("commenceTimeTo")).toBe("2026-12-12T23:59:59.999Z");
+    expect(params.get("sports")).not.toBe("soccer_ghana_premier_league");
   });
 
   it("resolves competition keys to the actual historical sport_key through event-state rows", () => {
