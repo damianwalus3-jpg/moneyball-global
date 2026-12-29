@@ -29,7 +29,10 @@ function scheduleGlobalG3ApiFootballHistory(event: CloudflareScheduledHookPayloa
   // independent API-Football odds step; both persist their own cursors.
   const task = (async () => {
     if (isGlobalG3OddsRelayCronSlot(event.controller.scheduledTime)) {
-      const oddsRelay = await runD1ScheduledGlobalG3OddsRelayStep(event.env);
+      const oddsRelay = await runD1ScheduledGlobalG3OddsRelayStep(
+        event.env,
+        event.controller.scheduledTime,
+      );
       console.log("[moneyball-global-g3-oddsrelay-history]", JSON.stringify(oddsRelay));
     }
     const apiFootball = await runD1ScheduledGlobalG3ApiFootballOddsHistoryStep(event.env);
