@@ -4,6 +4,7 @@ import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerG3TemperatureShadowReport,
+  GLOBAL_OWNER_G3_MODEL_CANDIDATES,
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerHistoryPageQuery,
   readGlobalOwnerHistoryRows,
@@ -1786,6 +1787,55 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(original.holdout_used_for_selection).toBe(false);
     expect(original.validation_used_for_selection).toBe(false);
     expect(original.applied_to_live_scan).toBe(false);
+  });
+
+  it("selects Elo and Dixon-Coles variants using development only and leaves future partitions untouched", () => {
+    const teams = Array.from({ length: 12 }, (_, index) =>
+      "Elo Research Team " + String.fromCharCode(65 + index) + " United"
+    );
+    const rows = Array.from({ length: 240 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      return row(
+        "elo-shadow-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 5 === 0 ? 0 : index % 3 === 0 ? 1 : 2,
+        index % 4 === 0 ? 1 : index % 3 === 0 ? 0 : 1,
+      );
+    });
+    const markets = new Map(rows.map(item => [
+      item.id,
+      [0.46, 0.30, 0.24] as [number, number, number],
+    ]));
+    const original = buildGlobalOwnerG3Report(rows, {
+      marketProbabilitiesByFixture: markets,
+      marketCompleteTriplets: rows.length,
+    });
+    const devEnd = Math.floor(rows.length * 0.6);
+    const changedFuture = rows.map((item, index) => index < devEnd
+      ? item
+      : { ...item, home_score: Number(item.away_score) + 2, away_score: 0 });
+    const changedReport = buildGlobalOwnerG3Report(changedFuture, {
+      marketProbabilitiesByFixture: markets,
+      marketCompleteTriplets: rows.length,
+    });
+
+    expect(original.elo_dixon_coles_shadow.status).toBe("DEVELOPMENT_SELECTED");
+    expect(original.elo_dixon_coles_shadow.candidate_count).toBe(GLOBAL_OWNER_G3_MODEL_CANDIDATES.length);
+    expect(original.elo_dixon_coles_shadow.selected_candidate).not.toBeNull();
+    expect(original.elo_dixon_coles_shadow.selected_candidate)
+      .toBe(changedReport.elo_dixon_coles_shadow.selected_candidate);
+    expect(original.elo_dixon_coles_shadow.candidates.map(item => item.development))
+      .toEqual(changedReport.elo_dixon_coles_shadow.candidates.map(item => item.development));
+    expect(original.elo_dixon_coles_shadow.validation_used_for_selection).toBe(false);
+    expect(original.elo_dixon_coles_shadow.untouched_holdout_used_for_selection).toBe(false);
+    expect(original.elo_dixon_coles_shadow.applied_to_production).toBe(false);
+    expect(original.elo_dixon_coles_shadow.selected_validation?.sample).toBeGreaterThanOrEqual(30);
+    expect(original.elo_dixon_coles_shadow.selected_untouched_holdout?.sample).toBeGreaterThanOrEqual(30);
   });
 
   it("uses the production history cap and blocks undersized owner samples", () => {
