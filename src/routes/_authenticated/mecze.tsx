@@ -26,7 +26,7 @@ import { getCouponEffectiveBrusselsDay } from "@/lib/coupon-date-filter";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
 import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
-import { normalizeAutomaticCouponDiagnostics, type AutomaticCouponDiagnostics, type AutomaticCouponType } from "@/lib/automatic-coupon-report";
+import { normalizeAutomaticCouponDiagnostics, type AutomaticCouponDiagnostics, type AutomaticCouponType, type AutomaticCouponRankingAuditRow, type AutomaticCouponTypeDiagnostics } from "@/lib/automatic-coupon-report";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
