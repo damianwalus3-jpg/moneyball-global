@@ -54,6 +54,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
           discovery_requests: 12,
           discovery_events_seen: 340,
           discovery_target_links: 95,
+          discovery_window_splits: 3,
           pages_fetched: 2,
           events_seen: 80,
           events_matched: 21,
@@ -77,6 +78,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
       jobs_total: 2,
       jobs_completed: 1,
       discovery_target_links: 95,
+      discovery_window_splits: 3,
       quotes_saved_total: 12,
       complete_bookmaker_triplets: 4,
       tokens_spent: 150,
@@ -109,6 +111,11 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(ODDSRELAY_G3_PLAN_VERSION).toBe(4);
     expect(isCurrentOddsRelayG3Plan({
       version: 2,
+      owner_id: "owner-1",
+      phase: "complete",
+    }, "owner-1")).toBe(false);
+    expect(isCurrentOddsRelayG3Plan({
+      version: 3,
       owner_id: "owner-1",
       phase: "complete",
     }, "owner-1")).toBe(false);
