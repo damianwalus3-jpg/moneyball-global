@@ -3,7 +3,9 @@ import {
   advanceOddsRelayG3Import,
   buildOddsRelayEventStateParams,
   getOddsRelayG3EventStateWindow,
+  isCurrentOddsRelayG3Plan,
   matchOddsRelayG3SportKeys,
+  ODDSRELAY_G3_PLAN_VERSION,
   oddsRelayEventMatchesG3Target,
   withOddsRelayG3ImportLease,
   oddsRelayEventStateMatchesG3Target,
@@ -28,6 +30,25 @@ const target = {
 };
 
 describe("OddsRelay GLOBAL historical importer", () => {
+  it("rebuilds plans created before the corrected OddsRelay event-state mapping", () => {
+    expect(ODDSRELAY_G3_PLAN_VERSION).toBe(3);
+    expect(isCurrentOddsRelayG3Plan({
+      version: 2,
+      owner_id: "owner-1",
+      phase: "complete",
+    }, "owner-1")).toBe(false);
+    expect(isCurrentOddsRelayG3Plan({
+      version: 3,
+      owner_id: "owner-1",
+      phase: "import",
+    }, "owner-1")).toBe(true);
+    expect(isCurrentOddsRelayG3Plan({
+      version: 3,
+      owner_id: "another-owner",
+      phase: "import",
+    }, "owner-1")).toBe(false);
+  });
+
   it("uses only a region explicitly available to the key", () => {
     expect(resolveOddsRelayG3Region("Ghana", ["gh", "za"])).toBe("gh");
     expect(resolveOddsRelayG3Region("Nigeria", ["gh", "global"])).toBe("global");
