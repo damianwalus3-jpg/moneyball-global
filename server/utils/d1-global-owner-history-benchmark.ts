@@ -510,10 +510,11 @@ export interface GlobalOwnerOddsArchiveReadResult {
 }
 
 /**
- * Read the complete owner-scoped ODDS match universe that has at least one
- * valid same-provider/bookmaker prematch 1X2 triplet. Do not limit the search
- * to matches near a target kickoff: first find the actual ordered team pair,
- * then verify country, competition and kickoff in the resolver.
+ * Read the owner-scoped ODDS match universe across the complete date span of
+ * all G3 targets (plus the resolver's four-hour tolerance). Do not narrow the
+ * search separately around each target: first compare ordered teams across
+ * the whole relevant historical span, then verify country, competition and the
+ * exact per-target kickoff tolerance in the resolver.
  */
 export function buildGlobalOwnerOddsArchiveMatchQueries(
   ownerId: string,
@@ -596,7 +597,7 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
   }];
 }
 
-/** Execute the archive-wide read once, with a sentinel row to fail closed. */
+/** Execute the bounded target-span archive read once, with a sentinel row to fail closed. */
 export async function readGlobalOwnerOddsArchiveMatches(
   db: D1DatabaseBinding,
   queries: Array<{ sql: string; bindings: string[] }>,
