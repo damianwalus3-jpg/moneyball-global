@@ -70,7 +70,7 @@ export function summarizeOddsRelaySports(payload: unknown): Array<{ key: string;
 
 function fileDay(row: JsonRecord): string {
   const text = firstString(row, ["day", "date", "file", "filename", "name", "path", "url"]);
-  const match = text.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+  const match = text.match(/(20\d{2}-\d{2}-\d{2})/);
   return match?.[1] ?? "";
 }
 
