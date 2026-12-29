@@ -213,6 +213,22 @@ describe("coupon market calibration", () => {
     expect(low.effective_probability).toBeLessThan(high.effective_probability);
   });
 
+  it("uses the established market-only profile in LEGACY mode instead of EUROPA band profiles", () => {
+    const lowBand = rows("GOALS", "OVER_2.5", 50, 20, 72);
+    const highBand = rows("GOALS", "OVER_2.5", 50, 42, 82).map((row, index) => ({
+      ...row,
+      id: "legacy-high-" + index,
+      match_id: "legacy-high-fixture-" + index,
+    }));
+    const profiles = buildCouponMarketCalibrationProfiles([...lowBand, ...highBand], NOW);
+    const legacy = calibrateCouponLegProbability(82, "GOALS", "OVER_2.5", profiles, undefined, "LEGACY");
+    const europa = calibrateCouponLegProbability(82, "GOALS", "OVER_2.5", profiles, null, "EUROPA");
+    expect(legacy.calibration_level).toBe("MARKET_SELECTION");
+    expect(legacy.calibration_sample).toBe(100);
+    expect(europa.calibration_level).toBe("MARKET_SELECTION_BAND");
+    expect(europa.calibration_sample).toBe(50);
+  });
+
   it("prefers competition-specific calibration when the league and probability band meet 50 observations", () => {
     const premier = rows("1X2", "1", 50, 25, 75).map(row => ({
       ...row,
