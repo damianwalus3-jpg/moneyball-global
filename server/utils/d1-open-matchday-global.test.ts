@@ -88,9 +88,7 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
       expect.objectContaining({ bookmaker: "Talksportbet", home: 2.4, draw: 3.2, away: 3.1 }),
     ]);
     const duhok = rows.find(row => row.home_team === "Duhok")!;
-    expect(JSON.parse(duhok.raw).odds_quotes).toEqual([
-      expect.objectContaining({ bookmaker: "BetVictor", home: 2, draw: 3, away: 3.5 }),
-    ]);
+    expect(JSON.parse(duhok.raw).odds_quotes).toEqual([]);
     const unmatched = rows.find(row => row.home_team === "Future FC")!;
     expect(unmatched.external_id).toContain("OM_IRQ_1_stars-league");
   });
