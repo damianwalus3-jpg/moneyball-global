@@ -481,16 +481,21 @@ describe("owner-scoped historical prematch market evidence", () => {
   });
 
   it("accepts OddsRelay historical closing 1X2 triplets only with exact source proof and pre-kickoff timestamps", () => {
-    const raw = JSON.stringify({
+    const rawFor = (closeAt: string, sourceUrl = "https://oddsrelay.io/docs/guides/historical-odds") => JSON.stringify({
       import_method: "oddsrelay_historical_closing_api",
       source_endpoint: "GET /v2/historical/closing",
-      source_url: "https://oddsrelay.io/docs/guides/historical-odds",
+      source_url: sourceUrl,
       odds_stage: "closing",
       source_cutoff: "scheduled_kickoff",
       price_time_kind: "closing_before_kickoff",
       closing_before_kickoff_verified: true,
+      target_result_verified: true,
+      target_match_id: "oddsrelay-old-closing-fixture",
       closing_batch_id: "event-1|2026-12-01T00:00:00.000Z|book|h2h",
       provider_region: "gh",
+      provider_event_id: "event-1",
+      provider_sport_key: "soccer_ghana_premier_league",
+      close_at: closeAt,
     });
     const base = {
       match_id: "oddsrelay-old-closing-fixture",
@@ -501,33 +506,45 @@ describe("owner-scoped historical prematch market evidence", () => {
       suspended: 0,
       provider_polled_at: "2026-12-29T12:00:00.000Z",
       captured_at: "2026-12-29T12:00:00.000Z",
-      raw_quote: raw,
     };
-    const accepted = buildGlobalOwnerMarketProbabilities([
-      { ...base, mapped_selection: "1", odds: 2.1, price_timestamp: "2026-12-01T10:00:00.000Z" },
-      { ...base, mapped_selection: "X", odds: 3.2, price_timestamp: "2026-12-01T10:05:00.000Z" },
-      { ...base, mapped_selection: "2", odds: 3.8, price_timestamp: "2026-12-01T10:10:00.000Z" },
-    ]);
+    const closeTimes = ["2026-12-01T10:00:00.000Z", "2026-12-01T10:05:00.000Z", "2026-12-01T10:10:00.000Z"];
+    const accepted = buildGlobalOwnerMarketProbabilities(
+      (["1", "X", "2"] as const).map((mapped_selection, index) => ({
+        ...base,
+        mapped_selection,
+        odds: [2.1, 3.2, 3.8][index]!,
+        price_timestamp: closeTimes[index]!,
+        raw_quote: rawFor(closeTimes[index]!),
+      })),
+    );
     expect(accepted.complete_bookmaker_triplets).toBe(1);
     expect(accepted.triplets_accepted_as_verified_closing).toBe(1);
     expect(accepted.valid_quote_rows).toBe(3);
     expect(accepted.rejected_quote_rows).toBe(0);
     expect(accepted.probabilitiesByFixture.has("oddsrelay-old-closing-fixture")).toBe(true);
 
-    const badSource = JSON.stringify({ ...JSON.parse(raw), source_url: "https://example.com/claimed.csv" });
-    const unverified = buildGlobalOwnerMarketProbabilities([
-      { ...base, raw_quote: badSource, mapped_selection: "1", odds: 2.1, price_timestamp: "2026-12-01T10:00:00.000Z" },
-      { ...base, raw_quote: badSource, mapped_selection: "X", odds: 3.2, price_timestamp: "2026-12-01T10:05:00.000Z" },
-      { ...base, raw_quote: badSource, mapped_selection: "2", odds: 3.8, price_timestamp: "2026-12-01T10:10:00.000Z" },
-    ]);
+    const unverified = buildGlobalOwnerMarketProbabilities(
+      (["1", "X", "2"] as const).map((mapped_selection, index) => ({
+        ...base,
+        mapped_selection,
+        odds: [2.1, 3.2, 3.8][index]!,
+        price_timestamp: closeTimes[index]!,
+        raw_quote: rawFor(closeTimes[index]!, "https://example.com/claimed.csv"),
+      })),
+    );
     expect(unverified.complete_bookmaker_triplets).toBe(0);
     expect(unverified.rejected_quote_rows).toBe(3);
 
-    const afterKickoff = buildGlobalOwnerMarketProbabilities([
-      { ...base, mapped_selection: "1", odds: 2.1, price_timestamp: "2026-12-21T18:01:00.000Z" },
-      { ...base, mapped_selection: "X", odds: 3.2, price_timestamp: "2026-12-21T18:02:00.000Z" },
-      { ...base, mapped_selection: "2", odds: 3.8, price_timestamp: "2026-12-21T18:03:00.000Z" },
-    ]);
+    const afterKickoffTimes = ["2026-12-21T18:01:00.000Z", "2026-12-21T18:02:00.000Z", "2026-12-21T18:03:00.000Z"];
+    const afterKickoff = buildGlobalOwnerMarketProbabilities(
+      (["1", "X", "2"] as const).map((mapped_selection, index) => ({
+        ...base,
+        mapped_selection,
+        odds: [2.1, 3.2, 3.8][index]!,
+        price_timestamp: afterKickoffTimes[index]!,
+        raw_quote: rawFor(afterKickoffTimes[index]!),
+      })),
+    );
     expect(afterKickoff.complete_bookmaker_triplets).toBe(0);
     expect(afterKickoff.rejected_quote_rows).toBe(3);
   });
@@ -1054,7 +1071,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(t.target_kickoff_at,'-14 days')");
-    expect(query[0]?.sql).toContain("AND (((lower(trim(o.provider))='oddspapi-historical'");
+    expect(query[0]?.sql).toContain("AND ((((lower(trim(o.provider))='oddspapi-historical'");
     expect(query[0]?.sql).toContain("lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv')");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.import_method')='manual_user_csv'");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
@@ -1072,7 +1089,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(m.kickoff_at,'-14 days')");
-    expect(query[0]?.sql).toContain("AND (((lower(trim(o.provider))='oddspapi-historical'");
+    expect(query[0]?.sql).toContain("AND ((((lower(trim(o.provider))='oddspapi-historical'");
     expect(query[0]?.sql).toContain("lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv')");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.import_method')='manual_user_csv'");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
