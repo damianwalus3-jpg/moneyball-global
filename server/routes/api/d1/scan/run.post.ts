@@ -1061,19 +1061,22 @@ export default defineHandler(async(event)=>{
     ?scanInput.api_football_prediction_stats as Record<string,unknown>:null;
   const providerPredictionError=providerPredictionStatsForRateLimit?.["error"]&&typeof providerPredictionStatsForRateLimit["error"]==="object"
     ?providerPredictionStatsForRateLimit["error"] as Record<string,unknown>:null;
-  const hasBsdSportsBrowserFixtures=browserMode&&scanScope==="global"&&
-    scanInput.api_football_fixture_source==="bsd-sports"&&Array.isArray(scanInput.api_football_fixtures);
-  const hasBrowserFixturePayload=browserMode&&
-    (scanInput.api_football_fixture_source==="api-football"||hasBsdSportsBrowserFixtures)&&
-    Array.isArray(scanInput.api_football_fixtures);
+  const hasBsdSportsFixtures=globalAnalysisOnly&&Array.isArray(scanInput.bsd_sports_fixtures);
+  const bsdSportsFixtures=hasBsdSportsFixtures
+    ?validateBsdSportsGlobalFixtureRows(
+      (scanInput.bsd_sports_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,3000),
+      day,
+      GLOBAL_FIXTURE_WINDOW_DAYS,
+    )
+    :[];
+  const hasBrowserFixturePayload=browserMode&&scanInput.api_football_fixture_source==="api-football"
+    &&Array.isArray(scanInput.api_football_fixtures);
   const hasCanonicalBrowserFixtures=hasBrowserFixturePayload&&!browserFixtureError;
   const browserFixtureRows=hasCanonicalBrowserFixtures
     ?(scanInput.api_football_fixtures as unknown[]).filter((item):item is Record<string,unknown>=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,3000)
     :[];
   const browserFixtures=hasCanonicalBrowserFixtures
-    ?hasBsdSportsBrowserFixtures
-      ?validateBsdSportsGlobalFixtureRows(browserFixtureRows,day,GLOBAL_FIXTURE_WINDOW_DAYS)
-      :mapApiFootballFixtures(browserFixtureRows,day,scanScope,scanScope==="global"?GLOBAL_FIXTURE_WINDOW_DAYS:1)
+    ?mapApiFootballFixtures(browserFixtureRows,day,scanScope,scanScope==="global"?GLOBAL_FIXTURE_WINDOW_DAYS:1)
     :null;
   const browserOdds=browserMode
     ?(Array.isArray(scanInput.api_football_odds)
@@ -1277,10 +1280,14 @@ export default defineHandler(async(event)=>{
         .catch(error=>({rows:[],error:(error instanceof Error?error.message:"DAILY_FIXTURE_FEED_UNAVAILABLE").slice(0,200)}));
     const [primaryFixtures,footySupplemental,existing,feedQuery]=await Promise.all([
       globalAnalysisOnly
-        ?(hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day,"global"))
+        ?hasCanonicalBrowserFixtures
+          ?Promise.resolve(browserFixtures??[])
+          :hasBsdSportsFixtures
+            ?Promise.resolve(bsdSportsFixtures)
+            :readFixtures(day,"global")
         :hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
       globalAnalysisOnly
-        ?hasBsdSportsBrowserFixtures
+        ?(hasBsdSportsFixtures||hasCanonicalBrowserFixtures)
           ?readFixtures(day,"global").then(fixtures=>({fixtures,error:null as string|null}))
             .catch(error=>({fixtures:[],error:(error instanceof Error?error.message:"FOOTYNOMAD_FETCH_ERROR").slice(0,200)}))
           :Promise.resolve({fixtures:[],error:null as string|null})
@@ -1291,7 +1298,7 @@ export default defineHandler(async(event)=>{
       existingQuery,
       feedQueryPromise,
     ]);
-    const fixtureMerge=hasCanonicalBrowserFixtures
+    const fixtureMerge=(hasCanonicalBrowserFixtures||hasBsdSportsFixtures)
       ?mergeSupplementalDailyFixtures(primaryFixtures,footySupplemental.fixtures)
       :{fixtures:primaryFixtures,supplemental_received:0,supplemental_added:0,supplemental_duplicates:0};
     const feedCandidates=feedQuery.rows.flatMap((row)=>{
@@ -1309,9 +1316,9 @@ export default defineHandler(async(event)=>{
     });
     const persistedMerge=mergeSupplementalDailyFixtures(feedMerge.fixtures,persistedCandidates);
     const fixtures=persistedMerge.fixtures;
-    const footyNomadFixtureCandidates=hasCanonicalBrowserFixtures
+    const footyNomadFixtureCandidates=(hasCanonicalBrowserFixtures||hasBsdSportsFixtures)
       ?footySupplemental.fixtures.length:primaryFixtures.length;
-    const footyNomadFixtureError=hasCanonicalBrowserFixtures?footySupplemental.error:null;
+    const footyNomadFixtureError=(hasCanonicalBrowserFixtures||hasBsdSportsFixtures)?footySupplemental.error:null;
     // Previously discovered same-day fixtures from every persisted app source
     // are part of this scan too, not just records used for duplicate matching.
     scanStage="PERSIST_DAILY_FIXTURES";
@@ -1518,9 +1525,9 @@ export default defineHandler(async(event)=>{
       }else if(!hasCanonicalBrowserFixtures){
         apiStatus="provider_error";
         apiDiagnostic={code:"FIXTURE_SOURCE_MISSING",message:"Nie otrzymano pełnego dziennego terminarza API-Football. Skan użył awaryjnego terminarza FootyNomad.",http_status:null};
-      }else if(hasBsdSportsBrowserFixtures){
+      }else if(hasBsdSportsFixtures&&!hasCanonicalBrowserFixtures){
         apiStatus="not_requested";
-        apiDiagnostic={code:"BSD_SPORTS_FIXTURES_ONLY",message:"Terminarz GLOBAL pochodzi z niezależnego źródła BSD Sports. W tym skanie nie wysłano zapytań API-Football o kursy ani historię.",http_status:200};
+        apiDiagnostic={code:"BSD_SPORTS_FIXTURES_ONLY",message:"BSD Sports dostarczył terminarz uzupełniający. W tym skanie nie użyto API-Football do pobrania kursów ani historii.",http_status:200};
       }else if((browserFixtures??[]).length===0){
         apiStatus="checked_no_quotes";
         apiDiagnostic={code:globalAnalysisOnly?"NO_GLOBAL_SENIOR_FIXTURES":"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze "+(globalAnalysisOnly?"seniorskich rozgrywek poza Europą":"europejskich krajowych lig seniorów mężczyzn")+" nie znaleziono spotkań na ten dzień.",http_status:200};
@@ -2275,7 +2282,9 @@ export default defineHandler(async(event)=>{
       tomorrow_analysis_only:tomorrowAnalysisOnly,global_analysis_only:globalAnalysisOnly,
       api_football_prediction_stats:apiFootballPredictionStats,
       api_football_prediction_snapshots_saved:providerForecastStatements.length,
-      api_football_fixture_source:hasBsdSportsBrowserFixtures?"BSD Sports":globalAnalysisOnly?"API-Football Global Beta":hasCanonicalBrowserFixtures?(footyNomadFixtureError?"API-Football":"API-Football + FootyNomad"):"FootyNomad",
+      api_football_fixture_source:hasBsdSportsFixtures
+        ?hasCanonicalBrowserFixtures?"API-Football + BSD Sports":"BSD Sports"
+        :globalAnalysisOnly?"API-Football Global Beta":hasCanonicalBrowserFixtures?(footyNomadFixtureError?"API-Football":"API-Football + FootyNomad"):"FootyNomad",
       bsd_sports_fixture_summary:scanInput.bsd_sports_fixture_summary??null,
       bsd_sports_error:typeof scanInput.bsd_sports_error==="string"?scanInput.bsd_sports_error:null,
       footynomad_fixture_candidates:footyNomadFixtureCandidates,
