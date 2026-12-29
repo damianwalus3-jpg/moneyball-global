@@ -217,7 +217,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT owner_id, match_id, home_score, away_score, source FROM match_results INDEXED BY match_results_owner_verified_idx WHERE owner_id='__moneyball_result_index_probe__' AND verified=1 AND match_id='__moneyball_result_index_probe__'" --json)"
+          plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT owner_id, match_id, home_score, away_score, source FROM match_results WHERE owner_id='__moneyball_result_index_probe__' AND verified=1 AND match_id='__moneyball_result_index_probe__'" --json)"
           printf '%s\n' "$plan"
           D1_RESULT_INDEX_PLAN="$plan" python - <<'PY'
           import json, os
@@ -235,11 +235,11 @@ jobs:
                       collect(child)
           collect(payload)
           plan = "\n".join(details)
-          required_terms = ("SEARCH match_results", "match_results_owner_verified_idx", "owner_id=?", "match_id=?")
+          required_terms = ("SEARCH match_results", "owner_id=?", "match_id=?")
           missing = [term for term in required_terms if term not in plan]
           if missing or "SCAN match_results" in plan:
               raise SystemExit(f"FAIL: production result replay did not use a selective owner/match index lookup; missing={missing}; plan={plan}")
-          print("PASS: production stored result replay uses an indexed owner_id + match_id lookup")
+          print("PASS: production stored result replay uses a selective indexed owner_id + match_id lookup (including the UNIQUE owner/match autoindex)")
           PY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
