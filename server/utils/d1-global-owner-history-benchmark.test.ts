@@ -10,6 +10,7 @@ import {
   GLOBAL_OWNER_G3_SOURCE_ROWS_PAGE_SIZE,
   type ForecastRow,
   readGlobalOwnerArchiveHistoryForBenchmark,
+  getGlobalOwnerArchiveHistoryFallbackCode,
   selectGlobalOwnerArchiveHistoryTargets,
   buildGlobalOwnerMarketQuoteQueries,
   buildGlobalOwnerOddsArchiveMatchQueries,
@@ -52,6 +53,25 @@ function row(
   };
 }
 
+
+describe("GLOBAL shared archive read fallback classification", () => {
+  it("allows owner-history-only diagnostics for transient/resource failures without changing G3 thresholds", () => {
+    for (const code of ["D1_RESOURCE_LIMIT", "D1_TIMEOUT", "D1_QUERY_FAILED", "D1_BATCH_INCOMPLETE"]) {
+      expect(getGlobalOwnerArchiveHistoryFallbackCode(
+        new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + code),
+      )).toBe(code);
+    }
+  });
+
+  it("does not suppress schema, syntax, or unrelated archive errors", () => {
+    for (const code of ["D1_SCHEMA_OR_SQL", "D1_BIND_VARIABLE_LIMIT", "D1_AUTH_FAILED"]) {
+      expect(getGlobalOwnerArchiveHistoryFallbackCode(
+        new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + code),
+      )).toBeNull();
+    }
+    expect(getGlobalOwnerArchiveHistoryFallbackCode(new Error("network unavailable"))).toBeNull();
+  });
+});
 
 describe("shared GLOBAL archive read targeting", () => {
   it("shares the exact chronological 60/20/20 G3 split with historical odds importers", () => {
