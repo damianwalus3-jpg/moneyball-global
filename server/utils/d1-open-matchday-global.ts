@@ -112,9 +112,11 @@ const CANDIDATE_LEAGUES: OpenMatchdayGlobalLeague[] = [
   { folder: "USA_2_usl-championship", country: "United States", competition: "USL Championship", hasNamedOdds: false },
 ];
 
-const GLOBAL_OPENMATCHDAY_LEAGUES = CANDIDATE_LEAGUES.filter(league =>
-  isEligibleOpenMatchdayGlobalLeague(league.folder, league.country, league.competition),
-);
+const GLOBAL_OPENMATCHDAY_LEAGUES = CANDIDATE_LEAGUES
+  .filter(league => isEligibleOpenMatchdayGlobalLeague(league.folder, league.country, league.competition))
+  // Feed the seven leagues with actual named 1X2 bookmaker rows first. This
+  // gets usable market evidence into G4 early without admitting empty odds files.
+  .sort((left, right) => Number(right.hasNamedOdds) - Number(left.hasNamedOdds));
 
 function value(record: string[], columns: Map<string, number>, name: string): string {
   const index = columns.get(name);
@@ -535,10 +537,15 @@ export async function runD1OpenMatchdayGlobalBatch(
     ? Math.max(0, Math.min(5, Math.trunc(maxLeagues)))
     : MAX_LEAGUES_PER_RUN;
   let importAttempts = 0;
+  // Persist the actual queue cursor. Previously the aggregate row was reset
+  // to ordered[0] after each batch, so the next 15-minute run rescanned the
+  // already-processed prefix before reaching new leagues.
+  let lastProcessedFolder = cursor?.last_id ?? null;
 
   for (const league of ordered) {
     if (importAttempts >= limit) break;
     summary.leagues_checked += 1;
+    lastProcessedFolder = league.folder;
     if (freshComplete(league)) {
       summary.skipped += 1;
       continue;
@@ -621,7 +628,7 @@ export async function runD1OpenMatchdayGlobalBatch(
     "last_id=excluded.last_id,imported_rows=excluded.imported_rows,expected_rows=excluded.expected_rows," +
     "status=excluded.status,updated_at=excluded.updated_at"
   ).bind(
-    IMPORT_DATASET, ordered[0]?.folder ?? null, Number(aggregate?.rows ?? 0),
+    IMPORT_DATASET, lastProcessedFolder, Number(aggregate?.rows ?? 0),
     GLOBAL_OPENMATCHDAY_LEAGUES.length, completed.length === GLOBAL_OPENMATCHDAY_LEAGUES.length ? "complete" : "active", nowIso,
   ).run();
 

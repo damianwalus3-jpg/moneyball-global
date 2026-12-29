@@ -27,6 +27,24 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
     );
   });
 
+  it("prioritizes only leagues with populated named 1X2 feeds", () => {
+    const manifest = getOpenMatchdayGlobalManifest();
+    const oddsLeagues = manifest.filter(league => league.hasNamedOdds);
+    const firstNoOddsIndex = manifest.findIndex(league => !league.hasNamedOdds);
+    expect(oddsLeagues.map(league => league.folder)).toEqual([
+      "ALG_1_ligue-1",
+      "CRC_1_primera-division",
+      "IRQ_1_stars-league",
+      "JOR_1_premier-league",
+      "MAR_1_botola-pro",
+      "TAN_1_ligi-kuu-bara",
+      "UAE_1_uae-league",
+    ]);
+    expect(firstNoOddsIndex).toBe(oddsLeagues.length);
+    expect(manifest.slice(0, firstNoOddsIndex).every(league => league.hasNamedOdds)).toBe(true);
+    expect(manifest.slice(firstNoOddsIndex).every(league => !league.hasNamedOdds)).toBe(true);
+  });
+
   it("imports only historical results from approved upstream rows and rejects football-data.co.uk", () => {
     const csv = [
       "gw,date,time,home,away,ft_home,ft_away,ft_result,ht_home,ht_away,source",
@@ -172,6 +190,43 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
     expect(sqlCalls.some(sql => sql.includes("INSERT INTO moneyball_global_fixture_feed"))).toBe(true);
     expect(boundCalls.some(values => values.includes("NON_COMMERCIAL_PERSONAL") &&
       values.includes("https://github.com/oladeeayo/open-matchday/blob/master/DISCLAIMER.md"))).toBe(true);
+  });
+
+  it("advances the durable queue cursor to the last league visited in a batch, including failed feeds", async () => {
+    const boundCalls: unknown[][] = [];
+    const db = {
+      prepare(_sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            boundCalls.push(values);
+            return {
+              async first<T>() { return null as T | null; },
+              async all<T>() { return { results: [] as T[], success: true }; },
+              async run() { return { success: true, meta: { changes: 1 } }; },
+            };
+          },
+        };
+      },
+      async batch(statements: unknown[]) {
+        return statements.map(() => ({ success: true }));
+      },
+    };
+    // Empty source payloads intentionally fail the league import. The queue
+    // must still record the second folder it visited, so the next scheduled
+    // batch does not replay the already-attempted prefix.
+    const fetcher: typeof fetch = async () => new Response("", { status: 200 });
+    const result = await runD1OpenMatchdayGlobalBatch(
+      { DB: db } as never,
+      new Date("2026-12-29T08:00:00.000Z"),
+      fetcher,
+      2,
+    );
+    expect(result.leagues_checked).toBe(2);
+    expect(result.errors).toHaveLength(2);
+    const aggregateCursor = boundCalls.filter(values =>
+      values[0] === "openmatchday_global_2026_27_v1",
+    ).at(-1);
+    expect(aggregateCursor?.[1]).toBe("CRC_1_primera-division");
   });
 
   it("keeps the first 2026 calendar-year league results rather than imposing a July season cutoff", () => {
