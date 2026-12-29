@@ -7,7 +7,10 @@ import { runD1GlobalPublicResultsDatasetBatch } from "../utils/d1-global-public-
 import { runD1OpenMatchdayGlobalBatch } from "../utils/d1-open-matchday-global";
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3ApiFootballOddsHistoryStep } from "../utils/d1-global-apifootball-odds-history-scheduler";
-import { runD1ScheduledGlobalG3OddsRelayStep } from "../utils/d1-global-g3-oddsrelay-scheduler";
+import {
+  isGlobalG3OddsRelayCronSlot,
+  runD1ScheduledGlobalG3OddsRelayStep,
+} from "../utils/d1-global-g3-oddsrelay-scheduler";
 import { runD1ScheduledGlobalPropLineOddsStep } from "../utils/d1-global-propline-scheduler";
 import { isGlobalFootyNomadFixtureRefreshSlot, runD1ScheduledGlobalFootyNomadFixtureStep } from "../utils/d1-global-footynomad-fixture-scheduler";
 import type { D1WorkerEnv } from "../utils/d1-auth";
@@ -25,7 +28,7 @@ function scheduleGlobalG3ApiFootballHistory(event: CloudflareScheduledHookPayloa
   // API work. Historical OddsRelay gets the 00/30 UTC slot before the
   // independent API-Football odds step; both persist their own cursors.
   const task = (async () => {
-    if (isGlobalG3ImportCronSlot(event.controller.scheduledTime)) {
+    if (isGlobalG3OddsRelayCronSlot(event.controller.scheduledTime)) {
       const oddsRelay = await runD1ScheduledGlobalG3OddsRelayStep(event.env);
       console.log("[moneyball-global-g3-oddsrelay-history]", JSON.stringify(oddsRelay));
     }
