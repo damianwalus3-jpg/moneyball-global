@@ -436,7 +436,7 @@ async function saveResults(
   const statements = rows.map(row => db.prepare(
     "INSERT INTO mb_open_matchday_global_results " +
     "(source_key,source_name,source_license,source_license_url,source_modifications,source_url,upstream_source,league_key,country,competition,season,season_label,kickoff_at,status_short,home_team,away_team,fulltime_home,fulltime_away,halftime_home,halftime_away,imported_at) " +
-    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'FT',?,?,?,?,?,?,?,?) " +
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'FT',?,?,?,?,?,?,?) " +
     "ON CONFLICT(source_key,league_key,season_label,kickoff_at,home_team,away_team) DO UPDATE SET " +
     "source_name=excluded.source_name,source_license=excluded.source_license,source_license_url=excluded.source_license_url," +
     "source_modifications=excluded.source_modifications,source_url=excluded.source_url,upstream_source=excluded.upstream_source," +
