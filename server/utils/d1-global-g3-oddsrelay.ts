@@ -975,6 +975,66 @@ async function persistOddsRelayQuotes(
   return inserted;
 }
 
+/**
+ * Safe public health projection for the scheduled importer. Never return the
+ * serialized plan, owner id, target ids, provider event ids or bookmaker rows.
+ */
+export function summarizeOddsRelayG3PublicHealth(
+  row: {
+    last_id: string | null;
+    status: string | null;
+    imported_rows?: number | null;
+    updated_at: string | null;
+  } | null,
+  ownerId: string,
+): Record<string, unknown> {
+  let plan: JsonRecord = {};
+  try {
+    const parsed: unknown = JSON.parse(String(row?.last_id ?? "{}"));
+    plan = object(parsed) ?? {};
+  } catch {
+    plan = {};
+  }
+  const planCurrent = isCurrentOddsRelayG3Plan(plan, ownerId);
+  const stats = object(plan["stats"]) ?? {};
+  const jobs = array(plan["jobs"]);
+  const numeric = (value: unknown) => {
+    const number = Number(value ?? 0);
+    return Number.isFinite(number) && number >= 0 ? number : 0;
+  };
+  return {
+    status: row ? (planCurrent ? String(row.status ?? "running") : "stale_plan") : "not_started",
+    phase: planCurrent ? String(plan["phase"] ?? "not_started") : row ? "stale_plan" : "not_started",
+    plan_version: numeric(plan["version"]),
+    plan_current: planCurrent,
+    archive_from: typeof plan["archive_from"] === "string" ? plan["archive_from"] : null,
+    archive_to: typeof plan["archive_to"] === "string" ? plan["archive_to"] : null,
+    owner_history_fixtures: numeric(plan["history_rows_total"]),
+    targets_total: numeric(plan["eligible_targets_total"]),
+    validation_targets_in_archive: numeric(plan["validation_targets_total"]),
+    holdout_targets_in_archive: numeric(plan["holdout_targets_total"]),
+    targets_with_sport_keys: numeric(plan["targets_with_sport_keys"]),
+    targets_unmapped: numeric(plan["targets_unmapped"]),
+    jobs_total: jobs.length,
+    jobs_completed: jobs.filter(job => object(job)?.["complete"] === true).length,
+    discovery_requests: numeric(stats["discovery_requests"]),
+    discovery_events_seen: numeric(stats["discovery_events_seen"]),
+    discovery_target_links: numeric(stats["discovery_target_links"]),
+    pages_fetched: numeric(stats["pages_fetched"]),
+    events_seen: numeric(stats["events_seen"]),
+    events_matched: numeric(stats["events_matched"]),
+    unmatched_events: numeric(stats["unmatched_events"]),
+    ambiguous_events: numeric(stats["ambiguous_events"]),
+    quotes_saved_total: numeric(stats["quotes_saved"] ?? row?.imported_rows),
+    complete_bookmaker_triplets: numeric(stats["complete_bookmaker_triplets"]),
+    tokens_spent: numeric(stats["tokens_spent"]),
+    tokens_remaining: stats["tokens_remaining"] == null ? null : numeric(stats["tokens_remaining"]),
+    last_step_reason: typeof plan["last_step_reason"] === "string" ? plan["last_step_reason"] : null,
+    last_step_at: typeof plan["last_step_at"] === "string" ? plan["last_step_at"] : null,
+    updated_at: row?.updated_at ?? null,
+  };
+}
+
 export function summarizeOddsRelayG3ImportState(plan: OddsRelayG3Plan, keyConfigured: boolean): Record<string, unknown> {
   return summary(plan, keyConfigured);
 }
