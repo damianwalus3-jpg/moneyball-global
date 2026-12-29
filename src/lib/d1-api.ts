@@ -602,6 +602,9 @@ export interface D1GlobalG3OddsRelayHistoryResponse {
   complete_bookmaker_triplets?: number;
   targets_with_quotes?: number;
   targets_with_complete_triplets?: number;
+  discovery_requests?: number;
+  discovery_events_seen?: number;
+  discovery_target_links?: number;
   quote_requests?: number;
   priced_requests?: number;
   tokens_spent?: number;
