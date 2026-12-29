@@ -534,6 +534,23 @@ describe("browser-direct API-Football full daily scan transport", () => {
     vi.unstubAllGlobals();
   });
 
+  it("fails closed when a mobile WebView blocks localStorage reads", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("Storage access is denied.", "SecurityError");
+    });
+    try {
+      expect(readBrowserApiFootballKey()).toBe("");
+      expect(getBrowserApiFootballOddsContinuationState("2026-12-29", Date.now(), "europe")).toEqual({
+        pending: false,
+        nextPage: null,
+        pagesTotal: null,
+        blockedReason: null,
+      });
+    } finally {
+      getItem.mockRestore();
+    }
+  });
+
   it("stores the API key only in this browser and supports removal", () => {
     saveBrowserApiFootballKey(KEY);
     expect(readBrowserApiFootballKey()).toBe(KEY);
