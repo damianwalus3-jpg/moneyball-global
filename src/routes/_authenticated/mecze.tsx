@@ -733,10 +733,10 @@ function Mecze(){
   },
   onError:(error:Error)=>toast.error("Nie udało się uruchomić archiwum: "+error.message),
  });
- const hasArchiveErrors=Boolean(archiveQuery.data&&(
-  archiveQuery.data.catalog.some(item=>item.status==="error")||
-  archiveQuery.data.errors.some(item=>item.archive_source==="API-Football")
- ));
+ const archiveCatalog=Array.isArray(archiveQuery.data?.catalog)?archiveQuery.data.catalog:[];
+ const archiveErrors=Array.isArray(archiveQuery.data?.errors)?archiveQuery.data.errors:[];
+ const hasArchiveErrors=archiveCatalog.some(item=>item.status==="error")||
+  archiveErrors.some(item=>item.archive_source==="API-Football");
  const archiveBacktest=useMutation({
   mutationFn:runD1EuropeanArchiveBacktest,
   onSuccess:(result:D1EuropeanArchiveBacktestResult)=>{
