@@ -452,7 +452,7 @@ async function persistLeagueData(
   const oddsStatements = odds.map(row => db.prepare(
     "INSERT INTO mb_global_open_matchday_odds_reference " +
     "(id,source_key,league_key,match_id,event_id,country,competition,kickoff_at,home_team,away_team,bookmaker,market,selection,odds,source_update_utc,timestamp_semantics,source_file_url,source_terms_url,imported_at) " +
-    "VALUES (?,? ,?,?,?,?,?,?,?,?,?,'1X2',?,?,?,?,?,'FEED_ROW_UPDATE_NOT_PRICE_CAPTURE',?,?,?) " +
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,'1X2',?,?,?,'FEED_ROW_UPDATE_NOT_PRICE_CAPTURE',?,?,?) " +
     "ON CONFLICT(league_key,match_id,bookmaker,selection) DO UPDATE SET " +
     "event_id=excluded.event_id,country=excluded.country,competition=excluded.competition,kickoff_at=excluded.kickoff_at," +
     "home_team=excluded.home_team,away_team=excluded.away_team,odds=excluded.odds,source_update_utc=excluded.source_update_utc," +
