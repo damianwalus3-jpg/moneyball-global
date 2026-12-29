@@ -695,6 +695,57 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(result.complete_bookmaker_triplets).toBe(1);
   });
 
+  it("accepts verified OddsRelay closing 1X2 triplets beyond the fourteen-day live-quote window", () => {
+    const kickoff = "2026-12-10T18:00:00.000Z";
+    const closeAt = "2026-12-10T17:55:00.000Z";
+    const batch = "event-oddsrelay|first-seen|book-a|h2h";
+    const base = {
+      match_id: "oddsrelay-fixture",
+      kickoff_at: kickoff,
+      provider: "oddsrelay-historical",
+      bookmaker: "Book A",
+      phase: "prematch",
+      suspended: 0,
+      price_timestamp: closeAt,
+      provider_polled_at: "2026-12-29T12:00:00.000Z",
+      captured_at: "2026-12-29T12:00:00.000Z",
+    };
+    const raw = JSON.stringify({
+      import_method: "oddsrelay_historical_closing_api",
+      source_endpoint: "GET /v2/historical/closing",
+      source_url: "https://oddsrelay.io/docs/guides/historical-odds",
+      odds_stage: "closing",
+      source_cutoff: "scheduled_kickoff",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      target_result_verified: true,
+      target_match_id: "oddsrelay-fixture",
+      provider_region: "gh",
+      provider_event_id: "event-oddsrelay",
+      provider_sport_key: "soccer_ghana_premier_league",
+      close_at: closeAt,
+      closing_batch_id: batch,
+    });
+    const result = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.2, raw_quote: raw },
+      { ...base, mapped_selection: "X", odds: 3.1, raw_quote: raw },
+      { ...base, mapped_selection: "2", odds: 3.3, raw_quote: raw },
+    ]);
+    expect(result.probabilitiesByFixture.has("oddsrelay-fixture")).toBe(true);
+    expect(result.complete_bookmaker_triplets).toBe(1);
+
+    const unverified = JSON.stringify({
+      ...JSON.parse(raw),
+      target_result_verified: false,
+    });
+    const rejected = buildGlobalOwnerMarketProbabilities([
+      { ...base, match_id: "unverified", mapped_selection: "1", odds: 2.2, raw_quote: unverified },
+      { ...base, match_id: "unverified", mapped_selection: "X", odds: 3.1, raw_quote: unverified },
+      { ...base, match_id: "unverified", mapped_selection: "2", odds: 3.3, raw_quote: unverified },
+    ]);
+    expect(rejected.probabilitiesByFixture.has("unverified")).toBe(false);
+  });
+
   it("reports historical quote coverage separately by chronological G3 split", () => {
     const rows = Array.from({ length: 150 }, (_, index) =>
       row(
