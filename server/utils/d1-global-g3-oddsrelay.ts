@@ -280,7 +280,7 @@ export function parseOddsRelayG3ClosingEvents(
           // or cross-provider time-skewed price.
           const evidenceKickoff = Math.min(kickoff, providerKickoff);
           if (!Number.isFinite(odds) || odds <= 1 || odds > 1000 ||
-              !Number.isFinite(closeMs) || closeMs > evidenceKickoff ||
+              !Number.isFinite(closeMs) || closeMs >= evidenceKickoff ||
               !Number.isFinite(firstSeenMs) || firstSeenMs > evidenceKickoff) {
             ambiguousSelection = true;
             break;
