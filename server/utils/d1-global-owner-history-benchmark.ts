@@ -2020,6 +2020,8 @@ export function buildGlobalOwnerG3Report(
   const development = evaluate(chronological.development, modelHistory, marketProbabilitiesByFixture);
   const validation = evaluate(chronological.validation, modelHistory, marketProbabilitiesByFixture);
   const holdout = evaluate(chronological.holdout, modelHistory, marketProbabilitiesByFixture);
+  const validationBaselineForExperiment = calculateMetrics(validation, "baseline");
+  const holdoutBaselineForExperiment = calculateMetrics(holdout, "baseline");
   // Predeclared shadow candidates are ranked on the development partition only.
   // Validation and the untouched holdout are evaluated only after one candidate
   // has been frozen; neither partition can influence candidate selection.
@@ -2082,24 +2084,34 @@ export function buildGlobalOwnerG3Report(
     selectedHoldoutMetrics.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
   const selectedCandidateMeetsRules = Boolean(
     enoughShadowSamples &&
-    selectedValidationMetrics?.brier_score != null &&
-    selectedHoldoutMetrics?.brier_score != null &&
+    selectedValidationMetrics != null &&
+    selectedHoldoutMetrics != null &&
+    selectedValidationMarket != null &&
+    selectedHoldoutMarket != null &&
+    selectedValidationMetrics.brier_score != null &&
+    selectedHoldoutMetrics.brier_score != null &&
     selectedValidationMetrics.log_loss != null &&
     selectedHoldoutMetrics.log_loss != null &&
     selectedValidationMetrics.top_label_ece != null &&
     selectedHoldoutMetrics.top_label_ece != null &&
-    validationBaseline.brier_score != null && holdoutBaseline.brier_score != null &&
-    validationBaseline.log_loss != null && holdoutBaseline.log_loss != null &&
-    validationBaseline.top_label_ece != null && holdoutBaseline.top_label_ece != null &&
-    selectedValidationMarket?.brier_score != null && selectedHoldoutMarket?.brier_score != null &&
-    selectedValidationMarket.log_loss != null && selectedHoldoutMarket.log_loss != null &&
-    selectedValidationMarket.top_label_ece != null && selectedHoldoutMarket.top_label_ece != null &&
-    selectedValidationMetrics.brier_score <= validationBaseline.brier_score + 0.01 &&
-    selectedHoldoutMetrics.brier_score <= holdoutBaseline.brier_score + 0.01 &&
-    selectedValidationMetrics.log_loss <= validationBaseline.log_loss + 0.02 &&
-    selectedHoldoutMetrics.log_loss <= holdoutBaseline.log_loss + 0.02 &&
-    selectedValidationMetrics.top_label_ece <= validationBaseline.top_label_ece + 0.03 &&
-    selectedHoldoutMetrics.top_label_ece <= holdoutBaseline.top_label_ece + 0.03 &&
+    validationBaselineForExperiment.brier_score != null &&
+    holdoutBaselineForExperiment.brier_score != null &&
+    validationBaselineForExperiment.log_loss != null &&
+    holdoutBaselineForExperiment.log_loss != null &&
+    validationBaselineForExperiment.top_label_ece != null &&
+    holdoutBaselineForExperiment.top_label_ece != null &&
+    selectedValidationMarket.brier_score != null &&
+    selectedHoldoutMarket.brier_score != null &&
+    selectedValidationMarket.log_loss != null &&
+    selectedHoldoutMarket.log_loss != null &&
+    selectedValidationMarket.top_label_ece != null &&
+    selectedHoldoutMarket.top_label_ece != null &&
+    selectedValidationMetrics.brier_score <= validationBaselineForExperiment.brier_score + 0.01 &&
+    selectedHoldoutMetrics.brier_score <= holdoutBaselineForExperiment.brier_score + 0.01 &&
+    selectedValidationMetrics.log_loss <= validationBaselineForExperiment.log_loss + 0.02 &&
+    selectedHoldoutMetrics.log_loss <= holdoutBaselineForExperiment.log_loss + 0.02 &&
+    selectedValidationMetrics.top_label_ece <= validationBaselineForExperiment.top_label_ece + 0.03 &&
+    selectedHoldoutMetrics.top_label_ece <= holdoutBaselineForExperiment.top_label_ece + 0.03 &&
     selectedValidationMetrics.brier_score <= selectedValidationMarket.brier_score + 0.01 &&
     selectedHoldoutMetrics.brier_score <= selectedHoldoutMarket.brier_score + 0.01 &&
     selectedValidationMetrics.log_loss <= selectedValidationMarket.log_loss + 0.02 &&
