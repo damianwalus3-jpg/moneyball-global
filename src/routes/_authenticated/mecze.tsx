@@ -29,7 +29,7 @@ import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnos
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
- loader:({context})=>context.queryClient.ensureQueryData(liveD1MatchPageQuery()),
+ // Do not block navigation on the initial D1 request. The page-level query below\n // owns loading/error/retry UI; a transient API failure must not become a router\n // "Nie udało się wczytać strony" failure screen. Prefetch is intentionally non-throwing.\n loader:({context})=>context.queryClient.prefetchQuery(liveD1MatchPageQuery()),
  pendingComponent:PageLoader,
  component:Mecze,
 });
