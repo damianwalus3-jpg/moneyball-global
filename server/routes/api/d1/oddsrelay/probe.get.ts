@@ -6,6 +6,8 @@ import {
   summarizeOddsRelayFiles,
   summarizeOddsRelayRegions,
   summarizeOddsRelaySports,
+  oddsRelayNextCursor,
+  summarizeOddsRelayUsage,
 } from "../../../../utils/d1-oddsrelay";
 
 function utcDayOffset(days: number): string {
@@ -49,23 +51,59 @@ export default defineHandler(async (event) => {
     });
   }
 
+  const usageResponse = await fetchOddsRelayJson(apiKey, "/v2/usage");
+  if (!usageResponse.ok) {
+    return jsonResponse({
+      ok: false,
+      provider: "OddsRelay",
+      key_configured: true,
+      access: "usage_scope_unverified",
+      provider_error: usageResponse.error_code,
+      http_status: usageResponse.status,
+      token_cost: 0,
+    });
+  }
+  const usage = summarizeOddsRelayUsage(usageResponse.payload);
   const allRegions = summarizeOddsRelayRegions(regionsResponse.payload);
   const allowedCodes = new Set(allRegions.map(region => region.code));
-  const regionsToProbe = ODDSRELAY_GLOBAL_REGIONS.filter(code => allowedCodes.has(code));
+  const scopedCodes = usage.region_scope.length
+    ? new Set(usage.region_scope)
+    : allowedCodes;
+  const regionsToProbe = ODDSRELAY_GLOBAL_REGIONS.filter(
+    code => allowedCodes.has(code) && scopedCodes.has(code),
+  ).slice(0, 8);
   const sportsByRegion: Record<string, unknown> = {};
   for (const region of regionsToProbe) {
-    const response = await fetchOddsRelayJson(
-      apiKey,
-      "/v2/sports?region=" + encodeURIComponent(region),
-    );
-    sportsByRegion[region] = response.ok
-      ? { status: "ok", football_competitions: summarizeOddsRelaySports(response.payload) }
-      : { status: "error", error: response.error_code, http_status: response.status };
+    const competitions: ReturnType<typeof summarizeOddsRelaySports> = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    let failed: { error: string | null; http_status: number } | null = null;
+    do {
+      const query = new URLSearchParams({ region });
+      if (cursor) query.set("cursor", cursor);
+      const response = await fetchOddsRelayJson(apiKey, "/v2/sports?" + query.toString());
+      if (!response.ok) {
+        failed = { error: response.error_code, http_status: response.status };
+        break;
+      }
+      competitions.push(...summarizeOddsRelaySports(response.payload));
+      cursor = oddsRelayNextCursor(response.payload);
+      pages++;
+    } while (cursor && pages < 12);
+    sportsByRegion[region] = failed
+      ? { status: "error", ...failed, pages }
+      : {
+        status: "ok",
+        pages,
+        pagination_complete: cursor === null,
+        football_competitions: competitions,
+      };
   }
 
   // The provider confirms that historical file discovery itself costs no
-  // tokens. Probe only GLOBAL and the two directly relevant country regions.
-  const archiveRegions = ["global", "gh", "za"].filter(code => allowedCodes.has(code));
+  // tokens. Probe the regions most likely to contribute to non-European GLOBAL.
+  const archiveRegions = ["global", "gh", "za", "ng", "ke", "tz"]
+    .filter(code => allowedCodes.has(code) && scopedCodes.has(code));
   const historyFrom = "2026-11-16";
   const historyTo = utcDayOffset(-1);
   const historicalFiles: Record<string, unknown> = {};
@@ -92,9 +130,11 @@ export default defineHandler(async (event) => {
     key_configured: true,
     access: "ok",
     token_cost: 0,
-    historical_product: Object.values(historicalFiles).some(
-      value => (value as Record<string, unknown>)["status"] === "ok",
-    ) ? "available" : "not_verified",
+    historical_product: usage.products.includes("historical") &&
+      Object.values(historicalFiles).some(
+        value => (value as Record<string, unknown>)["status"] === "ok",
+      ) ? "available" : "not_verified",
+    product_scope: usage.products,
     regions: allRegions.map(region => ({
       ...region,
       probed: regionsToProbe.includes(region.code),
