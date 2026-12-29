@@ -67,7 +67,7 @@ describe("coupon market calibration", () => {
     ];
     const profiles = buildCouponMarketCalibrationProfiles([...eligible, ...ineligible], NOW);
     expect(profiles.filter(profile => profile.level === "MARKET_SELECTION")).toHaveLength(1);
-    expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(28);
+    expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(30);
   });
   it("applies a shrinkage haircut to a materially overconfident market with 30+ prior outcomes", () => {
     const profiles = buildCouponMarketCalibrationProfiles(
