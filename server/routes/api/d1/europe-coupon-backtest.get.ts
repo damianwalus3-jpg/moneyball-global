@@ -163,6 +163,7 @@ export default defineHandler(async (event) => {
         },
         market_fair_probability_percent: benchmark?.fair_probability_percent ?? null,
         market_bookmaker_snapshots: benchmark?.bookmaker_snapshots ?? 0,
+        market_de_margin_method: benchmark?.de_margin_method ?? "PROPORTIONAL",
       });
     }
 
