@@ -187,6 +187,13 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
     "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
     "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
     "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND json_extract(o.raw_quote,'$.target_result_verified')=1 " +
+    "AND json_extract(o.raw_quote,'$.target_match_id')=o.match_id " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_region'),''))<>'' " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_event_id'),''))<>'' " +
+    "AND json_extract(o.raw_quote,'$.provider_sport_key') LIKE 'soccer%' " +
+    "AND julianday(json_extract(o.raw_quote,'$.close_at'))=julianday(o.price_timestamp) " +
+    "AND datetime(json_extract(o.raw_quote,'$.close_at'))<datetime(o.kickoff_at) " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   const verifiedOddsRelayClosing =
     "lower(trim(o.provider))='oddsrelay-historical' " +
@@ -574,6 +581,13 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
     "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
     "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
     "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND json_extract(o.raw_quote,'$.target_result_verified')=1 " +
+    "AND json_extract(o.raw_quote,'$.target_match_id')=o.match_id " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_region'),''))<>'' " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_event_id'),''))<>'' " +
+    "AND json_extract(o.raw_quote,'$.provider_sport_key') LIKE 'soccer%' " +
+    "AND julianday(json_extract(o.raw_quote,'$.close_at'))=julianday(o.price_timestamp) " +
+    "AND datetime(json_extract(o.raw_quote,'$.close_at'))<datetime(o.kickoff_at) " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   const verifiedOddsRelayClosing =
     "lower(trim(o.provider))='oddsrelay-historical' " +
@@ -1115,7 +1129,9 @@ export function buildGlobalOwnerMarketProbabilities(
       String(rawQuote["provider_region"] ?? "").trim().length > 0 &&
       String(rawQuote["provider_event_id"] ?? "").trim().length > 0 &&
       String(rawQuote["provider_sport_key"] ?? "").startsWith("soccer") &&
-      String(rawQuote["close_at"] ?? "").trim().length > 0;
+      String(rawQuote["close_at"] ?? "").trim().length > 0 &&
+      timestamp != null && Number.isFinite(kickoff) && timestamp < kickoff &&
+      Date.parse(String(rawQuote["close_at"])) === timestamp;
     const verifiedClosing = rawQuote["price_time_kind"] === "closing_before_kickoff" &&
       rawQuote["closing_before_kickoff_verified"] === true &&
       (manualClosingVerified || oddsApiIoPublicClosingVerified || oddsPapiHistoricalClosingVerified || oddsRelayHistoricalClosingVerified) &&
