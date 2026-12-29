@@ -181,7 +181,7 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
       "gw,date,time,home,away,ft_home,ft_away,ft_result,ht_home,ht_away,source",
       "1,2026-04-03,00:30,Blooming,Guabirá,5,0,H,2,0,espn",
       "2,2026-04-03,20:00,Bolívar,Real Oruro,5,2,H,3,1,espn",
-    ].join("\\n");
+    ].join("\n");
     const rows = parseOpenMatchdayGlobalResults(csv, bolivia, new Date("2026-12-29T08:00:00.000Z"));
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({
