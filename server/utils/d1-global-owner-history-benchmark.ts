@@ -1,4 +1,5 @@
 import {
+  calculateGlobalChronologicalEloSnapshot,
   calculatePoissonPicks,
   summarizeTeamForm,
   type HistoricalMatchRow,
@@ -1618,10 +1619,36 @@ export function splitGlobalOwnerHistoryChronologically<T>(rows: T[]): { developm
   };
 }
 
+export interface GlobalOwnerG3ModelCandidate {
+  id: string;
+  elo_blend_weight: number;
+  dixon_coles_rho: number | null;
+}
+
+export const GLOBAL_OWNER_G3_MODEL_CANDIDATES: readonly GlobalOwnerG3ModelCandidate[] = [
+  { id: "poisson_baseline", elo_blend_weight: 0, dixon_coles_rho: null },
+  { id: "elo_10", elo_blend_weight: 0.1, dixon_coles_rho: null },
+  { id: "elo_20", elo_blend_weight: 0.2, dixon_coles_rho: null },
+  { id: "elo_30", elo_blend_weight: 0.3, dixon_coles_rho: null },
+  { id: "dc_m05", elo_blend_weight: 0, dixon_coles_rho: -0.05 },
+  { id: "dc_m10", elo_blend_weight: 0, dixon_coles_rho: -0.1 },
+  { id: "elo_20_dc_m05", elo_blend_weight: 0.2, dixon_coles_rho: -0.05 },
+  { id: "elo_20_dc_m10", elo_blend_weight: 0.2, dixon_coles_rho: -0.1 },
+  { id: "elo_30_dc_m05", elo_blend_weight: 0.3, dixon_coles_rho: -0.05 },
+] as const;
+
+interface GlobalOwnerG3CandidateEvaluation {
+  candidate: GlobalOwnerG3ModelCandidate;
+  rows: ForecastRow[];
+  metrics: GlobalOwnerG3Metrics;
+  elo_coverage: number;
+}
+
 function evaluate(
   targets: HistoricalMatchRow[],
   history: HistoricalMatchRow[],
   marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
+  candidate: GlobalOwnerG3ModelCandidate = GLOBAL_OWNER_G3_MODEL_CANDIDATES[0]!,
 ): ForecastRow[] {
   const output: ForecastRow[] = [];
   for (const target of targets) {
@@ -1640,9 +1667,21 @@ function evaluate(
     );
     if (home.matches < 4 || away.matches < 4) continue;
 
-    const picks = calculatePoissonPicks(home, away, {
+    const eloSnapshot = candidate.elo_blend_weight > 0
+      ? calculateGlobalChronologicalEloSnapshot(target, priorHistory)
+      : null;
+    const modelOptions = {
       recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
-    }).filter((pick) => pick.market === "1X2");
+      ...(candidate.dixon_coles_rho == null ? {} : { dixon_coles_rho: candidate.dixon_coles_rho }),
+      ...(eloSnapshot == null || candidate.elo_blend_weight <= 0
+        ? {}
+        : {
+            elo_home_expectation: eloSnapshot.home_expectation,
+            elo_blend_weight: candidate.elo_blend_weight,
+          }),
+    };
+    const picks = calculatePoissonPicks(home, away, modelOptions)
+      .filter((pick) => pick.market === "1X2");
     const find = (selection: "1" | "X" | "2") =>
       picks.find((pick) => pick.selection === selection)?.probability;
     const p1 = find("1");
@@ -1807,6 +1846,28 @@ export function buildGlobalOwnerG3TemperatureShadowReport(
   };
 }
 
+export interface GlobalOwnerG3ModelExperimentReport {
+  status: "DEVELOPMENT_SELECTED" | "NO_VALID_CANDIDATE";
+  selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER";
+  candidate_count: number;
+  selected_candidate: string | null;
+  candidates: Array<{
+    id: string;
+    elo_blend_weight: number;
+    dixon_coles_rho: number | null;
+    development: GlobalOwnerG3Metrics;
+    development_elo_coverage: number;
+  }>;
+  selected_validation: GlobalOwnerG3Metrics | null;
+  selected_untouched_holdout: GlobalOwnerG3Metrics | null;
+  selected_validation_market: GlobalOwnerG3Metrics | null;
+  selected_untouched_holdout_market: GlobalOwnerG3Metrics | null;
+  selected_candidate_meets_unchanged_model_and_market_rules: boolean;
+  validation_used_for_selection: false;
+  untouched_holdout_used_for_selection: false;
+  applied_to_production: false;
+}
+
 export interface GlobalOwnerG3Report {
   gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
@@ -1816,6 +1877,7 @@ export interface GlobalOwnerG3Report {
   untouched_holdout: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
   temperature_calibration_shadow: GlobalOwnerG3TemperatureShadowReport;
   temperature_ece_shadow: GlobalOwnerG3TemperatureShadowReport;
+  elo_dixon_coles_shadow: GlobalOwnerG3ModelExperimentReport;
   market_implied_comparison: {
     status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
     sample: number;
@@ -1958,6 +2020,114 @@ export function buildGlobalOwnerG3Report(
   const development = evaluate(chronological.development, modelHistory, marketProbabilitiesByFixture);
   const validation = evaluate(chronological.validation, modelHistory, marketProbabilitiesByFixture);
   const holdout = evaluate(chronological.holdout, modelHistory, marketProbabilitiesByFixture);
+  // Predeclared shadow candidates are ranked on the development partition only.
+  // Validation and the untouched holdout are evaluated only after one candidate
+  // has been frozen; neither partition can influence candidate selection.
+  const candidateEvaluations: GlobalOwnerG3CandidateEvaluation[] =
+    GLOBAL_OWNER_G3_MODEL_CANDIDATES.map(candidate => {
+      const rows = candidate.id === "poisson_baseline"
+        ? development
+        : evaluate(chronological.development, modelHistory, new Map(), candidate);
+      let eloCoverage = 0;
+      if (candidate.elo_blend_weight > 0) {
+        for (const target of chronological.development) {
+          if (calculateGlobalChronologicalEloSnapshot(
+            target,
+            selectGlobalOwnerHistoryForTarget(target, modelHistory),
+          )) eloCoverage++;
+        }
+      }
+      return {
+        candidate,
+        rows,
+        metrics: calculateMetrics(rows, "model"),
+        elo_coverage: eloCoverage,
+      };
+    });
+  const comparableCandidates = candidateEvaluations.filter(item =>
+    item.metrics.log_loss != null && item.metrics.brier_score != null,
+  ).sort((left, right) =>
+    (left.metrics.log_loss! - right.metrics.log_loss!) ||
+    (left.metrics.brier_score! - right.metrics.brier_score!) ||
+    (left.candidate.elo_blend_weight - right.candidate.elo_blend_weight) ||
+    ((left.candidate.dixon_coles_rho ?? 0) - (right.candidate.dixon_coles_rho ?? 0)),
+  );
+  const selectedCandidate = comparableCandidates[0] ?? null;
+  const selectedValidationRows = selectedCandidate == null
+    ? []
+    : selectedCandidate.candidate.id === "poisson_baseline"
+      ? validation
+      : evaluate(chronological.validation, modelHistory, marketProbabilitiesByFixture, selectedCandidate.candidate);
+  const selectedHoldoutRows = selectedCandidate == null
+    ? []
+    : selectedCandidate.candidate.id === "poisson_baseline"
+      ? holdout
+      : evaluate(chronological.holdout, modelHistory, marketProbabilitiesByFixture, selectedCandidate.candidate);
+  const selectedValidationMetrics = selectedCandidate == null
+    ? null
+    : calculateMetrics(selectedValidationRows, "model");
+  const selectedHoldoutMetrics = selectedCandidate == null
+    ? null
+    : calculateMetrics(selectedHoldoutRows, "model");
+  const selectedValidationMarket = selectedCandidate == null
+    ? null
+    : calculateMetrics(selectedValidationRows, "market");
+  const selectedHoldoutMarket = selectedCandidate == null
+    ? null
+    : calculateMetrics(selectedHoldoutRows, "market");
+  const enoughShadowSamples =
+    selectedValidationMetrics != null &&
+    selectedHoldoutMetrics != null &&
+    selectedValidationMetrics.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    selectedHoldoutMetrics.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
+  const selectedCandidateMeetsRules = Boolean(
+    enoughShadowSamples &&
+    selectedValidationMetrics?.brier_score != null &&
+    selectedHoldoutMetrics?.brier_score != null &&
+    selectedValidationMetrics.log_loss != null &&
+    selectedHoldoutMetrics.log_loss != null &&
+    selectedValidationMetrics.top_label_ece != null &&
+    selectedHoldoutMetrics.top_label_ece != null &&
+    validationBaseline.brier_score != null && holdoutBaseline.brier_score != null &&
+    validationBaseline.log_loss != null && holdoutBaseline.log_loss != null &&
+    validationBaseline.top_label_ece != null && holdoutBaseline.top_label_ece != null &&
+    selectedValidationMarket?.brier_score != null && selectedHoldoutMarket?.brier_score != null &&
+    selectedValidationMarket.log_loss != null && selectedHoldoutMarket.log_loss != null &&
+    selectedValidationMarket.top_label_ece != null && selectedHoldoutMarket.top_label_ece != null &&
+    selectedValidationMetrics.brier_score <= validationBaseline.brier_score + 0.01 &&
+    selectedHoldoutMetrics.brier_score <= holdoutBaseline.brier_score + 0.01 &&
+    selectedValidationMetrics.log_loss <= validationBaseline.log_loss + 0.02 &&
+    selectedHoldoutMetrics.log_loss <= holdoutBaseline.log_loss + 0.02 &&
+    selectedValidationMetrics.top_label_ece <= validationBaseline.top_label_ece + 0.03 &&
+    selectedHoldoutMetrics.top_label_ece <= holdoutBaseline.top_label_ece + 0.03 &&
+    selectedValidationMetrics.brier_score <= selectedValidationMarket.brier_score + 0.01 &&
+    selectedHoldoutMetrics.brier_score <= selectedHoldoutMarket.brier_score + 0.01 &&
+    selectedValidationMetrics.log_loss <= selectedValidationMarket.log_loss + 0.02 &&
+    selectedHoldoutMetrics.log_loss <= selectedHoldoutMarket.log_loss + 0.02 &&
+    selectedValidationMetrics.top_label_ece <= selectedValidationMarket.top_label_ece + 0.03 &&
+    selectedHoldoutMetrics.top_label_ece <= selectedHoldoutMarket.top_label_ece + 0.03
+  );
+  const eloDixonColesShadow: GlobalOwnerG3ModelExperimentReport = {
+    status: selectedCandidate ? "DEVELOPMENT_SELECTED" : "NO_VALID_CANDIDATE",
+    selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER",
+    candidate_count: candidateEvaluations.length,
+    selected_candidate: selectedCandidate?.candidate.id ?? null,
+    candidates: candidateEvaluations.map(item => ({
+      id: item.candidate.id,
+      elo_blend_weight: item.candidate.elo_blend_weight,
+      dixon_coles_rho: item.candidate.dixon_coles_rho,
+      development: item.metrics,
+      development_elo_coverage: item.elo_coverage,
+    })),
+    selected_validation: selectedValidationMetrics,
+    selected_untouched_holdout: selectedHoldoutMetrics,
+    selected_validation_market: selectedValidationMarket,
+    selected_untouched_holdout_market: selectedHoldoutMarket,
+    selected_candidate_meets_unchanged_model_and_market_rules: selectedCandidateMeetsRules,
+    validation_used_for_selection: false,
+    untouched_holdout_used_for_selection: false,
+    applied_to_production: false,
+  };
   const temperatureCalibrationShadow = buildGlobalOwnerG3TemperatureShadowReport(
     development,
     validation,
@@ -2038,6 +2208,7 @@ export function buildGlobalOwnerG3Report(
     },
     temperature_calibration_shadow: temperatureCalibrationShadow,
     temperature_ece_shadow: temperatureEceShadow,
+    elo_dixon_coles_shadow: eloDixonColesShadow,
     market_implied_comparison: {
       status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
       sample: marketComparisonSample,
