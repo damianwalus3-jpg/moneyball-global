@@ -1,5 +1,5 @@
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
-import { teamNamesMatch } from "./api-football-team-matching";
+import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
 
 export interface HistoricalMatchRow {
   id: string;
@@ -29,6 +29,117 @@ export interface RecentTeamGame {
   expected_goals_against: number | null;
   result: "W" | "D" | "L";
   source_type?: "OWNER_VERIFIED" | "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
+}
+
+export interface GlobalChronologicalEloSnapshot {
+  home_expectation: number;
+  home_rating: number;
+  away_rating: number;
+  home_matches: number;
+  away_matches: number;
+  prior_league_matches: number;
+}
+
+/**
+ * Build a domestic GLOBAL Elo snapshot from same-country, same-competition
+ * results strictly before the target kickoff. No future target/holdout result
+ * can influence the rating. The defaults mirror the established Elo shadow
+ * used by the EUROPA engine (1500 initial, K=20, +60 home advantage).
+ */
+export function calculateGlobalChronologicalEloSnapshot(
+  target: Pick<HistoricalMatchRow, "country" | "competition" | "home_team" | "away_team" | "kickoff_at">,
+  history: readonly HistoricalMatchRow[],
+  options: {
+    initial_rating?: number;
+    k_factor?: number;
+    home_advantage?: number;
+    minimum_prior_matches_per_team?: number;
+  } = {},
+): GlobalChronologicalEloSnapshot | null {
+  const canonical = (value: unknown) => String(value ?? "")
+    .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim().replace(/\\s+/g, " ");
+  const country = canonical(target.country);
+  const competition = canonical(target.competition);
+  const homeKey = normalizeTeamName(String(target.home_team ?? ""));
+  const awayKey = normalizeTeamName(String(target.away_team ?? ""));
+  const cutoff = Date.parse(String(target.kickoff_at ?? ""));
+  if (!country || !competition || !homeKey || !awayKey || homeKey === awayKey || !Number.isFinite(cutoff)) {
+    return null;
+  }
+
+  const initialRating = Number.isFinite(options.initial_rating)
+    ? Math.max(100, Math.min(3000, Number(options.initial_rating)))
+    : 1500;
+  const kFactor = Number.isFinite(options.k_factor)
+    ? Math.max(1, Math.min(100, Number(options.k_factor)))
+    : 20;
+  const homeAdvantage = Number.isFinite(options.home_advantage)
+    ? Math.max(-100, Math.min(200, Number(options.home_advantage)))
+    : 60;
+  const minimumMatches = Number.isSafeInteger(options.minimum_prior_matches_per_team)
+    ? Math.max(1, Math.min(30, Number(options.minimum_prior_matches_per_team)))
+    : 4;
+
+  const unique = new Map<string, HistoricalMatchRow>();
+  for (const row of history) {
+    const id = String(row.id ?? "").trim();
+    const rowKickoff = Date.parse(String(row.kickoff_at ?? ""));
+    if (!id || !Number.isFinite(rowKickoff) || rowKickoff >= cutoff ||
+        canonical(row.country) !== country || canonical(row.competition) !== competition ||
+        !Number.isSafeInteger(row.home_score) || Number(row.home_score) < 0 ||
+        !Number.isSafeInteger(row.away_score) || Number(row.away_score) < 0) continue;
+    const rowHome = normalizeTeamName(String(row.home_team ?? ""));
+    const rowAway = normalizeTeamName(String(row.away_team ?? ""));
+    if (!rowHome || !rowAway || rowHome === rowAway) continue;
+    unique.set(id, row);
+  }
+
+  const ordered = [...unique.values()].sort((a, b) =>
+    Date.parse(String(a.kickoff_at)) - Date.parse(String(b.kickoff_at)) ||
+    String(a.id).localeCompare(String(b.id))
+  );
+  const ratings = new Map<string, { rating: number; matches: number }>();
+  const getTeam = (key: string) => {
+    const existing = ratings.get(key);
+    if (existing) return existing;
+    const created = { rating: initialRating, matches: 0 };
+    ratings.set(key, created);
+    return created;
+  };
+
+  let priorLeagueMatches = 0;
+  for (const row of ordered) {
+    const rowHome = normalizeTeamName(String(row.home_team ?? ""));
+    const rowAway = normalizeTeamName(String(row.away_team ?? ""));
+    const home = getTeam(rowHome);
+    const away = getTeam(rowAway);
+    const expectedHome = 1 / (1 + Math.pow(10, -((home.rating + homeAdvantage - away.rating) / 400)));
+    const homeScore = Number(row.home_score);
+    const awayScore = Number(row.away_score);
+    const actualHome = homeScore > awayScore ? 1 : homeScore === awayScore ? 0.5 : 0;
+    const change = kFactor * (actualHome - expectedHome);
+    home.rating += change;
+    away.rating -= change;
+    home.matches++;
+    away.matches++;
+    priorLeagueMatches++;
+  }
+
+  const home = ratings.get(homeKey);
+  const away = ratings.get(awayKey);
+  if (!home || !away || home.matches < minimumMatches || away.matches < minimumMatches) return null;
+  const homeExpectation = 1 /
+    (1 + Math.pow(10, -((home.rating + homeAdvantage - away.rating) / 400)));
+  if (!Number.isFinite(homeExpectation) || homeExpectation <= 0 || homeExpectation >= 1) return null;
+  return {
+    home_expectation: homeExpectation,
+    home_rating: home.rating,
+    away_rating: away.rating,
+    home_matches: home.matches,
+    away_matches: away.matches,
+    prior_league_matches: priorLeagueMatches,
+  };
 }
 
 export interface TeamFormSummary {
