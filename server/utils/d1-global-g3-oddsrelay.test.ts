@@ -4,12 +4,15 @@ import {
   buildOddsRelayEventStateParams,
   diagnoseOddsRelayG3ClosingMarkets,
   diagnoseOddsRelayG3ClosingEventMatches,
+  filterOddsRelayGlobalFallbackTargets,
   getOddsRelayG3EventStateWindow,
   isCurrentOddsRelayG3Plan,
   splitOddsRelayG3EventStateWindow,
   matchOddsRelayG3SportKeys,
+  migrateOddsRelayG3PlanProgressV5,
   ODDSRELAY_G3_PLAN_VERSION,
   oddsRelayEventMatchesG3Target,
+  oddsRelayGlobalFallbackEventStateMatchesG3Target,
   withOddsRelayG3ImportLease,
   oddsRelayEventStateMatchesG3Target,
   parseOddsRelayG3ClosingEvents,
@@ -40,7 +43,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
       imported_rows: 12,
       updated_at: "2026-12-29T16:30:00.000Z",
       last_id: JSON.stringify({
-        version: 4,
+        version: 5,
         owner_id: "owner-secret",
         phase: "import",
         archive_from: "2026-11-16",
@@ -67,6 +70,10 @@ describe("OddsRelay GLOBAL historical importer", () => {
           closing_market_diagnostics: {
             events_with_bookmakers: 4,
             bookmakers_seen: 5,
+            bookmakers_with_provider_key: 4,
+            bookmakers_with_title: 5,
+            bookmakers_with_derived_key: 1,
+            bookmakers_without_usable_identity: 0,
             bookmakers_with_h2h: 4,
             h2h_markets_seen: 4,
             outcomes_seen: 12,
@@ -103,7 +110,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(current).toMatchObject({
       status: "running",
       phase: "import",
-      plan_version: 4,
+      plan_version: 5,
       plan_current: true,
       targets_total: 525,
       jobs_total: 2,
@@ -122,6 +129,10 @@ describe("OddsRelay GLOBAL historical importer", () => {
       closing_market_diagnostics: {
         events_with_bookmakers: 4,
         bookmakers_seen: 5,
+        bookmakers_with_provider_key: 4,
+        bookmakers_with_title: 5,
+        bookmakers_with_derived_key: 1,
+        bookmakers_without_usable_identity: 0,
         h2h_markets_with_complete_timed_triplets: 4,
       },
       tokens_spent: 150,
@@ -151,7 +162,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
   });
 
   it("rebuilds plans created before the corrected OddsRelay event-state mapping", () => {
-    expect(ODDSRELAY_G3_PLAN_VERSION).toBe(4);
+    expect(ODDSRELAY_G3_PLAN_VERSION).toBe(5);
     expect(isCurrentOddsRelayG3Plan({
       version: 2,
       owner_id: "owner-1",
@@ -166,12 +177,220 @@ describe("OddsRelay GLOBAL historical importer", () => {
       version: 4,
       owner_id: "owner-1",
       phase: "import",
+    }, "owner-1")).toBe(false);
+    expect(isCurrentOddsRelayG3Plan({
+      version: 5,
+      owner_id: "owner-1",
+      phase: "import",
     }, "owner-1")).toBe(true);
     expect(isCurrentOddsRelayG3Plan({
-      version: 4,
+      version: 5,
       owner_id: "another-owner",
       phase: "import",
     }, "owner-1")).toBe(false);
+  });
+
+  it("matches the separate Global event-state feed only by exact teams, competition and kickoff", () => {
+    const event = {
+      id: "global-event-1",
+      sport_key: "soccer_ghana_premier_league",
+      competition_key: "soccer_ghana_premier_league",
+      sport_title: "Ghana Premier League",
+      country: "Ghana",
+      home_team: "Asante Kotoko FC",
+      away_team: "Hearts of Oak",
+      commence_time: target.kickoff_at,
+    };
+    expect(oddsRelayGlobalFallbackEventStateMatchesG3Target(event, target)).toBe(true);
+    expect(oddsRelayGlobalFallbackEventStateMatchesG3Target(
+      { ...event, away_team: "Accra Lions" }, target,
+    )).toBe(false);
+    expect(oddsRelayGlobalFallbackEventStateMatchesG3Target(
+      { ...event, competition_key: "soccer_ghana_fa_cup", sport_title: "Ghana FA Cup" }, target,
+    )).toBe(false);
+    expect(oddsRelayGlobalFallbackEventStateMatchesG3Target(
+      { ...event, commence_time: "2026-12-12T20:01:00.000Z" }, target,
+    )).toBe(false);
+    expect(oddsRelayGlobalFallbackEventStateMatchesG3Target(
+      { ...event, country: "South Africa", competition_key: "soccer_premier_league", sport_title: "Premier League" },
+      target,
+    )).toBe(false);
+  });
+
+  it("does not resend Global fallback requests for targets already priced locally", () => {
+    const first = { ...target, id: "covered" };
+    const second = { ...target, id: "uncovered" };
+    expect(filterOddsRelayGlobalFallbackTargets(
+      [first, second],
+      ["covered"],
+    ).map(item => item.id)).toEqual(["uncovered"]);
+    expect(filterOddsRelayGlobalFallbackTargets(
+      [first, second],
+      ["covered", "uncovered"],
+    )).toEqual([]);
+  });
+
+  it("migrates completed v4 local jobs and paid token totals into the v5 Global fallback plan", () => {
+    const next = {
+      version: 5,
+      owner_id: "owner-1",
+      phase: "import",
+      job_cursor: 0,
+      targets_with_quotes: [],
+      targets_with_complete_triplets: [],
+      jobs: [
+        {
+          region: "gh",
+          date: "2026-12-12",
+          sport_keys: ["soccer_ghana_premier_league"],
+          targets: [{ id: "target-1" }],
+          cursor: null,
+          complete: false,
+          pages: 0,
+          is_fallback: false,
+        },
+        {
+          region: "global",
+          date: "2026-12-12",
+          sport_keys: ["soccer_ghana_premier_league"],
+          targets: [{ id: "target-1" }],
+          cursor: null,
+          complete: false,
+          pages: 0,
+          is_fallback: true,
+          fallback_targets_filtered: false,
+        },
+      ],
+      stats: {
+        quote_requests: 0,
+        priced_requests: 0,
+        tokens_spent: 0,
+        tokens_remaining: null,
+        pages_fetched: 0,
+        events_seen: 0,
+        events_matched: 0,
+        unmatched_events: 0,
+        ambiguous_events: 0,
+        closing_events_with_id: 0,
+        closing_events_with_event_id_alias: 0,
+        closing_events_with_sport_key: 0,
+        closing_events_matching_provider_event_id: 0,
+        closing_events_matching_id_and_sport_key: 0,
+        closing_events_matching_id_sport_and_teams: 0,
+        closing_events_matching_full_identity: 0,
+        closing_market_diagnostics: { events_with_bookmakers: 0 },
+        quotes_saved: 0,
+        complete_bookmaker_triplets: 0,
+        invalid_closing_markets: 0,
+        provider_errors: 0,
+        discovery_requests: 20,
+        discovery_events_seen: 100,
+        discovery_target_links: 10,
+        discovery_window_splits: 1,
+        global_fallback_targets_mapped: 1,
+        global_fallback_events_seen: 50,
+      },
+    };
+    const previous = {
+      version: 4,
+      owner_id: "owner-1",
+      phase: "import",
+      job_cursor: 1,
+      targets_with_quotes: ["target-1"],
+      targets_with_complete_triplets: ["target-1"],
+      jobs: [{
+        region: "gh",
+        date: "2026-12-12",
+        sport_keys: ["soccer_ghana_premier_league"],
+        targets: [{ id: "target-1" }],
+        cursor: "saved-cursor",
+        complete: true,
+        pages: 3,
+      }],
+      stats: {
+        quote_requests: 3,
+        priced_requests: 3,
+        tokens_spent: 2000,
+        tokens_remaining: 48050,
+        pages_fetched: 3,
+        events_seen: 22,
+        events_matched: 0,
+        unmatched_events: 13,
+        ambiguous_events: 0,
+        closing_events_with_id: 22,
+        closing_events_with_event_id_alias: 0,
+        closing_events_with_sport_key: 22,
+        closing_events_matching_provider_event_id: 22,
+        closing_events_matching_id_and_sport_key: 22,
+        closing_events_matching_id_sport_and_teams: 22,
+        closing_events_matching_full_identity: 22,
+        closing_market_diagnostics: { events_with_bookmakers: 0 },
+        quotes_saved: 0,
+        complete_bookmaker_triplets: 0,
+        invalid_closing_markets: 0,
+        provider_errors: 0,
+        discovery_requests: 142,
+        discovery_events_seen: 133443,
+        discovery_target_links: 43,
+        discovery_window_splits: 1,
+      },
+    };
+    const migrated = migrateOddsRelayG3PlanProgressV5(next, previous);
+    const jobs = migrated["jobs"] as Array<Record<string, unknown>>;
+    expect(jobs[0]).toMatchObject({
+      cursor: "saved-cursor",
+      complete: true,
+      pages: 3,
+    });
+    expect(jobs[1]).toMatchObject({
+      is_fallback: true,
+      fallback_targets_filtered: false,
+      complete: false,
+    });
+    expect(migrated).toMatchObject({
+      job_cursor: 1,
+      phase: "import",
+      targets_with_quotes: ["target-1"],
+      targets_with_complete_triplets: ["target-1"],
+    });
+    expect(migrated["stats"]).toMatchObject({
+      tokens_spent: 2000,
+      tokens_remaining: 48050,
+      pages_fetched: 3,
+      events_seen: 22,
+      discovery_requests: 162,
+      discovery_events_seen: 133543,
+      global_fallback_targets_mapped: 1,
+      global_fallback_events_seen: 50,
+    });
+
+    const replayNext = structuredClone(next);
+    const replayPrevious = structuredClone(previous) as Record<string, unknown>;
+    const replayStats = replayPrevious["stats"] as Record<string, unknown>;
+    replayStats["closing_market_diagnostics"] = {
+      events_with_bookmakers: 4,
+      h2h_markets_with_complete_timed_triplets: 31,
+    };
+    const replayed = migrateOddsRelayG3PlanProgressV5(replayNext, replayPrevious);
+    const replayJobs = replayed["jobs"] as Array<Record<string, unknown>>;
+    expect(replayed).toMatchObject({
+      local_pages_replayed_for_parser_fix: true,
+      job_cursor: 0,
+      phase: "import",
+      stats: {
+        tokens_spent: 2000,
+        tokens_remaining: 48050,
+      },
+    });
+    expect(replayJobs[0]).toMatchObject({
+      cursor: null,
+      complete: false,
+      pages: 0,
+    });
+    expect(replayJobs[1]).toMatchObject({
+      is_fallback: true,
+      complete: false,
+    });
   });
 
   it("uses only a region explicitly available to the key", () => {
@@ -381,6 +600,10 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(diagnoseOddsRelayG3ClosingMarkets([event], [target])).toMatchObject({
       events_with_bookmakers: 1,
       bookmakers_seen: 1,
+      bookmakers_with_provider_key: 1,
+      bookmakers_with_title: 1,
+      bookmakers_with_derived_key: 0,
+      bookmakers_without_usable_identity: 0,
       bookmakers_with_h2h: 1,
       h2h_markets_seen: 1,
       outcomes_seen: 3,
@@ -431,6 +654,52 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(parsed.quotes[0]?.closing_batch_id).toContain("event-1");
     expect(parsed.quotes[0]?.provider_commence_time).toBe(target.kickoff_at);
     expect(parsed.invalid_markets).toBe(0);
+  });
+
+  it("derives a stable bookmaker key from the provider's real name when key is omitted", () => {
+    const event = {
+      id: "event-bookmaker-name-only",
+      sport_key: "soccer_ghana_premier_league",
+      home_team: "Asante Kotoko FC",
+      away_team: "Hearts of Oak",
+      commence_time: target.kickoff_at,
+      bookmakers: [{
+        name: "Betway Ghana",
+        markets: [{
+          key: "h2h",
+          outcomes: [
+            { name: "Asante Kotoko", close_price: 2.2, close_at: "2026-12-12T14:00:00Z", first_seen: "2026-12-12T00:00:00Z" },
+            { name: "Draw", close_price: 3.0, close_at: "2026-12-12T14:01:00Z", first_seen: "2026-12-12T00:00:00Z" },
+            { name: "Hearts of Oak", close_price: 3.3, close_at: "2026-12-12T14:00:30Z", first_seen: "2026-12-12T00:00:00Z" },
+          ],
+        }],
+      }],
+    };
+    const diagnostics = diagnoseOddsRelayG3ClosingMarkets([event], [target]);
+    expect(diagnostics).toMatchObject({
+      bookmakers_seen: 1,
+      bookmakers_with_provider_key: 0,
+      bookmakers_with_title: 1,
+      bookmakers_with_derived_key: 1,
+      bookmakers_without_usable_identity: 0,
+    });
+    const parsed = parseOddsRelayG3ClosingEvents([event], [target]);
+    expect(parsed.complete_triplets).toBe(1);
+    expect(parsed.quotes).toHaveLength(3);
+    expect(parsed.quotes[0]).toMatchObject({
+      bookmaker: "Betway Ghana",
+      bookmaker_key: "betway_ghana",
+    });
+
+    const noIdentity = {
+      ...event,
+      bookmakers: [{
+        markets: event.bookmakers[0]!.markets,
+      }],
+    };
+    expect(diagnoseOddsRelayG3ClosingMarkets([noIdentity], [target]).bookmakers_without_usable_identity)
+      .toBe(1);
+    expect(parseOddsRelayG3ClosingEvents([noIdentity], [target]).quotes).toHaveLength(0);
   });
 
   it("rejects a closing quote after kickoff and incomplete triplets", () => {

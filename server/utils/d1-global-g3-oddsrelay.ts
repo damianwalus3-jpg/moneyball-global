@@ -11,7 +11,7 @@ export const ODDSRELAY_G3_MAX_STEP_TOKEN_SPEND = 1000;
 export const ODDSRELAY_G3_MAX_PAGES_PER_STEP = 6;
 export const ODDSRELAY_G3_PAGE_LIMIT = 50;
 export const ODDSRELAY_G3_DATASET_PREFIX = "oddsrelay_g3_history_v1:";
-export const ODDSRELAY_G3_PLAN_VERSION = 4;
+export const ODDSRELAY_G3_PLAN_VERSION = 5;
 
 export interface OddsRelayG3Target {
   id: string;
@@ -35,6 +35,10 @@ export interface OddsRelayG3Target {
 interface OddsRelayG3Job {
   region: string;
   date: string;
+  /** True when this is the second-pass global bookmaker feed for a local-region target. */
+  is_fallback?: boolean;
+  /** Set once the fallback target list has been filtered against local complete triplets. */
+  fallback_targets_filtered?: boolean;
   sport_keys: string[];
   targets: OddsRelayG3Target[];
   cursor: string | null;
@@ -43,7 +47,7 @@ interface OddsRelayG3Job {
 }
 
 interface OddsRelayG3Plan {
-  version: 4;
+  version: 5;
   owner_id: string;
   created_at: string;
   updated_at: string;
@@ -56,6 +60,8 @@ interface OddsRelayG3Plan {
   eligible_targets_total: number;
   targets_with_sport_keys: number;
   targets_unmapped: number;
+  global_fallback_targets_total: number;
+  local_pages_replayed_for_parser_fix?: boolean;
   jobs: OddsRelayG3Job[];
   job_cursor: number;
   targets_with_quotes: string[];
@@ -86,6 +92,8 @@ interface OddsRelayG3Plan {
     discovery_events_seen: number;
     discovery_target_links: number;
     discovery_window_splits: number;
+    global_fallback_targets_mapped: number;
+    global_fallback_events_seen: number;
   };
   last_step_at: string | null;
   last_step_reason: string | null;
@@ -287,6 +295,61 @@ export function oddsRelayEventStateMatchesG3Target(
     Math.abs(eventKickoff - targetKickoff) <= toleranceMs;
 }
 
+/**
+ * The Global board is a separate bookmaker pool. Its event-state records can
+ * use a shared sport key rather than a country-specific competition key, so
+ * identify the target using the exact ordered teams and kickoff plus all
+ * meaningful competition tokens present in the event metadata.
+ */
+export function oddsRelayGlobalFallbackEventStateMatchesG3Target(
+  event: unknown,
+  target: OddsRelayG3Target,
+  toleranceMs = 4 * 60 * 60 * 1000,
+): boolean {
+  const row = object(event);
+  if (!row) return false;
+  const sportKey = String(row["sport_key"] ?? "").trim();
+  if (!sportKey.startsWith("soccer")) return false;
+  if (!teamNamesMatch(target.home_team, row["home_team"]) ||
+      !teamNamesMatch(target.away_team, row["away_team"])) return false;
+
+  // competition_key is the authoritative league identity in OddsRelay's
+  // event-state register. sport_key may cover multiple competitions; do not
+  // let a broader sport key override a conflicting competition key.
+  const competitionKey = String(row["competition_key"] ?? "").trim();
+  const competitionSource = competitionKey
+    ? competitionKey.replace(/_/g, " ")
+    : String(row["sport_title"] ?? row["competition"] ?? row["competition_title"] ??
+      row["league"] ?? row["league_name"] ?? row["title"] ?? row["name"] ?? "");
+  const competitionText = normalized(competitionSource);
+  const tokens = competitionTokens(target.competition);
+  if (!tokens.length || !tokens.every(token => competitionText.includes(token))) return false;
+
+  const targetCountry = normalized(target.country);
+  const eventCountry = normalized(row["country"] ?? row["country_name"]);
+  if (eventCountry && targetCountry && eventCountry !== targetCountry) {
+    const targetCode = COUNTRY_REGION[targetCountry];
+    const countryEvidence = normalized(competitionSource);
+    const targetCountryTokens = competitionTokens(target.country);
+    const sameCountryEvidence = targetCountryTokens.some(token => countryEvidence.includes(token)) ||
+      Boolean(targetCode && countryEvidence.includes(targetCode));
+    if (!sameCountryEvidence) return false;
+  }
+
+  const eventKickoff = Date.parse(String(row["commence_time"] ?? ""));
+  const targetKickoff = Date.parse(target.kickoff_at);
+  return Number.isFinite(eventKickoff) && Number.isFinite(targetKickoff) &&
+    Math.abs(eventKickoff - targetKickoff) <= toleranceMs;
+}
+
+export function filterOddsRelayGlobalFallbackTargets(
+  targets: readonly OddsRelayG3Target[],
+  targetsWithCompleteTriplets: readonly string[],
+): OddsRelayG3Target[] {
+  const covered = new Set(targetsWithCompleteTriplets);
+  return targets.filter(target => !covered.has(target.id));
+}
+
 export function oddsRelayEventMatchesG3Target(
   event: unknown,
   target: OddsRelayG3Target,
@@ -419,6 +482,10 @@ function selectionForOddsRelayOutcome(name: unknown, target: OddsRelayG3Target):
 export interface OddsRelayG3ClosingMarketDiagnostics {
   events_with_bookmakers: number;
   bookmakers_seen: number;
+  bookmakers_with_provider_key: number;
+  bookmakers_with_title: number;
+  bookmakers_with_derived_key: number;
+  bookmakers_without_usable_identity: number;
   bookmakers_with_h2h: number;
   h2h_markets_seen: number;
   outcomes_seen: number;
@@ -451,6 +518,10 @@ export function diagnoseOddsRelayG3ClosingMarkets(
   const d: OddsRelayG3ClosingMarketDiagnostics = {
     events_with_bookmakers: 0,
     bookmakers_seen: 0,
+    bookmakers_with_provider_key: 0,
+    bookmakers_with_title: 0,
+    bookmakers_with_derived_key: 0,
+    bookmakers_without_usable_identity: 0,
     bookmakers_with_h2h: 0,
     h2h_markets_seen: 0,
     outcomes_seen: 0,
@@ -487,6 +558,17 @@ export function diagnoseOddsRelayG3ClosingMarkets(
       const bookmaker = object(rawBookmaker);
       if (!bookmaker) continue;
       d.bookmakers_seen++;
+      const rawBookmakerKey = String(
+        bookmaker["key"] ?? bookmaker["bookmaker_key"] ?? bookmaker["id"] ?? "",
+      ).trim();
+      const rawBookmakerTitle = String(
+        bookmaker["title"] ?? bookmaker["bookmaker_title"] ??
+        bookmaker["name"] ?? bookmaker["bookmaker_name"] ?? "",
+      ).trim();
+      if (rawBookmakerKey) d.bookmakers_with_provider_key++;
+      if (rawBookmakerTitle) d.bookmakers_with_title++;
+      if (!rawBookmakerKey && rawBookmakerTitle) d.bookmakers_with_derived_key++;
+      if (!rawBookmakerKey && !rawBookmakerTitle) d.bookmakers_without_usable_identity++;
       const h2hMarkets = array(bookmaker["markets"]).filter(rawMarket => {
         const market = object(rawMarket);
         return market && String(market["key"] ?? "").trim().toLowerCase() === "h2h";
@@ -617,8 +699,17 @@ export function parseOddsRelayG3ClosingEvents(
     for (const bookmakerRaw of array(event["bookmakers"])) {
       const bookmaker = object(bookmakerRaw);
       if (!bookmaker) continue;
-      const bookmakerKey = String(bookmaker["key"] ?? bookmaker["id"] ?? "").trim();
-      const bookmakerTitle = String(bookmaker["title"] ?? bookmaker["name"] ?? "").trim();
+      const rawBookmakerKey = String(
+        bookmaker["key"] ?? bookmaker["bookmaker_key"] ?? bookmaker["id"] ?? "",
+      ).trim();
+      const bookmakerTitle = String(
+        bookmaker["title"] ?? bookmaker["bookmaker_title"] ??
+        bookmaker["name"] ?? bookmaker["bookmaker_name"] ?? rawBookmakerKey,
+      ).trim();
+      // Some historical Global/region rows carry the real bookmaker name
+      // but omit its key. Derive a stable key from that provider-owned name;
+      // never invent a provider or accept an outcome with no bookmaker ID/name.
+      const bookmakerKey = rawBookmakerKey || (bookmakerTitle ? regionSlug(bookmakerTitle) : "");
       if (!bookmakerKey || !bookmakerTitle) continue;
       for (const marketRaw of array(bookmaker["markets"])) {
         const market = object(marketRaw);
@@ -804,6 +895,144 @@ async function readPreviousOddsRelayTokenSpend(
   }
 }
 
+async function readPreviousOddsRelayPlan(
+  db: D1DatabaseBinding,
+  ownerId: string,
+): Promise<JsonRecord | null> {
+  const row = await db.prepare(
+    "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+  ).bind(dataset(ownerId)).first<{ last_id: string | null }>();
+  try {
+    const parsed: unknown = JSON.parse(String(row?.last_id ?? "null"));
+    const plan = object(parsed);
+    return plan?.["owner_id"] === ownerId ? plan : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Carry forward already-paid local closing pages when rebuilding a v4 plan
+ * with the extra Global pass. A job is resumed only when its target IDs and
+ * actual sport keys are byte-for-byte the same, so a cursor can never be
+ * applied to a different provider query.
+ */
+export function migrateOddsRelayG3PlanProgressV5(
+  next: Record<string, unknown>,
+  previousValue: unknown,
+): Record<string, unknown> {
+  const previous = object(previousValue);
+  if (!previous || previous["version"] !== 4 || previous["owner_id"] !== next["owner_id"]) {
+    return next;
+  }
+
+  const nextJobs = array(next["jobs"]).map(object).filter((job): job is JsonRecord => job !== null);
+  const oldJobs = array(previous["jobs"]).map(object).filter((job): job is JsonRecord => job !== null);
+  const previousStats = object(previous["stats"]) ?? {};
+  const previousMarketDiagnostics = object(previousStats["closing_market_diagnostics"]) ?? {};
+  const replayLocalPagesForParserFix =
+    Number(previousStats["quotes_saved"] ?? 0) === 0 &&
+    Number(previousStats["events_matched"] ?? 0) === 0 &&
+    Number(previousMarketDiagnostics["h2h_markets_with_complete_timed_triplets"] ?? 0) > 0;
+  if (replayLocalPagesForParserFix) {
+    // v4 observed complete, source-timestamped markets but wrote no rows.
+    // Re-fetch its local pages under the corrected bookmaker identity parser;
+    // quote=true and the existing step cap/reserve still guard every page.
+    next["local_pages_replayed_for_parser_fix"] = true;
+  }
+  const oldByKey = new Map<string, JsonRecord>();
+  for (const job of oldJobs) {
+    const key = String(job["region"] ?? "") + "|" + String(job["date"] ?? "");
+    oldByKey.set(key, job);
+  }
+
+  for (const job of nextJobs) {
+    if (job["is_fallback"] === true) continue;
+    const key = String(job["region"] ?? "") + "|" + String(job["date"] ?? "");
+    const old = oldByKey.get(key);
+    if (!old || old["is_fallback"] === true) continue;
+    const ids = (value: unknown) => array(value).map(item => String(object(item)?.["id"] ?? ""));
+    const nextIds = ids(job["targets"]).sort();
+    const oldIds = ids(old["targets"]).sort();
+    const nextSports = array(job["sport_keys"]).map(String).sort();
+    const oldSports = array(old["sport_keys"]).map(String).sort();
+    if (nextIds.length !== oldIds.length ||
+        nextIds.some((id, index) => id !== oldIds[index]) ||
+        nextSports.length !== oldSports.length ||
+        nextSports.some((sport, index) => sport !== oldSports[index])) continue;
+    if (replayLocalPagesForParserFix) {
+      // Reset each matching primary job for one safe replay through the
+      // corrected parser; every page remains quote-priced and budget-limited.
+      job["cursor"] = null;
+      job["complete"] = false;
+      job["pages"] = 0;
+      continue;
+    }
+    job["cursor"] = typeof old["cursor"] === "string" ? old["cursor"] : null;
+    job["complete"] = old["complete"] === true;
+    job["pages"] = Math.max(0, Number(old["pages"] ?? 0));
+  }
+
+  const oldStats = object(previous["stats"]) ?? {};
+  const nextStats = object(next["stats"]) ?? {};
+  const numeric = (value: unknown) => {
+    const n = Number(value ?? 0);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  const additiveKeys = [
+    "quote_requests", "priced_requests", "pages_fetched", "events_seen",
+    "events_matched", "unmatched_events", "ambiguous_events",
+    "closing_events_with_id", "closing_events_with_event_id_alias",
+    "closing_events_with_sport_key", "closing_events_matching_provider_event_id",
+    "closing_events_matching_id_and_sport_key",
+    "closing_events_matching_id_sport_and_teams",
+    "closing_events_matching_full_identity", "quotes_saved",
+    "complete_bookmaker_triplets", "invalid_closing_markets", "provider_errors",
+  ];
+  for (const key of additiveKeys) nextStats[key] = numeric(oldStats[key]) + numeric(nextStats[key]);
+  for (const key of ["tokens_spent", "tokens_remaining"] as const) {
+    if (oldStats[key] != null) {
+      nextStats[key] = key === "tokens_spent"
+        ? Math.max(numeric(oldStats[key]), numeric(nextStats[key]))
+        : numeric(oldStats[key]);
+    }
+  }
+
+  // Free discovery is rerun to build the new Global fallback; retain the
+  // historical counters and add this new pass rather than hiding its work.
+  for (const key of [
+    "discovery_requests", "discovery_events_seen",
+    "discovery_target_links", "discovery_window_splits",
+  ]) {
+    nextStats[key] = numeric(oldStats[key]) + numeric(nextStats[key]);
+  }
+  for (const key of ["global_fallback_targets_mapped", "global_fallback_events_seen"]) {
+    nextStats[key] = numeric(nextStats[key]);
+  }
+
+  const oldMarket = object(oldStats["closing_market_diagnostics"]) ?? {};
+  const nextMarket = object(nextStats["closing_market_diagnostics"]) ?? {};
+  const market: JsonRecord = {};
+  for (const key of new Set([...Object.keys(oldMarket), ...Object.keys(nextMarket)])) {
+    market[key] = numeric(oldMarket[key]) + numeric(nextMarket[key]);
+  }
+  nextStats["closing_market_diagnostics"] = market;
+  next["stats"] = nextStats;
+
+  const oldQuotes = array(previous["targets_with_quotes"]).filter((value): value is string => typeof value === "string");
+  const oldTriplets = array(previous["targets_with_complete_triplets"]).filter((value): value is string => typeof value === "string");
+  next["targets_with_quotes"] = [...new Set([...oldQuotes, ...array(next["targets_with_quotes"]).filter((value): value is string => typeof value === "string")])];
+  next["targets_with_complete_triplets"] = [...new Set([...oldTriplets, ...array(next["targets_with_complete_triplets"]).filter((value): value is string => typeof value === "string")])];
+
+  const firstIncomplete = nextJobs.findIndex(job => job["complete"] !== true);
+  const nextCursor = firstIncomplete < 0 ? nextJobs.length : firstIncomplete;
+  next["job_cursor"] = nextCursor;
+  next["phase"] = nextCursor >= nextJobs.length ? "complete" : "import";
+  if (typeof previous["last_step_at"] === "string") next["last_step_at"] = previous["last_step_at"];
+  if (typeof previous["last_step_reason"] === "string") next["last_step_reason"] = previous["last_step_reason"];
+  return next;
+}
+
 async function savePlan(db: D1DatabaseBinding, plan: OddsRelayG3Plan): Promise<void> {
   plan.updated_at = new Date().toISOString();
   const status = plan.phase === "complete" ? "complete" : "running";
@@ -853,7 +1082,14 @@ async function buildPlan(
     return day >= ODDSRELAY_G3_HISTORY_START_DAY && day <= endDay;
   });
 
-  const targetsByRegion = new Map<string, OddsRelayG3Target[]>();
+  const targetGroups: Array<{
+    region: string;
+    is_fallback: boolean;
+    targets: OddsRelayG3Target[];
+  }> = [];
+  const primaryTargetsByRegion = new Map<string, OddsRelayG3Target[]>();
+  const globalFallbackTargets: OddsRelayG3Target[] = [];
+
   for (const row of archiveTargets) {
     const region = resolveOddsRelayG3Region(row.country, regions);
     if (!region) continue;
@@ -872,15 +1108,39 @@ async function buildPlan(
       sport_keys: [],
       provider_event_ids: [],
     };
-    const list = targetsByRegion.get(region) ?? [];
+    const list = primaryTargetsByRegion.get(region) ?? [];
     list.push(target);
-    targetsByRegion.set(region, list);
+    primaryTargetsByRegion.set(region, list);
+
+    // Every non-Global country archive gets a second, independent match pass
+    // against the bookmakers that exist only on the Global board. Keep the
+    // fallback target separate so country event IDs cannot leak into Global.
+    if (region !== "global" && regions.includes("global")) {
+      globalFallbackTargets.push({
+        ...target,
+        competition_keys: ["*"],
+        sport_keys: [],
+        provider_event_ids: [],
+      });
+    }
   }
 
-  // /v2/sports lists competition keys. Historical closing filters by sport_key,
-  // so first resolve each target through the free /v2/events/state feed.
+  for (const [region, targets] of primaryTargetsByRegion) {
+    targetGroups.push({ region, is_fallback: false, targets });
+  }
+  if (globalFallbackTargets.length) {
+    targetGroups.push({
+      region: "global",
+      is_fallback: true,
+      targets: globalFallbackTargets,
+    });
+  }
+
+  // Local catalog matching remains strict. The Global fallback uses the
+  // soccer event-state feed directly and narrows in memory by exact team
+  // order, kickoff, and competition identity.
   const catalogs = new Map<string, ReturnType<typeof summarizeOddsRelaySports>>();
-  for (const region of [...targetsByRegion.keys()].sort()) {
+  for (const region of [...new Set(targetGroups.filter(group => !group.is_fallback).map(group => group.region))].sort()) {
     const competitionRows: ReturnType<typeof summarizeOddsRelaySports> = [];
     let cursor: string | null = null;
     let pages = 0;
@@ -898,22 +1158,28 @@ async function buildPlan(
   }
 
   const jobsByRegionDay = new Map<string, OddsRelayG3Job>();
-  for (const [region, targets] of targetsByRegion) {
-    const catalog = catalogs.get(region) ?? [];
-    for (const target of targets) {
-      target.competition_keys = matchOddsRelayG3SportKeys(target, catalog, region);
+  for (const group of targetGroups) {
+    const catalog = catalogs.get(group.region) ?? [];
+    for (const target of group.targets) {
+      if (!group.is_fallback) {
+        target.competition_keys = matchOddsRelayG3SportKeys(target, catalog, group.region);
+      }
       const date = target.kickoff_at.slice(0, 10);
-      const key = region + "|" + date;
+      const key = group.region + "|" + date + "|" + (group.is_fallback ? "fallback" : "primary");
       const job = jobsByRegionDay.get(key) ?? {
-        region,
+        region: group.region,
         date,
+        is_fallback: group.is_fallback,
+        fallback_targets_filtered: false,
         sport_keys: [],
         targets: [],
         cursor: null,
         complete: false,
         pages: 0,
       };
-      if (target.competition_keys.length) job.targets.push(target);
+      // Global fallback targets are identified by their exact target identity
+      // below; "*" is an internal sentinel, never sent to the provider.
+      if (group.is_fallback || (target.competition_keys?.length ?? 0) > 0) job.targets.push(target);
       jobsByRegionDay.set(key, job);
     }
   }
@@ -922,6 +1188,7 @@ async function buildPlan(
   let discoveryEventsSeen = 0;
   let discoveryTargetLinks = 0;
   let discoveryWindowSplits = 0;
+  let globalFallbackEventsSeen = 0;
   const MAX_EVENT_STATE_PAGES = 12;
 
   // OddsRelay documents a maximum seven-day event-state listing window.
@@ -974,16 +1241,27 @@ async function buildPlan(
     return rows;
   };
 
-  const regionJobs = new Map<string, OddsRelayG3Job[]>();
+  const groupsByRegionStage = new Map<string, {
+    region: string;
+    is_fallback: boolean;
+    jobs: OddsRelayG3Job[];
+  }>();
   for (const job of jobsByRegionDay.values()) {
-    const list = regionJobs.get(job.region) ?? [];
-    list.push(job);
-    regionJobs.set(job.region, list);
+    const region = job.region;
+    const isFallback = job.is_fallback === true;
+    const key = region + "|" + (isFallback ? "fallback" : "primary");
+    const entry = groupsByRegionStage.get(key) ?? {
+      region,
+      is_fallback: isFallback,
+      jobs: [],
+    };
+    entry.jobs.push(job);
+    groupsByRegionStage.set(key, entry);
   }
 
-  for (const [region, jobsForRegion] of regionJobs) {
+  for (const group of groupsByRegionStage.values()) {
     const jobsByWindow = new Map<string, { from: string; to: string; jobs: OddsRelayG3Job[] }>();
-    for (const job of jobsForRegion) {
+    for (const job of group.jobs) {
       const window = getOddsRelayG3EventStateWindow(job.date, ODDSRELAY_G3_HISTORY_START_DAY, endDay);
       const key = window.from + "|" + window.to;
       const current = jobsByWindow.get(key) ?? { ...window, jobs: [] };
@@ -995,10 +1273,13 @@ async function buildPlan(
       const targets = [...new Map(
         window.jobs.flatMap(job => job.targets).map(target => [target.id, target]),
       ).values()];
-      const events = await readEventStateWindow(region, window.from, window.to);
+      const events = await readEventStateWindow(group.region, window.from, window.to);
+      if (group.is_fallback) globalFallbackEventsSeen += events.length;
+
       for (const event of events) {
-        const candidates = targets.filter(target =>
-          oddsRelayEventStateMatchesG3Target(event, target, target.competition_keys ?? []),
+        const candidates = targets.filter(target => group.is_fallback
+          ? oddsRelayGlobalFallbackEventStateMatchesG3Target(event, target)
+          : oddsRelayEventStateMatchesG3Target(event, target, target.competition_keys ?? []),
         );
         const uniqueCandidates = [...new Map(candidates.map(target => [target.id, target])).values()];
         if (uniqueCandidates.length !== 1) continue;
@@ -1020,9 +1301,9 @@ async function buildPlan(
       }
     }
 
-    // Only after every (possibly adaptively split) window in this region has
-    // completed do we prepare paid per-UTC-day closing jobs.
-    for (const job of jobsForRegion) {
+    // Only after every (possibly adaptively split) window in this region/stage
+    // has completed do we prepare paid per-UTC-day closing jobs.
+    for (const job of group.jobs) {
       job.targets = job.targets.filter(target => target.sport_keys.length > 0);
       job.sport_keys = [...new Set(job.targets.flatMap(target => target.sport_keys))].sort();
     }
@@ -1030,14 +1311,22 @@ async function buildPlan(
 
   const jobs = [...jobsByRegionDay.values()]
     .filter(job => job.targets.length > 0 && job.sport_keys.length > 0)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.region.localeCompare(b.region));
+    .sort((a, b) =>
+      Number(a.is_fallback === true) - Number(b.is_fallback === true) ||
+      a.date.localeCompare(b.date) ||
+      a.region.localeCompare(b.region),
+    );
+  const mappedTargetIds = new Set(jobs.flatMap(job => job.targets.map(target => target.id)));
+  const globalFallbackTargetIds = new Set(
+    jobs.filter(job => job.is_fallback === true).flatMap(job => job.targets.map(target => target.id)),
+  );
 
   const validationStart = Date.parse(String(holdout[0]?.kickoff_at ?? "9999-12-31"));
   const validationInArchive = archiveTargets.filter(row =>
     Date.parse(String(row.kickoff_at ?? "")) < validationStart,
   ).length;
   const holdoutInArchive = archiveTargets.length - validationInArchive;
-  const targetsWithSportKeys = jobs.reduce((sum, job) => sum + job.targets.length, 0);
+  const targetsWithSportKeys = mappedTargetIds.size;
   const targetsUnmapped = Math.max(0, archiveTargets.length - targetsWithSportKeys);
 
   return {
@@ -1054,6 +1343,7 @@ async function buildPlan(
     eligible_targets_total: archiveTargets.length,
     targets_with_sport_keys: targetsWithSportKeys,
     targets_unmapped: Math.max(0, targetsUnmapped),
+    global_fallback_targets_total: globalFallbackTargets.length,
     jobs,
     job_cursor: 0,
     targets_with_quotes: [],
@@ -1076,7 +1366,10 @@ async function buildPlan(
       closing_events_matching_id_sport_and_teams: 0,
       closing_events_matching_full_identity: 0,
       closing_market_diagnostics: {
-        events_with_bookmakers: 0, bookmakers_seen: 0, bookmakers_with_h2h: 0,
+        events_with_bookmakers: 0, bookmakers_seen: 0,
+        bookmakers_with_provider_key: 0, bookmakers_with_title: 0,
+        bookmakers_with_derived_key: 0, bookmakers_without_usable_identity: 0,
+        bookmakers_with_h2h: 0,
         h2h_markets_seen: 0, outcomes_seen: 0, outcomes_with_recognized_selection: 0,
         outcomes_with_valid_price: 0, outcomes_with_valid_close_at: 0,
         outcomes_with_valid_first_seen: 0, outcomes_with_all_valid_fields: 0,
@@ -1094,6 +1387,8 @@ async function buildPlan(
       discovery_events_seen: discoveryEventsSeen,
       discovery_target_links: discoveryTargetLinks,
       discovery_window_splits: discoveryWindowSplits,
+      global_fallback_targets_mapped: globalFallbackTargetIds.size,
+      global_fallback_events_seen: globalFallbackEventsSeen,
     },
     last_step_at: null,
     last_step_reason: jobs.length ? null : "NO_VERIFIED_EVENT_STATE_SPORT_KEY_MATCHES",
@@ -1115,6 +1410,12 @@ function summary(plan: OddsRelayG3Plan, keyConfigured: boolean): Record<string, 
     targets_total: plan.eligible_targets_total,
     targets_with_sport_keys: plan.targets_with_sport_keys,
     targets_unmapped: plan.targets_unmapped,
+    global_fallback_targets_total: plan.global_fallback_targets_total,
+    local_pages_replayed_for_parser_fix: plan.local_pages_replayed_for_parser_fix === true,
+    global_fallback_targets_mapped: plan.stats.global_fallback_targets_mapped,
+    global_fallback_jobs_total: plan.jobs.filter(job => job.is_fallback === true).length,
+    global_fallback_jobs_completed: plan.jobs.filter(job => job.is_fallback === true && job.complete).length,
+    global_fallback_events_seen: plan.stats.global_fallback_events_seen,
     jobs_total: plan.jobs.length,
     jobs_completed: plan.jobs.filter(job => job.complete).length,
     discovery_requests: plan.stats.discovery_requests,
@@ -1331,6 +1632,14 @@ export function summarizeOddsRelayG3PublicHealth(
     holdout_targets_in_archive: numeric(plan["holdout_targets_total"]),
     targets_with_sport_keys: numeric(plan["targets_with_sport_keys"]),
     targets_unmapped: numeric(plan["targets_unmapped"]),
+    global_fallback_targets_total: numeric(plan["global_fallback_targets_total"]),
+    local_pages_replayed_for_parser_fix: plan["local_pages_replayed_for_parser_fix"] === true,
+    global_fallback_targets_mapped: numeric(stats["global_fallback_targets_mapped"]),
+    global_fallback_jobs_total: jobs.filter(job => object(job)?.["is_fallback"] === true).length,
+    global_fallback_jobs_completed: jobs.filter(job =>
+      object(job)?.["is_fallback"] === true && object(job)?.["complete"] === true,
+    ).length,
+    global_fallback_events_seen: numeric(stats["global_fallback_events_seen"]),
     jobs_total: jobs.length,
     jobs_completed: jobs.filter(job => object(job)?.["complete"] === true).length,
     discovery_requests: numeric(stats["discovery_requests"]),
@@ -1354,6 +1663,10 @@ export function summarizeOddsRelayG3PublicHealth(
       return {
         events_with_bookmakers: numeric(market["events_with_bookmakers"]),
         bookmakers_seen: numeric(market["bookmakers_seen"]),
+        bookmakers_with_provider_key: numeric(market["bookmakers_with_provider_key"]),
+        bookmakers_with_title: numeric(market["bookmakers_with_title"]),
+        bookmakers_with_derived_key: numeric(market["bookmakers_with_derived_key"]),
+        bookmakers_without_usable_identity: numeric(market["bookmakers_without_usable_identity"]),
         bookmakers_with_h2h: numeric(market["bookmakers_with_h2h"]),
         h2h_markets_seen: numeric(market["h2h_markets_seen"]),
         outcomes_seen: numeric(market["outcomes_seen"]),
@@ -1450,9 +1763,14 @@ export async function initializeOddsRelayG3Import(
   apiKey: string,
   now = new Date(),
 ): Promise<Record<string, unknown>> {
+  const previousPlan = await readPreviousOddsRelayPlan(db, ownerId);
   const previousTokenSpend = await readPreviousOddsRelayTokenSpend(db, ownerId);
-  const plan = await buildPlan(db, ownerId, apiKey, now);
-  // Preserve already charged pages when upgrading an earlier importer plan.
+  const builtPlan = await buildPlan(db, ownerId, apiKey, now);
+  const plan = migrateOddsRelayG3PlanProgressV5(
+    builtPlan as unknown as Record<string, unknown>,
+    previousPlan,
+  ) as unknown as OddsRelayG3Plan;
+  // Preserve already charged pages even when the previous plan predates v5.
   plan.stats.tokens_spent = Math.max(plan.stats.tokens_spent, previousTokenSpend);
   await savePlan(db, plan);
   return summary(plan, true);
@@ -1482,6 +1800,24 @@ export async function runOddsRelayG3ImportStep(
     if (job.complete) {
       plan.job_cursor++;
       continue;
+    }
+    if (job.is_fallback === true && job.fallback_targets_filtered !== true) {
+      job.targets = filterOddsRelayGlobalFallbackTargets(
+        job.targets,
+        plan.targets_with_complete_triplets,
+      );
+      job.sport_keys = [...new Set(job.targets.flatMap(target => target.sport_keys))].sort();
+      job.fallback_targets_filtered = true;
+      if (!job.targets.length || !job.sport_keys.length) {
+        // Every target already has a verified local closing triplet. Mark the
+        // fallback job complete without a quote request or paid API call.
+        job.complete = true;
+        plan.job_cursor++;
+        plan.last_step_at = capturedAt;
+        plan.last_step_reason = "GLOBAL_FALLBACK_SKIPPED_LOCAL_TRIPLETS_COMPLETE";
+        await savePlan(db, plan);
+        continue;
+      }
     }
     const params = new URLSearchParams({
       region: job.region,
