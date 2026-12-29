@@ -51,7 +51,7 @@ import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 const MODEL_VERSION = "MONEYBALL D1 POISSON 1.0";
 const MODEL_RECENCY_HALF_LIFE_DAYS = 730;
 const STAKE_EUR = 5;
-const MAX_MATCH_IDS_PER_QUERY = 70;
+const MAX_MATCH_IDS_PER_QUERY = 20;
 const MAX_QUOTES_PER_MATCH_QUERY = 2000;
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
@@ -239,15 +239,18 @@ async function readPredictionRows(
     const chunk = matchIds.slice(offset, offset + MAX_MATCH_IDS_PER_QUERY);
     if (!chunk.length) continue;
     const placeholders = chunk.map(() => "?").join(",");
-    const results = await Promise.all(stores.map(async store => {
-      const rows = await store.db.prepare(
+    // Read one prediction shard at a time. Parallel reads across main/A/B
+    // caused a burst on the same D1 account immediately after a scan.
+    for (let storeIndex = 0; storeIndex < stores.length; storeIndex += 1) {
+      const store = stores[storeIndex]!;
+      const rows = await withD1PreflightReadRetry(() => store.db.prepare(
         "SELECT id,owner_id,match_id,model_version,market,selection,probability,confidence,verdict," +
           "rationale,created_at,odds,settlement_status,verified,data_source,data_coverage,rejection_reason," +
           "decision_status,source_class,prediction_type,pick,selection_status,stake,potential_return,scan_run_id " +
           "FROM predictions WHERE owner_id=? AND match_id IN (" + placeholders + ") " +
           "AND settlement_status='pending' AND verified=0 ORDER BY created_at ASC,id ASC",
-      ).bind(ownerId, ...chunk).all<Record<string, unknown>>();
-      return (rows.results ?? []).map(row => ({
+      ).bind(ownerId, ...chunk).all<Record<string, unknown>>());
+      output.push(...(rows.results ?? []).map(row => ({
         ...row,
         id: String(row["id"]),
         owner_id: String(row["owner_id"]),
@@ -275,9 +278,9 @@ async function readPredictionRows(
         potential_return: row["potential_return"] == null ? null : Number(row["potential_return"]),
         scan_run_id: row["scan_run_id"] == null ? null : String(row["scan_run_id"]),
         storage: store.name,
-      })) as Array<PredictionRow & { storage: PredictionStore["name"] }>;
-    }));
-    for (const rows of results) output.push(...rows);
+      })) as Array<PredictionRow & { storage: PredictionStore["name"] }>);
+      if (storeIndex < stores.length - 1) await new Promise(resolve => setTimeout(resolve, 80));
+    }
   }
   return output;
 }
@@ -288,8 +291,8 @@ async function readCouponLinkedPredictionIds(
   predictionIds: string[],
 ): Promise<Set<string>> {
   const linked = new Set<string>();
-  for (let offset = 0; offset < predictionIds.length; offset += 80) {
-    const chunk = predictionIds.slice(offset, offset + 80);
+  for (let offset = 0; offset < predictionIds.length; offset += 40) {
+    const chunk = predictionIds.slice(offset, offset + 40);
     if (!chunk.length) continue;
     const placeholders = chunk.map(() => "?").join(",");
     const result = await db.prepare(
