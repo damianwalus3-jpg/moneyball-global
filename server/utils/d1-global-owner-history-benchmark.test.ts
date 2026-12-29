@@ -1131,6 +1131,9 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query[0]?.sql).toContain("OR (lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv')");
 
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds'");
+    expect(query[0]?.sql).toContain("lower(trim(o.provider))='oddsrelay-historical'");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v2/historical/closing'");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.target_result_verified')=1");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
     expect(query[0]?.sql).not.toContain("source_country_pack");
   });
@@ -1149,6 +1152,9 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query[0]?.sql).toContain("OR (lower(trim(o.provider)) IN ('footiqo csv export','bet-done csv')");
 
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v4/historical-odds'");
+    expect(query[0]?.sql).toContain("lower(trim(o.provider))='oddsrelay-historical'");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.source_endpoint')='GET /v2/historical/closing'");
+    expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.target_result_verified')=1");
     expect(query[0]?.sql).toContain("json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1");
     expect(query[0]?.sql).not.toContain("source_country_pack");
   });
