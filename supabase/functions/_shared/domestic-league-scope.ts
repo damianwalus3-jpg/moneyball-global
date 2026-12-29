@@ -126,7 +126,22 @@ function isGlobalCountrySpecificTopTwoCompetition(country: unknown, label: strin
   if (countryKey === "cambodia") {
     return /^(?:c league|metfone c league|cambodian premier league)$/.test(label);
   }
-  return false;
+  // Exact Open-Matchday global senior competitions. Keep generic names scoped
+  // to their federation so "Premier League" or "Primera División" cannot admit
+  // unrelated countries or lower regional divisions.
+  const sourceNames: Record<string, readonly string[]> = {
+    "algeria": ["ligue 1"],
+    "argentina": ["liga profesional"],
+    "bolivia": ["division profesional"],
+    "chile": ["primera division"],
+    "colombia": ["primera a"],
+    "costa rica": ["primera division"],
+    "iraq": ["iraq stars league"],
+    "peru": ["liga 1"],
+    "south africa": ["south african premiership"],
+    "tanzania": ["ligi kuu bara"],
+  };
+  return sourceNames[countryKey]?.includes(label) ?? false;
 }
 
 function isGlobalCountrySpecificMajorCup(country: unknown, label: string): boolean {
