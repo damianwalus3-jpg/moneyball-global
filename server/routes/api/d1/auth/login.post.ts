@@ -33,7 +33,11 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "TOO_MANY_LOGIN_ATTEMPTS" }, 429, { "Retry-After": "600" });
     }
   } catch (error) {
-    console.error("[d1-auth-login] rate_limit_check_failed", error instanceof Error ? error.name : "UnknownError");
+    const errorName = error instanceof Error ? error.name : "UnknownError";
+    const errorDetail = error instanceof Error
+      ? error.message.replace(/[\\r\\n]+/g, " ").slice(0, 180)
+      : "Unknown D1 rate-limit error";
+    console.error("[d1-auth-login] rate_limit_check_failed", errorName, errorDetail);
     return jsonResponse({ ok: false, error: "AUTH_RATE_LIMIT_UNAVAILABLE" }, 503);
   }
 
