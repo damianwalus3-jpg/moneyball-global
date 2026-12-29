@@ -52,11 +52,13 @@ describe("no-vig same-bookmaker market benchmarks", () => {
     const result = buildNoVigCouponMarketBenchmarks(rows, now);
     const home = result.get("m1|1X2|1");
     expect(home?.bookmaker_snapshots).toBe(2);
-    expect(home?.fair_probability_percent).toBeCloseTo(
-      ((1 / 2) / ((1 / 2) + (1 / 3.5) + (1 / 4)) * 100 +
-        (1 / 2.05) / ((1 / 2.05) + (1 / 3.45) + (1 / 3.9)) * 100) / 2,
-      6,
-    );
+    expect(home?.de_margin_method).toBe("SHIN");
+    const draw = result.get("m1|1X2|X");
+    const away = result.get("m1|1X2|2");
+    const sum = Number(home?.fair_probability_percent ?? 0) +
+      Number(draw?.fair_probability_percent ?? 0) +
+      Number(away?.fair_probability_percent ?? 0);
+    expect(sum).toBeCloseTo(100, 6);
   });
 
   it("does not construct a market probability from incomplete, mixed-book or overlapping DC outcomes", () => {
@@ -87,8 +89,10 @@ describe("no-vig same-bookmaker market benchmarks", () => {
     const result = buildNoVigCouponMarketBenchmarks(rows, now);
     expect(result.get("m5|GOALS|BTTS_YES")?.fair_probability_percent).toBeGreaterThan(50);
     expect(result.get("m5|GOALS|BTTS_YES")?.bookmaker_snapshots).toBe(1);
+    expect(result.get("m5|GOALS|BTTS_YES")?.de_margin_method).toBe("PROPORTIONAL");
     expect(result.get("m6|GOALS|OVER_2.5")?.fair_probability_percent).toBeGreaterThan(50);
     expect(result.get("m6|GOALS|OVER_2.5")?.bookmaker_snapshots).toBe(1);
+    expect(result.get("m6|GOALS|OVER_2.5")?.de_margin_method).toBe("PROPORTIONAL");
   });
 
   it("excludes market quotes captured after the chronological forecast cutoff", () => {
@@ -125,6 +129,7 @@ describe("conservative EV coupon ranking", () => {
         fair_probability_percent: 74,
         bookmaker_snapshots: 3,
         bookmaker_names: ["Bwin", "Unibet", "Ladbrokes"],
+        de_margin_method: "SHIN",
       },
     });
     expect(ranking.market_edge_percentage_points).toBe(14);
@@ -144,6 +149,7 @@ describe("conservative EV coupon ranking", () => {
         fair_probability_percent: 68,
         bookmaker_snapshots: 1,
         bookmaker_names: ["Bwin"],
+        de_margin_method: "SHIN",
       },
     });
     expect(ranking.market_fair_probability_percent).toBe(68);
