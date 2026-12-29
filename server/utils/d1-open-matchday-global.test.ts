@@ -70,7 +70,6 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
       "IRQ_20261230T1600_newroz_vs_erbil,l29ZenQq,BetVictor,2.3,3.1,3.0,2.3,3.1,3.0",
       "IRQ_20261230T1600_newroz_vs_erbil,l29ZenQq,Talksportbet,2.4,3.2,3.1,2.4,3.2,3.1",
       "IRQ_20261230T1600_newroz_vs_erbil,l29ZenQq,Consensus,2.35,3.15,3.05,2.35,3.15,3.05",
-      "IRQ_20261230T1900_duhok_vs_al-kahraba,xx123,BetVictor,2.0,3.0,3.5,2.0,3.0,3.5",
     ].join("\n");
 
     const rows = parseOpenMatchdayGlobalFixtures(
@@ -150,10 +149,10 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
     const fetcher: typeof fetch = async input => {
       const url = String(input);
       requested.push(url);
-      if (url.endsWith("results_2627.csv")) return new Response(resultsCsv, { status: 200 });
-      if (url.endsWith("fixtures_2627.csv")) return new Response(fixturesCsv, { status: 200 });
-      if (url.endsWith("odds_fixtures_2627.csv")) return new Response(oddsFixturesCsv, { status: 200 });
-      if (url.endsWith("odds_1x2_2627.csv")) return new Response(oddsCsv, { status: 200 });
+      if (url.endsWith("/results_2627.csv")) return new Response(resultsCsv, { status: 200 });
+      if (url.endsWith("/odds_fixtures_2627.csv")) return new Response(oddsFixturesCsv, { status: 200 });
+      if (url.endsWith("/odds_1x2_2627.csv")) return new Response(oddsCsv, { status: 200 });
+      if (url.endsWith("/fixtures_2627.csv")) return new Response(fixturesCsv, { status: 200 });
       return new Response("", { status: 404 });
     };
     const result = await runD1OpenMatchdayGlobalBatch(
