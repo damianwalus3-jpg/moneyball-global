@@ -1796,6 +1796,26 @@ export default defineHandler(async(event)=>{
         apiDiagnostic={code:diagnostic.code,message:diagnostic.message,http_status:diagnostic.http_status};
       }
     }
+    // Import Open-Matchday named prices only for GLOBAL. This provider is
+    // independent of API-Football/PropLine and never feeds the EUROPA scope.
+    const openMatchdayOddsStats:{
+      fixtures_with_quotes:number;quotes_saved:number;immutable_g3_snapshots_saved:number;
+      stale_or_missing_quotes:number;rejected_quotes:number;error:string|null;
+    }={
+      fixtures_with_quotes:0,quotes_saved:0,immutable_g3_snapshots_saved:0,
+      stale_or_missing_quotes:0,rejected_quotes:0,error:null,
+    };
+    if(globalAnalysisOnly){
+      try{
+        const importedOpenMatchday=await importOpenMatchdayNamedOdds(
+          oddsDb,user.id,matches,feedQuery.rows,
+        );
+        Object.assign(openMatchdayOddsStats,importedOpenMatchday);
+      }catch(error){
+        openMatchdayOddsStats.error=(error instanceof Error?error.message:"OPEN_MATCHDAY_ODDS_IMPORT_FAILED").slice(0,180);
+      }
+    }
+
     // Load the primary source before deciding which fixtures need a secondary search.
     // The fallback is fixture-scoped and is also triggered when a likely pick has
     // no exact market/selection price or no source clears the +3% EV requirement.
