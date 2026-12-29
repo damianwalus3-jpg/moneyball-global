@@ -103,8 +103,8 @@ export function normalizeAutomaticCouponDiagnostics(value: unknown): AutomaticCo
               typeof item["market"] === "string" &&
               typeof item["selection"] === "string" &&
               numericFields.every((field) => typeof item[field] === "number" && Number.isFinite(item[field])) &&
-              (item["market"]_fair_probability_percent == null || typeof item["market"]_fair_probability_percent === "number") &&
-              (item["market"]_edge_percentage_points == null || typeof item["market"]_edge_percentage_points === "number");
+              (item["market_fair_probability_percent"] == null || typeof item["market"]_fair_probability_percent === "number") &&
+              (item["market_edge_percentage_points"] == null || typeof item["market"]_edge_percentage_points === "number");
           })
         : [],
     },
