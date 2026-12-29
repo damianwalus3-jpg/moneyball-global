@@ -537,14 +537,34 @@ jobs:
           set -euo pipefail
           url="https://moneyball-global.damianwalus3.workers.dev/api/d1/health"
           response=""
+          schema_ready="false"
           for attempt in 1 2 3 4 5; do
             if response="$(curl --silent --show-error "$url")"; then
-              break
+              schema_ready="$(D1_HEALTH_RESPONSE="$response" python - <<'PY'
+          import json, os
+          try:
+              payload = json.loads(os.environ["D1_HEALTH_RESPONSE"])
+              print("true" if payload.get("schema_ready") is True else "false")
+          except Exception:
+              print("false")
+          PY
+          )"
+              if [[ "$schema_ready" == "true" ]]; then
+                break
+              fi
+              echo "Production D1 health returned schema_ready=false on attempt $attempt/5; retrying the read-only health check."
+            else
+              echo "Production D1 health endpoint did not respond on attempt $attempt/5; retrying."
             fi
-            sleep 3
+            if [[ "$attempt" -lt 5 ]]; then sleep 3; fi
           done
           if [[ -z "$response" ]]; then
-            echo "Production D1 health endpoint did not respond after deployment."
+            echo "Production D1 health endpoint did not respond after five attempts."
+            exit 1
+          fi
+          if [[ "$schema_ready" != "true" ]]; then
+            echo "Production D1 health remained schema_ready=false after five bounded attempts."
+            echo "$response"
             exit 1
           fi
           echo "$response"
