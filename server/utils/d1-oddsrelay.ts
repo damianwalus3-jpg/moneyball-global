@@ -128,14 +128,26 @@ export function oddsRelayNextCursor(payload: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-export function summarizeOddsRelayUsage(payload: unknown): { products: string[]; region_scope: string[] } {
+export function summarizeOddsRelayUsage(payload: unknown): {
+  products: string[];
+  region_scope: string[];
+  account_status: string;
+  plan: string;
+  scope_products: string[];
+} {
   const root = asRecord(payload) ?? {};
   const key = asRecord(root["key"]) ?? {};
+  const scope = asRecord(root["scope"]);
+  const scopeProducts = asRecord(scope?.["products"]);
   const strings = (value: unknown) => Array.isArray(value)
     ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
     : [];
+  const account = asRecord(root["account"]) ?? {};
   return {
     products: strings(key["products"]),
-    region_scope: strings(key["regions"]),
+    region_scope: strings(key["regions"]).length ? strings(key["regions"]) : strings(root["regions"]),
+    account_status: firstString(account, ["status"]),
+    plan: firstString(root, ["plan"]),
+    scope_products: scopeProducts ? Object.keys(scopeProducts).sort() : [],
   };
 }
