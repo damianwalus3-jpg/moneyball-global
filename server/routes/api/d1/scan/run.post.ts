@@ -977,6 +977,172 @@ async function importOddsPapi(
     };
   }
 }
+type OpenMatchdayOddsImportStats = {
+  fixtures_with_quotes: number;
+  quotes_saved: number;
+  immutable_g3_snapshots_saved: number;
+  stale_or_missing_quotes: number;
+  rejected_quotes: number;
+};
+
+async function importOpenMatchdayNamedOdds(
+  oddsDb:D1DatabaseBinding,
+  owner:string,
+  matches:MatchRow[],
+  feedRows:Record<string,unknown>[],
+):Promise<OpenMatchdayOddsImportStats>{
+  const stats:OpenMatchdayOddsImportStats={
+    fixtures_with_quotes:0,quotes_saved:0,immutable_g3_snapshots_saved:0,
+    stale_or_missing_quotes:0,rejected_quotes:0,
+  };
+  if(!feedRows.length||!matches.length)return stats;
+  const matchByExternalId=new Map(
+    matches.filter(match=>match.source==="Open-Matchday")
+      .map(match=>[String(match.external_id??""),match]),
+  );
+  const quoteRows:Array<Array<string|number|null>>=[];
+  const immutableSnapshotWrites:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
+  const columns=["id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport","market_group_id","market_id","market_name","selection_id","selection_label","selection_side","selection_line","selection_handicap","odds","suspended","phase","price_timestamp","provider_polled_at","captured_at","mapped_market","mapped_selection"];
+  const nowMs=Date.now();
+  const nowIso=new Date(nowMs).toISOString();
+  const sixHoursMs=6*60*60*1000;
+
+  for(const feedRow of feedRows){
+    if(String(feedRow["source"]??"")!=="Open-Matchday")continue;
+    const externalId=String(feedRow["external_id"]??"").trim();
+    const match=matchByExternalId.get(externalId);
+    if(!match)continue;
+    const country=String(match.country??"").trim();
+    const competition=String(match.competition??"").trim();
+    const gender=String(match.gender??"").trim().toLowerCase();
+    const globalEligible=Boolean(
+      country&&competition&&!isGeographicEuropeCountry(country)&&
+      isEligibleApiFootballGlobalTargetCompetition(country,competition,getGlobalCompetitionTypeFromName(competition))&&
+      ["men","male","m","mens","men senior"].includes(gender)&&
+      !isExcludedSeniorTeam(match.home_team)&&!isExcludedSeniorTeam(match.away_team)&&
+      !isWomensTeam(match.home_team+" "+match.away_team+" "+competition)
+    );
+    if(!globalEligible)continue;
+    let raw:Record<string,unknown>;
+    try{
+      const parsed=JSON.parse(String(feedRow["raw"]??"")) as unknown;
+      if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))continue;
+      raw=parsed as Record<string,unknown>;
+    }catch{continue;}
+    if(raw["source"]!=="open-matchday"||raw["source_license"]!=="NON_COMMERCIAL_PERSONAL")continue;
+    const quotes=Array.isArray(raw["odds_quotes"])?raw["odds_quotes"] as Array<Record<string,unknown>>:[];
+    const update=Date.parse(String(raw["odds_update_utc"]??""));
+    const fetched=Date.parse(String(feedRow["fetched_at"]??""));
+    const kickoff=Date.parse(String(match.kickoff_at??""));
+    const fresh=Number.isFinite(update)&&Number.isFinite(fetched)&&Number.isFinite(kickoff)&&
+      update<=nowMs&&fetched<=nowMs&&update<kickoff&&
+      nowMs-update<=sixHoursMs&&nowMs-fetched<=sixHoursMs;
+    if(!fresh||!quotes.length){stats.stale_or_missing_quotes+=quotes.length?quotes.length:1;continue;}
+    let fixtureQuoteCount=0;
+    for(const quote of quotes){
+      const bookmaker=String(quote["bookmaker"]??"").trim();
+      if(!bookmaker||/^(consensus|unknown|n\/a|none|null)$/i.test(bookmaker)){
+        stats.rejected_quotes++;continue;
+      }
+      const eventId=String(raw["odds_event_id"]??externalId).trim();
+      const bookmakerPrices=[
+        {side:"Home",selection:"1",odds:Number(quote["home"])},
+        {side:"Draw",selection:"X",odds:Number(quote["draw"])},
+        {side:"Away",selection:"2",odds:Number(quote["away"])},
+      ];
+      for(const price of bookmakerPrices){
+        if(!Number.isFinite(price.odds)||price.odds<=1||price.odds>1000){
+          stats.rejected_quotes++;continue;
+        }
+        const mapped=mapApiFootballOddsSelection("Match Winner",price.side);
+        if(!mapped||mapped.market!=="1X2"){stats.rejected_quotes++;continue;}
+        const quoteId=await stableOddsQuoteId({
+          provider:"Open-Matchday",
+          fixtureId:externalId,
+          bookmaker,
+          marketGroupId:"MATCH_WINNER",
+          marketId:"MATCH_WINNER",
+          mappedMarket:"1X2",
+          mappedSelection:price.selection,
+        });
+        quoteRows.push([
+          quoteId,owner,match.id,"Open-Matchday",eventId,bookmaker,"soccer",
+          "MATCH_WINNER","MATCH_WINNER","Match Winner",
+          price.side+"|",price.side,null,null,null,price.odds,0,"prematch",
+          new Date(update).toISOString(),new Date(fetched).toISOString(),
+          new Date(fetched).toISOString(),"1X2",price.selection,
+        ]);
+        fixtureQuoteCount++;
+        if(isGlobalG3FinalSixHourPrematchSnapshot({
+          kickoff_at:String(match.kickoff_at??""),
+          price_timestamp:new Date(update).toISOString(),
+          provider_polled_at:new Date(fetched).toISOString(),
+          captured_at:new Date(fetched).toISOString(),
+        })){
+          const snapshotId=await stableGlobalPrematchQuoteSnapshotId({
+            ownerId:owner,matchId:match.id,provider:"Open-Matchday",
+            fixtureId:externalId,bookmaker,marketGroupId:"MATCH_WINNER",
+            marketId:"MATCH_WINNER",mappedMarket:"1X2",mappedSelection:price.selection,
+          });
+          const rawSnapshot=JSON.stringify({
+            source:"open-matchday daily multi-bookmaker 1X2 dataset",
+            source_url:raw["odds_source_url"],
+            fixtures_source_url:raw["fixtures_source_url"],
+            odds_fixtures_source_url:raw["odds_fixtures_source_url"],
+            source_license:raw["source_license"],
+            source_license_url:raw["source_license_url"],
+            source_modifications:"Only named bookmaker quotes from the exact event ID; fixed UTC+1 upstream kickoff converted to UTC; fresh update_utc required.",
+            price_timestamp:new Date(update).toISOString(),
+            provider_polled_at:new Date(fetched).toISOString(),
+            fixture_scope:"global",
+            evidence_window:"last_6h_before_kickoff",
+            event_id:eventId,country,competition,
+            home_team:match.home_team,away_team:match.away_team,
+            bookmaker,market_id:"MATCH_WINNER",market_name:"Match Winner",
+            selection:price.selection,selection_label:price.side,
+            odds:price.odds,observed_at:nowIso,
+            archive_policy:"FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
+          });
+          immutableSnapshotWrites.push(oddsDb.prepare(
+            "INSERT OR IGNORE INTO global_prematch_quote_snapshots_v2 ("+
+              "snapshot_id,owner_id,match_id,provider,provider_fixture_id,bookmaker,odds,suspended,phase,"+
+              "price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,snapshot_window"+
+            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+          ).bind(
+            snapshotId,owner,match.id,"Open-Matchday",externalId,bookmaker,
+            price.odds,0,"prematch",new Date(update).toISOString(),
+            new Date(fetched).toISOString(),new Date(fetched).toISOString(),
+            rawSnapshot,"1X2",price.selection,"FINAL_6H_PREMATCH",
+          ));
+        }
+      }
+    }
+    if(fixtureQuoteCount>0)stats.fixtures_with_quotes++;
+  }
+
+  const statements:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
+  for(let offset=0;offset<quoteRows.length;offset+=4){
+    const chunk=quoteRows.slice(offset,offset+4);
+    const values=chunk.map(()=> "("+columns.map(()=>"?").join(",")+")").join(",");
+    statements.push(oddsDb.prepare(
+      "INSERT INTO provider_odds ("+columns.join(",")+") VALUES "+values+
+      " ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,match_id=excluded.match_id,"+
+      "provider_fixture_id=excluded.provider_fixture_id,bookmaker=excluded.bookmaker,"+
+      "market_name=excluded.market_name,selection_id=excluded.selection_id,selection_label=excluded.selection_label,"+
+      "odds=excluded.odds,suspended=excluded.suspended,phase=excluded.phase,"+
+      "price_timestamp=excluded.price_timestamp,provider_polled_at=excluded.provider_polled_at,"+
+      "captured_at=excluded.captured_at,mapped_market=excluded.mapped_market,mapped_selection=excluded.mapped_selection"
+    ).bind(...chunk.flat()));
+  }
+  await runD1StatementBatches(
+    oddsDb,[...statements,...immutableSnapshotWrites],
+    {batchSize:40,pauseMs:100,operationName:"open_matchday_global_named_odds"},
+  );
+  stats.quotes_saved=quoteRows.length;
+  stats.immutable_g3_snapshots_saved=immutableSnapshotWrites.length;
+  return stats;
+}
+
 async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[]):Promise<Map<string,QuoteRow[]>>{
   const output=new Map<string,QuoteRow[]>();
   const capturedSince=new Date(Date.now()-SIX_HOURS).toISOString();
