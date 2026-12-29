@@ -57,8 +57,8 @@ function marketOutcome(marketValue: unknown, selectionValue: unknown): OutcomeMa
     return { family: "BTTS", expected: ["BTTS_YES", "BTTS_NO"], market, selection };
   }
   if (market === "GOALS") {
-    const over = /^OVER_(\\d+(?:\\.\\d+)?)$/.exec(selection);
-    const under = /^UNDER_(\\d+(?:\\.\\d+)?)$/.exec(selection);
+    const over = /^OVER_(\d+(?:\.\d+)?)$/.exec(selection);
+    const under = /^UNDER_(\d+(?:\.\d+)?)$/.exec(selection);
     const line = over?.[1] ?? under?.[1];
     if (!line) return null;
     return {
