@@ -968,7 +968,39 @@ async function importGlobalG3ManualCsv(){
    if(!raw){setCouponGenerationReport(null);return;}
    const parsed=JSON.parse(raw) as StoredAutomaticCouponReport;
    const isCurrentReport=parsed.scope===scanScope&&parsed.date===selectedScanDate;
-   setCouponGenerationReport(isCurrentReport?parsed:null);
+   // Reports persist across deployments. Normalize older stored schemas before
+   // rendering so a missing nested diagnostics field cannot crash this route.
+   if(!isCurrentReport){setCouponGenerationReport(null);return;}
+   const defaults=newAutomaticCouponDiagnostics();
+   const saved=parsed.diagnostics??defaults;
+   const normalized:StoredAutomaticCouponReport={
+    ...parsed,
+    diagnostics:{
+     ...defaults,
+     ...saved,
+     gate_counts:saved.gate_counts??{},
+     selection_ranking:{
+      ...defaults.selection_ranking,
+      ...saved.selection_ranking,
+      top_candidates:Array.isArray(saved.selection_ranking?.top_candidates)?saved.selection_ranking.top_candidates:[],
+     },
+     odds_movement:{
+      ...defaults.odds_movement,
+      ...saved.odds_movement,
+      top_movements:Array.isArray(saved.odds_movement?.top_movements)?saved.odds_movement.top_movements:[],
+     },
+     by_coupon_type:{
+      ...defaults.by_coupon_type,
+      ...saved.by_coupon_type,
+      MAIN:{...defaults.by_coupon_type.MAIN,...saved.by_coupon_type?.MAIN},
+      MEGA:{...defaults.by_coupon_type.MEGA,...saved.by_coupon_type?.MEGA},
+      JACKPOT:{...defaults.by_coupon_type.JACKPOT,...saved.by_coupon_type?.JACKPOT},
+      TADZIA:{...defaults.by_coupon_type.TADZIA,...saved.by_coupon_type?.TADZIA},
+     },
+     write_rejections:saved.write_rejections??{},
+    },
+   };
+   setCouponGenerationReport(normalized);
    // Persisted successful reports retain the exact D1 input fingerprint, so a
    // page reload does not repeat the expensive evidence rebuild for unchanged data.
    if(isCurrentReport&&parsed.source_fingerprint){
