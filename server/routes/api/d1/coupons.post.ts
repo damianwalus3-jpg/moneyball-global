@@ -37,7 +37,7 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functio
 import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
 import { calibrateCouponLegProbability, type CouponProbabilityDecision } from "../../../../src/lib/coupon-market-calibration";
 import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
-import { buildNoVigCouponMarketBenchmarks, couponMarketBenchmarkKey } from "../../../../src/lib/coupon-market-comparison";
+import { buildNoVigCouponMarketBenchmarks, couponMarketBenchmarkKey, type NoVigMarketBenchmark } from "../../../../src/lib/coupon-market-comparison";
 import { calculateConservativeCouponRanking } from "../../../../src/lib/coupon-candidate-ranking";
 import {
   readD1GlobalGeneratorReadiness,
@@ -388,11 +388,7 @@ export default defineHandler(async (event) => {
     }
 
     const matchById = new Map(matches.map((match) => [match.id, match]));
-    const couponMarketBenchmarks = input.options.scanScope === "europe"
-      ? (() => {
-          return new Map<string, ReturnType<typeof calculateConservativeCouponRanking>>();
-        })()
-      : new Map<string, ReturnType<typeof calculateConservativeCouponRanking>>();
+    const couponMarketBenchmarks = new Map<string, NoVigMarketBenchmark>();
     if (input.options.scanScope === "europe") {
       const marketPredictionSql = "SELECT " + PREDICTION_COLUMNS.join(",") +
         " FROM predictions WHERE owner_id = ? AND match_id IN (" + matchPlaceholders + ")";
@@ -414,11 +410,7 @@ export default defineHandler(async (event) => {
       }));
       const noVigBenchmarks = buildNoVigCouponMarketBenchmarks(benchmarkRows, nowMs);
       for (const [key, benchmark] of noVigBenchmarks) {
-        couponMarketBenchmarks.set(key, calculateConservativeCouponRanking({
-          modelProbabilityPercent: benchmark.fair_probability_percent,
-          odds: 1,
-          marketBenchmark: benchmark,
-        }));
+        couponMarketBenchmarks.set(key, benchmark);
       }
     }
     // A fixture may be reused across separate coupons only with a different
@@ -630,14 +622,7 @@ export default defineHandler(async (event) => {
         const conservativeRanking = calculateConservativeCouponRanking({
           modelProbabilityPercent: calibrationDecision.effective_probability,
           odds: currentQuote.odds,
-          marketBenchmark: marketBenchmark && {
-            match_id: prediction.match_id,
-            market: prediction.market,
-            selection: prediction.selection,
-            fair_probability_percent: marketBenchmark.market_fair_probability_percent ?? calibrationDecision.effective_probability,
-            bookmaker_snapshots: marketBenchmark.market_bookmaker_snapshots,
-            bookmaker_names: [],
-          },
+          marketBenchmark,
         });
         const conservativeProbabilityTooLow = input.options.couponType === "JACKPOT"
           ? conservativeRanking.conservative_probability_percent < 80
