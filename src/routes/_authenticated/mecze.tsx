@@ -16,7 +16,7 @@ import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-present
 import { assessFreshCouponDecisionCandidate } from "@/lib/coupon-decision-odds";
 import { buildNoVigCouponMarketBenchmarks, couponMarketBenchmarkKey } from "@/lib/coupon-market-comparison";
 import { calculateConservativeCouponRanking, compareConservativeCouponRankings } from "@/lib/coupon-candidate-ranking";
-import { buildCouponOddsMovementAudit, type CouponOddsMovementAudit } from "@/lib/coupon-market-observation";
+import { buildCouponOddsMovementAudit } from "@/lib/coupon-market-observation";
 import { isActivePredictionVersion, isActiveCouponGenerationModelVersion, isCouponCandidateForFreshQuote, isGlobalCouponCandidateForFreshQuote, isCouponRejectionGroupSpecific, isEligibleEuropeanMatch, hasSufficientPredictionEvidence, isValidPick, buildSingleCouponBatchSeries, buildCouponBatchSeries, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, buildAutomaticCouponGenerationGroups, dailyCouponPackageRequestId, isCouponCandidateAvailable, couponCandidateMarketSelectionKey, europeanFixtureKey, europeanFixtureMarketSelectionKey } from "@/lib/domain";
 import { hasMinimumEuropeanTeamHistory } from "@/lib/european-history-policy";
 import type { Prediction } from "@/lib/types";
@@ -26,7 +26,7 @@ import { getCouponEffectiveBrusselsDay } from "@/lib/coupon-date-filter";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
 import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
-import { normalizeAutomaticCouponDiagnostics, type AutomaticCouponDiagnostics, type AutomaticCouponType, type AutomaticCouponRankingAuditRow, type AutomaticCouponTypeDiagnostics } from "@/lib/automatic-coupon-report";
+import { normalizeAutomaticCouponDiagnostics, type AutomaticCouponDiagnostics, type AutomaticCouponType } from "@/lib/automatic-coupon-report";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
@@ -939,14 +939,14 @@ async function importGlobalG3ManualCsv(){
     diagnostics:normalizeAutomaticCouponDiagnostics(parsed?.diagnostics),
     created:Array.isArray(parsed?.created)?parsed.created:[],
     outcomes:Array.isArray(parsed?.outcomes)?parsed.outcomes:[],
-    candidates:Number.isFinite(parsed?.candidates)?parsed.candidates:0,
-    uniqueMatches:Number.isFinite(parsed?.uniqueMatches)?parsed.uniqueMatches:0,
+    candidates:typeof parsed?.candidates==="number"&&Number.isFinite(parsed.candidates)?parsed.candidates:0,
+    uniqueMatches:typeof parsed?.uniqueMatches==="number"&&Number.isFinite(parsed.uniqueMatches)?parsed.uniqueMatches:0,
     skippedAlreadyGenerated:parsed?.skippedAlreadyGenerated===true,
    };
    const isCurrentReport=migrated.scope===scanScope&&migrated.date===selectedScanDate;
    setCouponGenerationReport(isCurrentReport?migrated:null);
    // Migrate old cached diagnostics in-place so Android reopens the report safely.
-   if(isCurrentReport)window.localStorage.setItem(AUTOMATIC_COUPON_REPORT_KEY(scanScope,selectedScanDate),JSON.stringify(migrated));
+   if(isCurrentReport){try{window.localStorage.setItem(AUTOMATIC_COUPON_REPORT_KEY(scanScope,selectedScanDate),JSON.stringify(migrated));}catch{/* The normalized report remains usable for this page session. */}}
    // Persisted successful reports retain the exact D1 input fingerprint, so a
    // page reload does not repeat the expensive evidence rebuild for unchanged data.
    if(isCurrentReport&&parsed.source_fingerprint){
