@@ -980,7 +980,6 @@ async function importOddsPapi(
 type OpenMatchdayOddsImportStats = {
   fixtures_with_quotes: number;
   quotes_saved: number;
-  immutable_g3_snapshots_saved: number;
   stale_or_missing_quotes: number;
   rejected_quotes: number;
 };
@@ -992,7 +991,7 @@ async function importOpenMatchdayNamedOdds(
   feedRows:Record<string,unknown>[],
 ):Promise<OpenMatchdayOddsImportStats>{
   const stats:OpenMatchdayOddsImportStats={
-    fixtures_with_quotes:0,quotes_saved:0,immutable_g3_snapshots_saved:0,
+    fixtures_with_quotes:0,quotes_saved:0,
     stale_or_missing_quotes:0,rejected_quotes:0,
   };
   if(!feedRows.length||!matches.length)return stats;
@@ -1001,10 +1000,8 @@ async function importOpenMatchdayNamedOdds(
       .map(match=>[String(match.external_id??""),match] as const),
   );
   const quoteRows:Array<Array<string|number|null>>=[];
-  const immutableSnapshotWrites:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
   const columns=["id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport","market_group_id","market_id","market_name","selection_id","selection_label","selection_side","selection_line","selection_handicap","odds","suspended","phase","price_timestamp","provider_polled_at","captured_at","mapped_market","mapped_selection"];
   const nowMs=Date.now();
-  const nowIso=new Date(nowMs).toISOString();
   const sixHoursMs=6*60*60*1000;
 
   for(const feedRow of feedRows){
@@ -1090,48 +1087,7 @@ async function importOpenMatchdayNamedOdds(
           new Date(fetched).toISOString(),"1X2",price.selection,
         ]);
         fixtureQuoteCount++;
-        if(isGlobalG3FinalSixHourPrematchSnapshot({
-          kickoff_at:String(match.kickoff_at??""),
-          price_timestamp:new Date(update).toISOString(),
-          provider_polled_at:new Date(fetched).toISOString(),
-          captured_at:new Date(fetched).toISOString(),
-        })){
-          const snapshotId=await stableGlobalPrematchQuoteSnapshotId({
-            ownerId:owner,matchId:match.id,provider:"Open-Matchday",
-            fixtureId:eventId,bookmaker,marketGroupId:"MATCH_WINNER",
-            marketId:"MATCH_WINNER",mappedMarket:"1X2",mappedSelection:price.selection,
-          });
-          const rawSnapshot=JSON.stringify({
-            source:"open-matchday daily multi-bookmaker 1X2 dataset",
-            source_url:raw["odds_source_url"],
-            fixtures_source_url:raw["fixtures_source_url"],
-            odds_fixtures_source_url:raw["odds_fixtures_source_url"],
-            source_license:raw["source_license"],
-            source_license_url:raw["source_license_url"],
-            source_modifications:"Only named bookmaker quotes from the exact event ID; fixed UTC+1 upstream kickoff converted to UTC; fresh update_utc required.",
-            price_timestamp:new Date(update).toISOString(),
-            provider_polled_at:new Date(fetched).toISOString(),
-            fixture_scope:"global",
-            evidence_window:"last_6h_before_kickoff",
-            event_id:eventId,country,competition,
-            home_team:match.home_team,away_team:match.away_team,
-            bookmaker,market_id:"MATCH_WINNER",market_name:"Match Winner",
-            selection:price.selection,selection_label:price.side,
-            odds:price.odds,observed_at:nowIso,
-            archive_policy:"FIRST_CONFIRMED_PREMATCH_SNAPSHOT",
-          });
-          immutableSnapshotWrites.push(oddsDb.prepare(
-            "INSERT OR IGNORE INTO global_prematch_quote_snapshots_v2 ("+
-              "snapshot_id,owner_id,match_id,provider,provider_fixture_id,bookmaker,odds,suspended,phase,"+
-              "price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,snapshot_window"+
-            ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-          ).bind(
-            snapshotId,owner,match.id,"Open-Matchday",eventId,bookmaker,
-            price.odds,0,"prematch",new Date(update).toISOString(),
-            new Date(fetched).toISOString(),new Date(fetched).toISOString(),
-            rawSnapshot,"1X2",price.selection,"FINAL_6H_PREMATCH",
-          ));
-        }
+
       }
     }
     if(fixtureQuoteCount>0)stats.fixtures_with_quotes++;
@@ -1151,12 +1107,13 @@ async function importOpenMatchdayNamedOdds(
       "captured_at=excluded.captured_at,mapped_market=excluded.mapped_market,mapped_selection=excluded.mapped_selection"
     ).bind(...chunk.flat()));
   }
-  await runD1StatementBatches(
-    oddsDb,[...statements,...immutableSnapshotWrites],
-    {batchSize:40,pauseMs:100,operationName:"open_matchday_global_named_odds"},
-  );
+  if(statements.length){
+    await runD1StatementBatches(
+      oddsDb,statements,
+      {batchSize:40,pauseMs:100,operationName:"open_matchday_global_named_odds"},
+    );
+  }
   stats.quotes_saved=quoteRows.length;
-  stats.immutable_g3_snapshots_saved=immutableSnapshotWrites.length;
   return stats;
 }
 
@@ -1816,10 +1773,10 @@ export default defineHandler(async(event)=>{
     // Import Open-Matchday named prices only for GLOBAL. This provider is
     // independent of API-Football/PropLine and never feeds the EUROPA scope.
     const openMatchdayOddsStats:{
-      fixtures_with_quotes:number;quotes_saved:number;immutable_g3_snapshots_saved:number;
+      fixtures_with_quotes:number;quotes_saved:number;
       stale_or_missing_quotes:number;rejected_quotes:number;error:string|null;
     }={
-      fixtures_with_quotes:0,quotes_saved:0,immutable_g3_snapshots_saved:0,
+      fixtures_with_quotes:0,quotes_saved:0,
       stale_or_missing_quotes:0,rejected_quotes:0,error:null,
     };
     if(globalAnalysisOnly){
@@ -2365,7 +2322,6 @@ export default defineHandler(async(event)=>{
          (globalAnalysisOnly
            ?"; Open-Matchday: fixture z nazwanymi kursami="+openMatchdayOddsStats.fixtures_with_quotes
              +"; świeże kursy 1X2 zapisane="+openMatchdayOddsStats.quotes_saved
-             +"; snapshoty G3="+openMatchdayOddsStats.immutable_g3_snapshots_saved
              +"; nieświeże/brak czasu="+openMatchdayOddsStats.stale_or_missing_quotes
              +"; odrzucone ceny="+openMatchdayOddsStats.rejected_quotes
              +(openMatchdayOddsStats.error?"; błąd importu="+openMatchdayOddsStats.error:"")
