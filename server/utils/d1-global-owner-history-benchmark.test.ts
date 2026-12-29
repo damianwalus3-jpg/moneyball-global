@@ -697,7 +697,7 @@ describe("owner-scoped historical prematch market evidence", () => {
 
   it("accepts verified OddsRelay closing 1X2 triplets beyond the fourteen-day live-quote window", () => {
     const kickoff = "2026-12-10T18:00:00.000Z";
-    const closeAt = "2026-12-10T17:55:00.000Z";
+    const closeAt = "2026-11-24T17:55:00.000Z";
     const batch = "event-oddsrelay|first-seen|book-a|h2h";
     const base = {
       match_id: "oddsrelay-fixture",
