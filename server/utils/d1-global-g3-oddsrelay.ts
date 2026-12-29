@@ -494,12 +494,10 @@ async function buildPlan(
   }
 
   const jobsByRegionDay = new Map<string, OddsRelayG3Job>();
-  let targetsUnmapped = targetsWithoutRegion;
   for (const [region, targets] of targetsByRegion) {
     const catalog = catalogs.get(region) ?? [];
     for (const target of targets) {
       target.competition_keys = matchOddsRelayG3SportKeys(target, catalog, region);
-      if (!target.competition_keys.length) targetsUnmapped++;
       const date = target.kickoff_at.slice(0, 10);
       const key = region + "|" + date;
       const job = jobsByRegionDay.get(key) ?? {
@@ -540,7 +538,6 @@ async function buildPlan(
           states: "started,merged",
           commenceTimeFrom: job.date + "T00:00:00.000Z",
           commenceTimeTo: job.date + "T23:59:59.999Z",
-          limit: "250",
         });
         if (cursor) params.set("cursor", cursor);
         const response = await fetchOddsRelayJson(apiKey, "/v2/events/state?" + params.toString());
@@ -595,10 +592,7 @@ async function buildPlan(
   ).length;
   const holdoutInArchive = archiveTargets.length - validationInArchive;
   const targetsWithSportKeys = jobs.reduce((sum, job) => sum + job.targets.length, 0);
-  targetsUnmapped += archiveTargets.length - targetsWithoutRegion -
-    [...targetsByRegion.values()].flat().filter(target =>
-      (target.competition_keys?.length ?? 0) > 0,
-    ).length;
+  const targetsUnmapped = Math.max(0, archiveTargets.length - targetsWithSportKeys);
 
   return {
     version: 2,
