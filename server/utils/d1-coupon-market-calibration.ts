@@ -16,9 +16,34 @@ export async function loadD1CouponMarketCalibrationProfiles(
   predictionsB: D1DatabaseBinding,
   ownerId: string,
   nowMs = Date.now(),
+  scope: "europe" | "global" = "europe",
 ): Promise<CouponMarketCalibrationProfile[]> {
   const historyStart = new Date(nowMs - 365 * 24 * 60 * 60 * 1000).toISOString();
   const nowIso = new Date(nowMs).toISOString();
+
+  // GLOBAL retains the established pre-EUROPA calibration population and
+  // market/selection profile. EUROPA's stricter settlement-time and band /
+  // competition hierarchy must not silently change GLOBAL candidate scores.
+  if (scope === "global") {
+    const legacySql =
+      "SELECT id,match_id,market,selection,probability,settlement_status,verified,created_at,source_class,data_coverage " +
+      "FROM predictions WHERE owner_id=? AND model_version='MONEYBALL D1 POISSON 1.0' " +
+      "AND verified=1 AND settlement_status IN ('won','lost') " +
+      "AND probability IS NOT NULL AND CAST(probability AS REAL)>65 AND CAST(probability AS REAL)<=100 " +
+      "AND COALESCE(upper(source_class),'MODEL')='MODEL' " +
+      "AND created_at>=? AND created_at<? ORDER BY created_at DESC LIMIT 5000";
+    const legacyBatches = await Promise.all([db, predictionsA, predictionsB].map(async (store) => {
+      const result = await store.prepare(legacySql)
+        .bind(ownerId, historyStart, nowIso)
+        .all<CouponMarketCalibrationRow>();
+      return result.results ?? [];
+    }));
+    const legacyProfiles = buildCouponMarketCalibrationProfiles(
+      legacyBatches.flat().map(row => ({ ...row, settled_at: row.created_at })),
+      nowMs,
+    );
+    return legacyProfiles.filter(profile => profile.level === "MARKET_SELECTION");
+  }
   const sql =
     "SELECT p.id,p.match_id,p.market,p.selection,p.probability,p.settlement_status,p.verified,p.created_at,p.source_class,p.data_coverage," +
     "m.competition AS competition,m.country AS country " +
