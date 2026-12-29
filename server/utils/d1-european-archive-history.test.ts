@@ -754,7 +754,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<?");
     expect(sql).toContain("lower(trim(p.country))<>'egypt'");
     expect(bindings).toHaveLength(12);
-    expect(result.rows).toHaveLength(1);
+    expect(result.rows).toHaveLength(2);
     expect(result.rows).toEqual(expect.arrayContaining([
       expect.objectContaining({
         id: "GLOBAL_ARCHIVE:-1000000000001",
