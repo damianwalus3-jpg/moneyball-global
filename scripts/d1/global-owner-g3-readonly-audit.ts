@@ -10,6 +10,10 @@ import {
 import type { D1DatabaseBinding, D1Result, D1Statement } from "../../server/utils/d1-auth";
 import type { HistoricalMatchRow } from "../../server/utils/d1-prediction-engine";
 import {
+  ODDSRELAY_G3_DATASET_PREFIX,
+  summarizeOddsRelayG3PublicHealth,
+} from "../../server/utils/d1-global-g3-oddsrelay";
+import {
   buildGlobalOwnerG3Report,
   readGlobalOwnerHistoryRows,
   buildGlobalOwnerMarketQuoteQueries,
@@ -272,6 +276,23 @@ async function main(): Promise<void> {
   }
 
   const ownerId = userRows[0].id;
+  let oddsRelayImportProgress: Record<string, unknown> = { status: "unavailable" };
+  auditStage = "ODDSRELAY_IMPORT_PROGRESS";
+  try {
+    const oddsRelayRow = await mainDb.prepare(
+      "SELECT last_id,status,imported_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+    ).bind(ODDSRELAY_G3_DATASET_PREFIX + ownerId).first<{
+      last_id: string | null;
+      status: string | null;
+      imported_rows: number | null;
+      updated_at: string | null;
+    }>();
+    oddsRelayImportProgress = summarizeOddsRelayG3PublicHealth(oddsRelayRow ?? null, ownerId);
+  } catch {
+    // The audit remains useful when the independent provider importer state
+    // is temporarily unreadable; never expose owner-scoped D1 errors.
+    oddsRelayImportProgress = { status: "unavailable" };
+  }
   const generatedAt = new Date().toISOString();
   auditStage = "OWNER_VERIFIED_HISTORY_QUERY";
   const historyPage = await readGlobalOwnerHistoryRows(mainDb, ownerId, HISTORY_START_AT, generatedAt);
@@ -642,6 +663,7 @@ async function main(): Promise<void> {
     shared_archive_history_read_error: archiveHistoryReadError,
     g3_eligible_owner_targets_for_market: g3TargetRows.length,
     tipsaudit_public_market_coverage: tipsAuditCoverage,
+    oddsrelay_import_progress: oddsRelayImportProgress,
     g3_target_competition_coverage: g3TargetCompetitionCoverage,
     g3_temporal_coverage: g3TemporalCoverage,
     owner_market_quote_rows_read: quoteRows.length,
