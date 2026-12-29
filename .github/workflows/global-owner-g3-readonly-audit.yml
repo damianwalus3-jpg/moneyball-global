@@ -2,10 +2,12 @@ name: Moneyball GLOBAL owner G3 read-only audit
 
 on:
   workflow_dispatch:
-  # Read-only owner-scoped G3 diagnostics run after the :00/:30 result-sync
-  # and GLOBAL importer slots. This workflow never calls OddsPapi/API-Football.
+  # Read-only owner-scoped G3 diagnostics run five minutes after the
+  # quarter-hour GLOBAL OddsRelay importer slots (:15/:45), avoiding a read
+  # while a bounded historical-import page is still being committed.
+  # This workflow never calls OddsPapi/API-Football.
   schedule:
-    - cron: "15,45 * * * *"
+    - cron: "20,50 * * * *"
   push:
     branches: [main]
     paths:
