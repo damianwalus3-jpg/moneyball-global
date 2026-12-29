@@ -121,6 +121,7 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
             boundCalls.push(values);
             return {
               async first<T>() { return null as T | null; },
+              async all<T>() { return { results: [] as T[], success: true }; },
               async run() { return { success: true, meta: { changes: 1 } }; },
             };
           },
