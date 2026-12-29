@@ -35,9 +35,9 @@ export async function runD1ScheduledGlobalG3OddsRelayStep(
       apiKey,
     );
     return {
-      status: progress.status === "complete" ? "complete"
-        : progress.status === "busy" ? "busy"
-        : progress.ok === true ? "progress" : "blocked",
+      status: progress["status"] === "complete" ? "complete"
+        : progress["status"] === "busy" ? "busy"
+        : progress["ok"] === true ? "progress" : "blocked",
       phase: progress["phase"] ?? "unknown",
       reason: progress["last_step_reason"] ?? progress["error"] ?? null,
       jobs_total: Number(progress["jobs_total"] ?? 0),
