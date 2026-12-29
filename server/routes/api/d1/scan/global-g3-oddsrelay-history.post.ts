@@ -7,9 +7,8 @@ import {
   validOrigin,
 } from "../../../../utils/d1-auth";
 import {
-  initializeOddsRelayG3Import,
+  advanceOddsRelayG3Import,
   readOddsRelayG3ImportState,
-  runOddsRelayG3ImportStep,
 } from "../../../../utils/d1-global-g3-oddsrelay";
 
 export default defineHandler(async (event) => {
@@ -42,11 +41,11 @@ export default defineHandler(async (event) => {
         error: "ODDSRELAY_API_KEY_NOT_CONFIGURED",
       }, 409);
     }
-    if (action === "initialize") {
-      return jsonResponse(await initializeOddsRelayG3Import(db, user.id, apiKey));
-    }
-    if (action === "step") {
-      return jsonResponse(await runOddsRelayG3ImportStep(db, oddsDb, user.id, apiKey));
+    if (action === "advance" || action === "initialize" || action === "step") {
+      // Legacy initialize/step clients are routed through the same atomic
+      // owner lease as the Worker scheduler; one request advances at most
+      // one bounded provider step.
+      return jsonResponse(await advanceOddsRelayG3Import(db, oddsDb, user.id, apiKey));
     }
     return jsonResponse({ ok: false, error: "INVALID_ACTION" }, 400);
   } catch (error) {

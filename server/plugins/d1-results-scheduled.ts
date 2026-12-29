@@ -7,6 +7,7 @@ import { runD1GlobalPublicResultsDatasetBatch } from "../utils/d1-global-public-
 import { runD1OpenMatchdayGlobalBatch } from "../utils/d1-open-matchday-global";
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3ApiFootballOddsHistoryStep } from "../utils/d1-global-apifootball-odds-history-scheduler";
+import { runD1ScheduledGlobalG3OddsRelayStep } from "../utils/d1-global-g3-oddsrelay-scheduler";
 import { runD1ScheduledGlobalPropLineOddsStep } from "../utils/d1-global-propline-scheduler";
 import { isGlobalFootyNomadFixtureRefreshSlot, runD1ScheduledGlobalFootyNomadFixtureStep } from "../utils/d1-global-footynomad-fixture-scheduler";
 import type { D1WorkerEnv } from "../utils/d1-auth";
@@ -20,16 +21,20 @@ interface CloudflareScheduledHookPayload {
 }
 
 function scheduleGlobalG3ApiFootballHistory(event: CloudflareScheduledHookPayload): void {
-  // Call only after the current result/Highlightly/archive job has yielded its
-  // API work. The importer also checks the durable shared circuit breaker.
-  const task = runD1ScheduledGlobalG3ApiFootballOddsHistoryStep(event.env)
-    .then(progress => {
-      console.log("[moneyball-global-g3-apifootball-history]", JSON.stringify(progress));
-    })
-    .catch((error: unknown) => {
-      const reason = error instanceof Error ? error.message : "API_FOOTBALL_G3_SCHEDULED_STEP_FAILED";
-      console.error("[moneyball-global-g3-apifootball-history] failed", reason.slice(0, 180));
-    });
+  // Run only after the current result/Highlightly/archive job has yielded its
+  // API work. Historical OddsRelay gets the 00/30 UTC slot before the
+  // independent API-Football odds step; both persist their own cursors.
+  const task = (async () => {
+    if (isGlobalG3ImportCronSlot(event.controller.scheduledTime)) {
+      const oddsRelay = await runD1ScheduledGlobalG3OddsRelayStep(event.env);
+      console.log("[moneyball-global-g3-oddsrelay-history]", JSON.stringify(oddsRelay));
+    }
+    const apiFootball = await runD1ScheduledGlobalG3ApiFootballOddsHistoryStep(event.env);
+    console.log("[moneyball-global-g3-apifootball-history]", JSON.stringify(apiFootball));
+  })().catch((error: unknown) => {
+    const reason = error instanceof Error ? error.message : "GLOBAL_G3_SCHEDULED_STEP_FAILED";
+    console.error("[moneyball-global-g3-scheduled] failed", reason.slice(0, 180));
+  });
   event.context.waitUntil(task);
 }
 

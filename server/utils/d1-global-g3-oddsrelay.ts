@@ -399,6 +399,57 @@ function dataset(ownerId: string): string {
   return ODDSRELAY_G3_DATASET_PREFIX + ownerId;
 }
 
+const ODDSRELAY_G3_IMPORT_LEASE_PREFIX = "oddsrelay_g3_import_lease_v1:";
+export const ODDSRELAY_G3_IMPORT_LEASE_MS = 10 * 60 * 1000;
+
+export async function withOddsRelayG3ImportLease<T>(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  operation: () => Promise<T>,
+  now = new Date(),
+): Promise<{ acquired: true; value: T } | { acquired: false; lease_until: string }> {
+  const safeOwner = String(ownerId ?? "").trim();
+  if (!safeOwner) throw new Error("ODDSRELAY_G3_LEASE_OWNER_REQUIRED");
+  const nowMs = now.getTime();
+  if (!Number.isFinite(nowMs)) throw new Error("ODDSRELAY_G3_LEASE_INVALID_TIME");
+  const nowIso = now.toISOString();
+  const leaseUntil = new Date(nowMs + ODDSRELAY_G3_IMPORT_LEASE_MS).toISOString();
+  const leaseToken = crypto.randomUUID();
+  const datasetKey = ODDSRELAY_G3_IMPORT_LEASE_PREFIX + safeOwner;
+  const leasePayload = JSON.stringify({
+    owner_id: safeOwner,
+    lease_token: leaseToken,
+    lease_until: leaseUntil,
+  });
+  const result = await db.prepare(
+    "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
+    "VALUES (?,?,?,?,?,?) ON CONFLICT(dataset) DO UPDATE SET last_id=excluded.last_id," +
+    "imported_rows=excluded.imported_rows,expected_rows=excluded.expected_rows,status=excluded.status," +
+    "updated_at=excluded.updated_at WHERE COALESCE(json_extract(moneyball_import_state.last_id,'$.lease_until'),'')<=?",
+  ).bind(datasetKey, leasePayload, 0, 1, "running", nowIso, nowIso).run();
+  if (!result.success) throw new Error("ODDSRELAY_G3_LEASE_ACQUIRE_FAILED");
+  if (Number(result.meta?.changes ?? 0) !== 1) {
+    return { acquired: false, lease_until: leaseUntil };
+  }
+  try {
+    return { acquired: true, value: await operation() };
+  } finally {
+    const releasedAt = new Date().toISOString();
+    const releasedPayload = JSON.stringify({
+      owner_id: safeOwner,
+      lease_token: null,
+      lease_until: new Date(0).toISOString(),
+    });
+    const released = await db.prepare(
+      "UPDATE moneyball_import_state SET last_id=?,status='idle',updated_at=? " +
+      "WHERE dataset=? AND json_extract(last_id,'$.lease_token')=?",
+    ).bind(releasedPayload, releasedAt, datasetKey, leaseToken).run();
+    if (!released.success) {
+      console.error("[moneyball-oddsrelay-g3-lease] release failed", "ODDSRELAY_G3_LEASE_RELEASE_FAILED");
+    }
+  }
+}
+
 async function readPlan(db: D1DatabaseBinding, ownerId: string): Promise<OddsRelayG3Plan | null> {
   const row = await db.prepare(
     "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
@@ -867,6 +918,46 @@ export async function readOddsRelayG3ImportState(
     phase: "not_started",
     note: "OddsRelay G3 importer has not been initialized.",
   };
+}
+
+/**
+ * Initialize and advance one bounded OddsRelay archive step under a single
+ * owner-scoped D1 lease. Browser requests and the Worker cron share this path,
+ * so only one paid page can be in flight for an owner at a time.
+ */
+export async function advanceOddsRelayG3Import(
+  db: D1DatabaseBinding,
+  oddsDb: D1DatabaseBinding,
+  ownerId: string,
+  apiKey: string,
+  options: { now?: Date; maxPages?: number; maxTokenSpend?: number } = {},
+): Promise<Record<string, unknown>> {
+  const lease = await withOddsRelayG3ImportLease(db, ownerId, async () => {
+    let plan = await readPlan(db, ownerId);
+    if (!plan) {
+      await initializeOddsRelayG3Import(db, ownerId, apiKey, options.now);
+      plan = await readPlan(db, ownerId);
+    }
+    if (!plan) throw new Error("ODDSRELAY_G3_PLAN_MISSING_AFTER_INITIALIZE");
+    if (plan.phase !== "complete") {
+      await runOddsRelayG3ImportStep(db, oddsDb, ownerId, apiKey, options);
+      plan = await readPlan(db, ownerId);
+    }
+    if (!plan) throw new Error("ODDSRELAY_G3_PLAN_MISSING_AFTER_STEP");
+    return summary(plan, true);
+  }, options.now);
+  if (!lease.acquired) {
+    return {
+      ok: true,
+      source: "OddsRelay",
+      key_configured: true,
+      status: "busy",
+      phase: "import",
+      last_step_reason: "IMPORT_ALREADY_RUNNING",
+      retry_after_seconds: Math.ceil(ODDSRELAY_G3_IMPORT_LEASE_MS / 1000),
+    };
+  }
+  return lease.value;
 }
 
 export async function initializeOddsRelayG3Import(

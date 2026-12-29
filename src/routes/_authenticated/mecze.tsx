@@ -963,12 +963,8 @@ function Mecze(){
     toast.error("Worker nie widzi sekretu ODDSRELAY_API_KEY w środowisku Production.");
     return;
    }
-   if(progress.phase==="not_started"||progress.status==="not_started"){
-    progress=await runD1GlobalG3OddsRelayHistoryImport("initialize");
-    setGlobalG3OddsRelayImportProgress(progress);
-   }
    if(progress.phase!=="complete"){
-    progress=await runD1GlobalG3OddsRelayHistoryImport("step");
+    progress=await runD1GlobalG3OddsRelayHistoryImport("advance");
     setGlobalG3OddsRelayImportProgress(progress);
    }
    await globalValidationQuery.refetch();
@@ -977,6 +973,8 @@ function Mecze(){
    }else if(progress.phase==="complete"){
     toast.success("OddsRelay zakończył archiwum: "+(progress.quotes_saved_total??0)+" kursów · "+(progress.complete_bookmaker_triplets??0)+" kompletnych tripletów 1/X/2. Odświeżam bramki GLOBAL.");
     if((progress.quotes_saved_total??0)>0)void runGlobalGeneratorFlow(null);
+   }else if(progress.status==="busy"||progress.last_step_reason==="IMPORT_ALREADY_RUNNING"){
+    toast.info("Import OddsRelay jest już wykonywany przez harmonogram lub inną kartę. Nie wysłałem równoległego zapytania.");
    }else if(progress.last_step_reason==="TOKEN_RESERVE_PROTECTED"){
     toast.info("OddsRelay zatrzymał pobieranie przy bezpiecznej rezerwie tokenów. Dotychczasowy import został zapisany.");
    }else if(progress.targets_total===0){
