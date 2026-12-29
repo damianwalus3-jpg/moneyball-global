@@ -10,6 +10,8 @@ export interface CouponMarketComparisonPrediction {
   market: string;
   selection: string;
   kickoff_at?: string | null;
+  /** Optional chronological cutoff; excludes quotes captured after the forecast decision. */
+  as_of?: string | null;
   data_coverage?: Record<string, unknown> | string | null;
 }
 
@@ -124,9 +126,18 @@ function quoteOptionsForPrediction(
     };
     const captureTime = Date.parse(String(quote.captured_at ?? ""));
     const kickoffAt = String(prediction.kickoff_at ?? "").trim();
+    const cutoff = prediction.as_of ? Date.parse(prediction.as_of) : NaN;
+    const polledAt = Date.parse(String(quote.provider_polled_at ?? ""));
+    const priceAt = Date.parse(String(quote.price_timestamp ?? ""));
+    if (Number.isFinite(cutoff) && (
+      !Number.isFinite(captureTime) || !Number.isFinite(polledAt) ||
+      captureTime > cutoff || polledAt > cutoff ||
+      (String(quote.provider ?? "").trim().toLowerCase() !== "oddspapi" &&
+        Number.isFinite(priceAt) && priceAt > cutoff)
+    )) return [];
     const isFresh = kickoffAt && Number.isFinite(captureTime)
       ? isFreshCouponQuoteForKickoff(quote, kickoffAt, captureTime)
-      : isFreshConfirmedProviderQuote(quote, nowMs);
+      : isFreshConfirmedProviderQuote(quote, Number.isFinite(cutoff) ? cutoff : nowMs);
     return quote.id && isFresh ? [quote] : [];
   });
 }
