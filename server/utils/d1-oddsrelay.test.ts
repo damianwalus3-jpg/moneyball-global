@@ -5,6 +5,8 @@ import {
   summarizeOddsRelayFiles,
   summarizeOddsRelayRegions,
   summarizeOddsRelaySports,
+  oddsRelayNextCursor,
+  summarizeOddsRelayUsage,
 } from "./d1-oddsrelay";
 
 describe("OddsRelay discovery helpers", () => {
@@ -24,6 +26,13 @@ describe("OddsRelay discovery helpers", () => {
       group: "",
       market_count: 1,
     }]);
+  });
+
+  it("extracts pagination cursor and historical product scope", () => {
+    expect(oddsRelayNextCursor({ meta: { next_cursor: "next-page" } })).toBe("next-page");
+    expect(summarizeOddsRelayUsage({
+      key: { products: ["raw", "historical"], regions: ["global", "gh"] },
+    })).toEqual({ products: ["raw", "historical"], region_scope: ["global", "gh"] });
   });
 
   it("summarizes historical file date coverage", () => {
