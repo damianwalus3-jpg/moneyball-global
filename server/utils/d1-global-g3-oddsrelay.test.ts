@@ -70,6 +70,10 @@ describe("OddsRelay GLOBAL historical importer", () => {
           closing_market_diagnostics: {
             events_with_bookmakers: 4,
             bookmakers_seen: 5,
+            bookmakers_with_provider_key: 4,
+            bookmakers_with_title: 5,
+            bookmakers_with_derived_key: 1,
+            bookmakers_without_usable_identity: 0,
             bookmakers_with_h2h: 4,
             h2h_markets_seen: 4,
             outcomes_seen: 12,
@@ -125,6 +129,10 @@ describe("OddsRelay GLOBAL historical importer", () => {
       closing_market_diagnostics: {
         events_with_bookmakers: 4,
         bookmakers_seen: 5,
+        bookmakers_with_provider_key: 4,
+        bookmakers_with_title: 5,
+        bookmakers_with_derived_key: 1,
+        bookmakers_without_usable_identity: 0,
         h2h_markets_with_complete_timed_triplets: 4,
       },
       tokens_spent: 150,
@@ -564,6 +572,10 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(diagnoseOddsRelayG3ClosingMarkets([event], [target])).toMatchObject({
       events_with_bookmakers: 1,
       bookmakers_seen: 1,
+      bookmakers_with_provider_key: 1,
+      bookmakers_with_title: 1,
+      bookmakers_with_derived_key: 0,
+      bookmakers_without_usable_identity: 0,
       bookmakers_with_h2h: 1,
       h2h_markets_seen: 1,
       outcomes_seen: 3,
@@ -614,6 +626,52 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(parsed.quotes[0]?.closing_batch_id).toContain("event-1");
     expect(parsed.quotes[0]?.provider_commence_time).toBe(target.kickoff_at);
     expect(parsed.invalid_markets).toBe(0);
+  });
+
+  it("derives a stable bookmaker key from the provider's real name when key is omitted", () => {
+    const event = {
+      id: "event-bookmaker-name-only",
+      sport_key: "soccer_ghana_premier_league",
+      home_team: "Asante Kotoko FC",
+      away_team: "Hearts of Oak",
+      commence_time: target.kickoff_at,
+      bookmakers: [{
+        name: "Betway Ghana",
+        markets: [{
+          key: "h2h",
+          outcomes: [
+            { name: "Asante Kotoko", close_price: 2.2, close_at: "2026-12-12T14:00:00Z", first_seen: "2026-12-12T00:00:00Z" },
+            { name: "Draw", close_price: 3.0, close_at: "2026-12-12T14:01:00Z", first_seen: "2026-12-12T00:00:00Z" },
+            { name: "Hearts of Oak", close_price: 3.3, close_at: "2026-12-12T14:00:30Z", first_seen: "2026-12-12T00:00:00Z" },
+          ],
+        }],
+      }],
+    };
+    const diagnostics = diagnoseOddsRelayG3ClosingMarkets([event], [target]);
+    expect(diagnostics).toMatchObject({
+      bookmakers_seen: 1,
+      bookmakers_with_provider_key: 0,
+      bookmakers_with_title: 1,
+      bookmakers_with_derived_key: 1,
+      bookmakers_without_usable_identity: 0,
+    });
+    const parsed = parseOddsRelayG3ClosingEvents([event], [target]);
+    expect(parsed.complete_triplets).toBe(1);
+    expect(parsed.quotes).toHaveLength(3);
+    expect(parsed.quotes[0]).toMatchObject({
+      bookmaker: "Betway Ghana",
+      bookmaker_key: "betway_ghana",
+    });
+
+    const noIdentity = {
+      ...event,
+      bookmakers: [{
+        markets: event.bookmakers[0]!.markets,
+      }],
+    };
+    expect(diagnoseOddsRelayG3ClosingMarkets([noIdentity], [target]).bookmakers_without_usable_identity)
+      .toBe(1);
+    expect(parseOddsRelayG3ClosingEvents([noIdentity], [target]).quotes).toHaveLength(0);
   });
 
   it("rejects a closing quote after kickoff and incomplete triplets", () => {
