@@ -363,6 +363,33 @@ describe("OddsRelay GLOBAL historical importer", () => {
       global_fallback_targets_mapped: 1,
       global_fallback_events_seen: 50,
     });
+
+    const replayNext = structuredClone(next);
+    const replayPrevious = structuredClone(previous);
+    replayPrevious.stats.closing_market_diagnostics = {
+      events_with_bookmakers: 4,
+      h2h_markets_with_complete_timed_triplets: 31,
+    };
+    const replayed = migrateOddsRelayG3PlanProgressV5(replayNext, replayPrevious);
+    const replayJobs = replayed.jobs as Array<Record<string, unknown>>;
+    expect(replayed).toMatchObject({
+      local_pages_replayed_for_parser_fix: true,
+      job_cursor: 0,
+      phase: "import",
+      stats: {
+        tokens_spent: 2000,
+        tokens_remaining: 48050,
+      },
+    });
+    expect(replayJobs[0]).toMatchObject({
+      cursor: null,
+      complete: false,
+      pages: 0,
+    });
+    expect(replayJobs[1]).toMatchObject({
+      is_fallback: true,
+      complete: false,
+    });
   });
 
   it("uses only a region explicitly available to the key", () => {
