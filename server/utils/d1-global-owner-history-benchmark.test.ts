@@ -720,6 +720,8 @@ describe("owner-scoped historical prematch market evidence", () => {
       closing_before_kickoff_verified: true,
       target_result_verified: true,
       target_match_id: "oddsrelay-fixture",
+      provider_commence_time: kickoff,
+      target_kickoff_at: kickoff,
       provider_region: "gh",
       provider_event_id: "event-oddsrelay",
       provider_sport_key: "soccer_ghana_premier_league",
