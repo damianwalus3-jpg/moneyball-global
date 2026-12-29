@@ -55,6 +55,22 @@ const MAX_MATCH_IDS_PER_QUERY = 20;
 const MAX_QUOTES_PER_MATCH_QUERY = 2000;
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
+async function withD1PreflightReadRetry<T>(operation: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      // Only idempotent reads are retried. Never replay any D1 write after
+      // an ambiguous failure, because the first write may already have committed.
+      if (classifyD1ApiFootballCooldownReadError(error) !== "D1_OVERLOADED" || attempt === 2) {
+        throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+    }
+  }
+  throw new Error("D1_PREFLIGHT_RETRY_EXHAUSTED");
+}
+
 type MatchRow = Record<string, unknown> & {
   id: string;
   source: string;
