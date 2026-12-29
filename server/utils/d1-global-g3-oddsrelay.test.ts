@@ -30,6 +30,17 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(resolveOddsRelayG3Region("Nigeria", ["gh"])).toBeNull();
   });
 
+  it("never routes European countries or Egypt into the GLOBAL provider region", () => {
+    for (const country of [
+      "Belgium", "England", "Scotland", "France", "Germany",
+      "Spain", "Netherlands", "Ireland", "Poland", "Turkey", "Egypt",
+    ]) {
+      expect(resolveOddsRelayG3Region(country, ["global", "gh", "za"])).toBeNull();
+    }
+    expect(resolveOddsRelayG3Region("Ghana", ["global", "gh"])).toBe("gh");
+    expect(resolveOddsRelayG3Region("Jamaica", ["global"])).toBe("global");
+  });
+
   it("maps competition to a football sport key inside its region catalogue", () => {
     expect(matchOddsRelayG3SportKeys(target, [
       { key: "soccer_ghana_premier_league", title: "Ghana Premier League", group: "Ghana" },
