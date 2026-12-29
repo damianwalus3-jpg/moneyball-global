@@ -72,9 +72,10 @@ export default defineHandler(async (event) => {
   const scopedCodes = usage.region_scope.length
     ? new Set(usage.region_scope)
     : allowedCodes;
-  const regionsToProbe = ODDSRELAY_GLOBAL_REGIONS.filter(
+  const regionsToProbe: string[] = ODDSRELAY_GLOBAL_REGIONS.filter(
     code => allowedCodes.has(code) && scopedCodes.has(code),
   ).slice(0, 8);
+  const probedRegions = new Set<string>(regionsToProbe);
   const sportsByRegion: Record<string, unknown> = {};
   for (const region of regionsToProbe) {
     const competitions: ReturnType<typeof summarizeOddsRelaySports> = [];
@@ -140,7 +141,7 @@ export default defineHandler(async (event) => {
     product_scope: usage.products,
     regions: allRegions.map(region => ({
       ...region,
-      probed: regionsToProbe.includes(region.code),
+      probed: probedRegions.has(region.code),
     })),
     football_competitions_by_region: sportsByRegion,
     historical_closing_files: {
