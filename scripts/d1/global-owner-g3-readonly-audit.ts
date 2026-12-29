@@ -233,6 +233,7 @@ function sanitizedReport(report: ReturnType<typeof buildGlobalOwnerG3Report>) {
     untouched_holdout: report.untouched_holdout,
     temperature_calibration_shadow: report.temperature_calibration_shadow,
     temperature_ece_shadow: report.temperature_ece_shadow,
+    elo_dixon_coles_shadow: report.elo_dixon_coles_shadow,
     market_implied_comparison: report.market_implied_comparison,
     policy: report.policy,
     source_rows_truncated: report.source_rows_truncated,
