@@ -131,11 +131,12 @@ function isGlobalCountrySpecificTopTwoCompetition(country: unknown, label: strin
   // unrelated countries or lower regional divisions.
   const sourceNames: Record<string, readonly string[]> = {
     "algeria": ["ligue 1"],
-    "argentina": ["liga profesional"],
+    "argentina": ["liga profesional", "primera nacional"],
     "bolivia": ["division profesional"],
     "chile": ["primera division"],
     "colombia": ["primera a"],
     "costa rica": ["primera division"],
+    "ecuador": ["ligapro serie a"],
     "iraq": ["iraq stars league"],
     "peru": ["liga 1"],
     "south africa": ["south african premiership"],
