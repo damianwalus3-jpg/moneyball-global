@@ -342,6 +342,14 @@ export function oddsRelayGlobalFallbackEventStateMatchesG3Target(
     Math.abs(eventKickoff - targetKickoff) <= toleranceMs;
 }
 
+export function filterOddsRelayGlobalFallbackTargets(
+  targets: readonly OddsRelayG3Target[],
+  targetsWithCompleteTriplets: readonly string[],
+): OddsRelayG3Target[] {
+  const covered = new Set(targetsWithCompleteTriplets);
+  return targets.filter(target => !covered.has(target.id));
+}
+
 export function oddsRelayEventMatchesG3Target(
   event: unknown,
   target: OddsRelayG3Target,
@@ -1735,6 +1743,24 @@ export async function runOddsRelayG3ImportStep(
     if (job.complete) {
       plan.job_cursor++;
       continue;
+    }
+    if (job.is_fallback === true && job.fallback_targets_filtered !== true) {
+      job.targets = filterOddsRelayGlobalFallbackTargets(
+        job.targets,
+        plan.targets_with_complete_triplets,
+      );
+      job.sport_keys = [...new Set(job.targets.flatMap(target => target.sport_keys))].sort();
+      job.fallback_targets_filtered = true;
+      if (!job.targets.length || !job.sport_keys.length) {
+        // Every target already has a verified local closing triplet. Mark the
+        // fallback job complete without a quote request or paid API call.
+        job.complete = true;
+        plan.job_cursor++;
+        plan.last_step_at = capturedAt;
+        plan.last_step_reason = "GLOBAL_FALLBACK_SKIPPED_LOCAL_TRIPLETS_COMPLETE";
+        await savePlan(db, plan);
+        continue;
+      }
     }
     const params = new URLSearchParams({
       region: job.region,
