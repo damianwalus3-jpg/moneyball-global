@@ -11,6 +11,7 @@ export const ODDSRELAY_G3_MAX_STEP_TOKEN_SPEND = 1000;
 export const ODDSRELAY_G3_MAX_PAGES_PER_STEP = 6;
 export const ODDSRELAY_G3_PAGE_LIMIT = 50;
 export const ODDSRELAY_G3_DATASET_PREFIX = "oddsrelay_g3_history_v1:";
+export const ODDSRELAY_G3_PLAN_VERSION = 3;
 
 export interface OddsRelayG3Target {
   id: string;
@@ -42,7 +43,7 @@ interface OddsRelayG3Job {
 }
 
 interface OddsRelayG3Plan {
-  version: 2;
+  version: 3;
   owner_id: string;
   created_at: string;
   updated_at: string;
@@ -505,6 +506,11 @@ export async function withOddsRelayG3ImportLease<T>(
   }
 }
 
+export function isCurrentOddsRelayG3Plan(plan: unknown, ownerId: string): boolean {
+  const row = object(plan);
+  return row?.["version"] === ODDSRELAY_G3_PLAN_VERSION && row["owner_id"] === ownerId;
+}
+
 async function readPlan(db: D1DatabaseBinding, ownerId: string): Promise<OddsRelayG3Plan | null> {
   const row = await db.prepare(
     "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
@@ -512,8 +518,8 @@ async function readPlan(db: D1DatabaseBinding, ownerId: string): Promise<OddsRel
   try {
     const parsed: unknown = JSON.parse(String(row?.last_id ?? "null"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const plan = parsed as OddsRelayG3Plan;
-    return plan.version === 2 && plan.owner_id === ownerId ? plan : null;
+    if (!isCurrentOddsRelayG3Plan(parsed, ownerId)) return null;
+    return parsed as OddsRelayG3Plan;
   } catch {
     return null;
   }
@@ -747,7 +753,7 @@ async function buildPlan(
   const targetsUnmapped = Math.max(0, archiveTargets.length - targetsWithSportKeys);
 
   return {
-    version: 2,
+    version: ODDSRELAY_G3_PLAN_VERSION,
     owner_id: ownerId,
     created_at: now.toISOString(),
     updated_at: now.toISOString(),
