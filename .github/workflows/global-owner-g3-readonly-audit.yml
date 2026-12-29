@@ -13,6 +13,8 @@ on:
     paths:
       - "server/utils/d1-global-owner-history-benchmark.ts"
       - "server/utils/d1-global-g3-oddsrelay.ts"
+      - "server/utils/d1-global-g3-oddsrelay-scheduler.ts"
+      - "server/plugins/d1-results-scheduled.ts"
       - "server/utils/d1-oddsrelay.ts"
       - "server/routes/api/d1/scan/global-model-validation.get.ts"
       - "scripts/d1/global-owner-g3-readonly-audit.ts"
