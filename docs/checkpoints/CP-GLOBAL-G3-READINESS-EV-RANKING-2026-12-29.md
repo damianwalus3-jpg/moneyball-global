@@ -101,6 +101,21 @@ Artifact: `moneyball-global-owner-g3-readonly-report-52425680910` (created 2026-
 - Soccer Pregame Odds plan is listed at $250 for one month. The public page does not specify the historical-odds lookback period or confirm the exact current G3 target leagues in the trial.
 - This is a candidate for an exact-fixture trial audit only after the trial's historical lookback and target competition coverage are confirmed in writing. No plan was purchased or account created.
 
+
+### Goalserve — detailed official coverage verification (updated 2026-12-29)
+
+Goalserve is now the primary vendor candidate for a no-cost historical-odds trial audit. The public coverage matrix is more relevant to the current G3 target distribution than the previously checked archive candidates.
+
+- The coverage table columns are explicitly: Events, Livescores, Live Stats/Lineups, Results/Schedules, Odds, Profiles. The icon in the Odds column is the check icon (positive marker); this matters because some leagues have scores/results but no Odds feed.
+- Odds are explicitly marked available in the matrix for: Libya Premier League; Ethiopia Premier League; Morocco GNF 1 and GNF 2 (Botola-equivalent tiers); Thailand Thai Division 1 and Thai Premier League; Iran Azadegan League and Persian Gulf Cup; Syria Premier League; Sudan Premier League; Jamaica Premier League; Bahrain Premier League; Ghana Premier League; Bangladesh B League; South Africa PSL and cups. These names map strongly to the largest G3 target scopes, though they still require canonical competition and exact fixture-ID matching.
+- Mauritania Premier League is not present in the published coverage matrix. Hong Kong U22 is also not confirmed (Goalserve lists other Hong Kong divisions/cups, not this exact competition). Do not count those target rows as covered without vendor confirmation.
+- Official odds description says 20+ bookmakers, >50 markets and 300+ leagues, XML/JSON, 30-second feed refresh, and historical odds with opening/closing odds. Its sample feed shows a fixture ID, teams, match date, an 'odds ts' timestamp and separate 1/X/2 prices for named books including 10Bet, 188Bet, Betfair, Bwin, Pinnacle and Unibet. This is enough to design a fixture-level parser, not enough to prove the historical replay depth or endpoint semantics for old matches.
+- Critical unresolved detail: Goalserve's football odds description says a free 14-day trial; the main website FAQ says 30 days with full access. Treat the trial duration and inclusion of the historical-odds endpoint as unconfirmed until Goalserve answers specifically for the Soccer Pregame Odds package.
+- Current published Soccer Pregame Odds price: USD 250 for one month, USD 1,000 for six months and USD 1,500 for twelve months. No plan, trial account or purchase was created.
+- Public pages: https://www.goalserve.com/en/sport-data-feeds/football-api/description ; https://www.goalserve.com/en/sport-data-feeds/football-api/coverage ; https://www.goalserve.com/en/sport-data-feeds/soccer-api/sample/10 ; https://www.goalserve.com/en/contact-us .
+
+**Trial acceptance test requested before any integration:** provide Goalserve a 60-match sample list (30 chronological validation + 30 untouched holdout), with the target match IDs/competition/country/kickoff. Require one exact same-bookmaker pre-kickoff 1/X/2 triplet per target where available, timestamp semantics for opening and closing odds, historical lookback covering the required match dates, and written confirmation that the app's intended use is licensed. Run a read-only exact-fixture audit first; import only after source, timestamp, bookmaker, competition and match identity pass. Do not treat the mere presence of current-odds league coverage as proof of historical G3 coverage.
+
 ## Next safe steps
 
 1. Obtain a licensed source with exact coverage for both the chronological validation and untouched holdout target IDs (preferably through 2026-11-30), with per-bookmaker 1X2 opening/closing timestamps.
