@@ -26,6 +26,7 @@ function rows(
     settlement_status: index < wins ? "won" : "lost",
     verified: 1,
     created_at: new Date(NOW - (sample - index) * 60_000).toISOString(),
+    settled_at: new Date(NOW - (sample - index) * 60_000).toISOString(),
     source_class: "MODEL",
     data_coverage: {
       fixture_scope: "europe",
@@ -148,6 +149,15 @@ describe("coupon market calibration", () => {
     }));
     base[0]!.settled_at = new Date(NOW + 60_000).toISOString();
     base[1]!.settled_at = new Date(NOW).toISOString();
+
+    const profiles = buildCouponMarketCalibrationProfiles(base, NOW);
+    expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(28);
+  });
+
+  it("does not infer settlement time from forecast creation when verified result time is missing", () => {
+    const base = rows("1X2", "1", 30, 18, 78);
+    base[0]!.settled_at = null;
+    base[1]!.settled_at = null;
 
     const profiles = buildCouponMarketCalibrationProfiles(base, NOW);
     expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(28);
