@@ -33,8 +33,16 @@ describe("mapBsdSportsGlobalFixtures", () => {
       { id: 4, league_id: 999, home_team: "Unknown A", away_team: "Unknown B", event_date: "2026-12-30T16:00:00Z", status: "notstarted" },
     ], leagues, "2026-12-29", 7);
     expect(result.fixtures).toEqual([]);
-    expect(result.stats.skipped_out_of_scope).toBe(2);
+    expect(result.stats.skipped_out_of_scope).toBe(3);
     expect(result.stats.skipped_missing_league).toBe(1);
+  });
+
+  it("re-validates a browser payload at the D1 write boundary", () => {
+    const result = mapBsdSportsGlobalFixtures([
+      { id: 70, league_id: 1, home_team: "Enyimba", away_team: "Rivers United", event_date: "2026-12-30T16:00:00Z", status: "notstarted" },
+    ], leagues, "2026-12-29", 7);
+    expect(result.fixtures).toHaveLength(1);
+    expect(result.fixtures[0].source).toBe("BSD Sports");
   });
 
   it("rejects invalid and out-of-window kickoffs and de-duplicates provider event ids", () => {
