@@ -79,6 +79,16 @@ export function isEligibleOpenMatchdayTier(value: unknown): boolean {
   return tier >= 1 && tier <= 2 && !/(?:cup|women|womens|female|youth|academy|reserve|reserves|u(?:15|16|17|18|19|20|21|23))/i.test(folder);
 }
 
+/** Open-Matchday GLOBAL scope: approved non-European countries, tier 1/2 only. */
+export function isEligibleOpenMatchdayGlobalLeague(
+  folder: unknown,
+  country: unknown,
+  competition: unknown,
+): boolean {
+  return isEligibleOpenMatchdayTier(folder) &&
+    isEligibleApiFootballGlobalTargetCompetition(country, competition, "league");
+}
+
 
 const GLOBAL_KNOWN_COUNTRY_NAMES = new Set([
   "afghanistan", "aland islands", "albania", "algeria", "american samoa", "andorra", "angola", "anguilla", "antarctica", "antigua and barbuda", "argentina", "armenia", "aruba", "australia", "austria", "azerbaijan", "bahamas", "bahrain", "bangladesh", "barbados", "belarus", "belgium", "belize", "benin", "bermuda", "bhutan", "bolivia", "bolivia plurinational state of", "bonaire sint eustatius and saba", "bosnia", "bosnia herzegovina", "bosnia and herzegovina", "bosnia-herzegovina", "botswana", "bouvet island", "brazil", "british indian ocean territory", "british virgin islands", "brunei", "brunei darussalam", "bulgaria", "burkina faso", "burma", "burundi", "cabo verde", "cambodia", "cameroon", "canada", "cape verde", "cayman islands", "central african republic", "chad", "chile", "china", "christmas island", "cocos keeling islands", "colombia", "comoros", "congo", "congo dr", "congo the democratic republic of the", "cook islands", "costa rica", "cote d ivoire", "croatia", "cuba", "curacao", "cyprus", "czech republic", "czechia", "democratic republic of the congo", "denmark", "djibouti", "dominica", "dominican republic", "dr congo", "east timor", "ecuador", "egypt", "el salvador", "england", "equatorial guinea", "eritrea", "estonia", "eswatini", "ethiopia", "falkland islands malvinas", "faroe islands", "fiji", "finland", "france", "french guiana", "french polynesia", "french southern territories", "gabon", "gambia", "georgia", "germany", "ghana", "gibraltar", "greece", "greenland", "grenada", "guadeloupe", "guam", "guatemala", "guernsey", "guinea", "guinea bissau", "guyana", "haiti", "heard island and mcdonald islands", "holy see", "holy see vatican city state", "honduras", "hong kong", "hungary", "iceland", "india", "indonesia", "iran", "iran islamic republic of", "iraq", "ireland", "isle of man", "israel", "italy", "ivory coast", "jamaica", "japan", "jersey", "jordan", "kazakhstan", "kenya", "kiribati", "korea democratic people s republic of", "korea republic of", "kosovo", "kuwait", "kyrgyzstan", "lao people s democratic republic", "laos", "latvia", "lebanon", "lesotho", "liberia", "libya", "liechtenstein", "lithuania", "luxembourg", "macao", "macau", "macedonia", "madagascar", "malawi", "malaysia", "maldives", "mali", "malta", "marshall islands", "martinique", "mauritania", "mauritius", "mayotte", "mexico", "micronesia", "micronesia federated states of", "moldova", "moldova republic of", "monaco", "mongolia", "montenegro", "montserrat", "morocco", "mozambique", "myanmar", "namibia", "nauru", "nepal", "netherlands", "new caledonia", "new zealand", "nicaragua", "niger", "nigeria", "niue", "norfolk island", "north korea", "north macedonia", "northern ireland", "northern mariana islands", "norway", "oman", "pakistan", "palau", "palestine", "palestine state of", "panama", "papua new guinea", "paraguay", "peru", "philippines", "pitcairn", "poland", "portugal", "puerto rico", "qatar", "republic of congo", "reunion", "romania", "russia", "russian federation", "rwanda", "saint barthelemy", "saint helena ascension and tristan da cunha", "saint kitts and nevis", "saint lucia", "saint martin french part", "saint pierre and miquelon", "saint vincent and the grenadines", "samoa", "san marino", "sao tome and principe", "saudi arabia", "scotland", "senegal", "serbia", "seychelles", "sierra leone", "singapore", "sint maarten dutch part", "slovakia", "slovenia", "solomon islands", "somalia", "south africa", "south georgia and the south sandwich islands", "south korea", "south sudan", "spain", "sri lanka", "sudan", "suriname", "svalbard and jan mayen", "swaziland", "sweden", "switzerland", "syria", "syrian arab republic", "taiwan", "taiwan province of china", "tajikistan", "tanzania", "tanzania united republic of", "thailand", "the bahamas", "the gambia", "timor leste", "togo", "tokelau", "tonga", "trinidad and tobago", "tunisia", "turkey", "turkiye", "turkmenistan", "turks and caicos islands", "tuvalu", "uae", "uganda", "uk", "ukraine", "united arab emirates", "united kingdom", "united states", "united states minor outlying islands", "united states of america", "uruguay", "usa", "uzbekistan", "vanuatu", "vatican city", "venezuela", "venezuela bolivarian republic of", "viet nam", "vietnam", "virgin islands british", "virgin islands u s", "wales", "wallis and futuna", "western sahara", "yemen", "zambia", "zimbabwe"
@@ -120,12 +130,26 @@ const GLOBAL_CUP_TYPE_MARKER = /\b(?:cup|copa|coppa|pokal|coupe|taca|puchar|kupa
  */
 function isGlobalCountrySpecificTopTwoCompetition(country: unknown, label: string): boolean {
   const countryKey = normalizeCompetition(country);
+  // Open-Matchday and other non-API fixture feeds often shorten league names.
+  // Keep the exceptions exact by country; never admit generic "Premier League"
+  // or "Liga 1" across an unreviewed country.
   if (countryKey === "indonesia") {
     return /^(?:liga 1|bri super league|indonesia super league|liga 2|pegadaian championship|championship)$/.test(label);
   }
   if (countryKey === "cambodia") {
     return /^(?:c league|metfone c league|cambodian premier league)$/.test(label);
   }
+  if (countryKey === "algeria") return /^(?:ligue 1)$/.test(label);
+  if (countryKey === "argentina") return /^(?:liga profesional|primera nacional)$/.test(label);
+  if (countryKey === "bolivia") return /^(?:division profesional)$/.test(label);
+  if (countryKey === "chile" || countryKey === "costa rica") return /^(?:primera division)$/.test(label);
+  if (countryKey === "colombia") return /^(?:primera a)$/.test(label);
+  if (countryKey === "ecuador") return /^(?:ligapro serie a|liga pro serie a)$/.test(label);
+  if (countryKey === "iraq") return /^(?:stars league|iraqi stars league)$/.test(label);
+  if (countryKey === "peru") return /^(?:liga 1)$/.test(label);
+  if (countryKey === "south africa") return /^(?:premiership|south african premiership)$/.test(label);
+  if (countryKey === "tanzania") return /^(?:ligi kuu bara)$/.test(label);
+  if (countryKey === "united arab emirates" || countryKey === "uae") return /^(?:uae pro league)$/.test(label);
   return false;
 }
 
