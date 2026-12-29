@@ -45,14 +45,28 @@ describe("normalizeAutomaticCouponDiagnostics", () => {
       selection_ranking: {
         candidates_with_two_bookmakers: 4,
         candidates_without_reliable_market: 2,
-        top_candidates: [{ match_id: "m1" }],
+        top_candidates: [{
+          match_id: "m1", fixture_label: "Home - Away", competition: null, kickoff_at: null,
+          market: "1X2", selection: "1", model_probability_percent: 70,
+          market_fair_probability_percent: 65, market_edge_percentage_points: 5,
+          market_bookmaker_snapshots: 2, bookmaker: "Bwin", odds: 1.8, raw_ev_percent: 26,
+          conservative_probability_percent: 68, conservative_ev_percent: 22.4,
+          disagreement_haircut_percentage_points: 2,
+        }],
       },
       odds_movement: {
         status: "LOADED",
         observation_count: 11,
         movement_series_count: 5,
         clv_qualified_count: 3,
-        top_movements: [{ match_id: "m1" }],
+        top_movements: [{
+          match_id: "m1", fixture_label: "Home - Away", competition: null, provider: "API",
+          bookmaker: "Bwin", market: "1X2", selection: "1", observations: 2,
+          opening_odds: 1.8, latest_odds: 1.7, movement_percent: -5.56,
+          movement_direction: "DOWN", opening_captured_at: "2026-01-01T10:00:00Z",
+          latest_captured_at: "2026-01-01T11:00:00Z", clv_percent: 5.88,
+          clv_status: "QUALIFIED",
+        }],
       },
     });
 
