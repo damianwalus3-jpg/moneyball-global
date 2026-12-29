@@ -1173,12 +1173,16 @@ async function importGlobalG3ManualCsv(){
     const g3=readiness.g3.gate;
     const g4=readiness.g4.gate;
     const g6=readiness.g6.gate;
-    toast.info("GLOBAL — generator zablokowany bez obniżania progów: G3 "+g3+", G4 "+g4+", G6 "+g6+". "+readiness.reasons.join("; "));
+    toast.info("GLOBAL — zapis kuponów zablokowany: G3 "+g3+", G4 "+g4+", G6 "+g6+". Przygotowuję podgląd selekcji bez zapisu. "+readiness.reasons.join("; "));
+    // Real coupon writes remain behind the three independent server gates.
+    void runAutomaticCouponGeneration(scanRunId,"global",false,today,false,true);
    }
   }catch(error){
    toast.error("Nie udało się potwierdzić gotowości GLOBAL. Generator pozostaje zamknięty: "+(error instanceof Error?error.message:"błąd odczytu bramek"));
+    // A readiness-read outage must not hide the read-only candidate analysis.
+    void runAutomaticCouponGeneration(scanRunId,"global",false,today,false,true);
   }
- },[runAutomaticCouponGeneration]);
+ },[runAutomaticCouponGeneration,today]);
  const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
  const scan=useMutation({
