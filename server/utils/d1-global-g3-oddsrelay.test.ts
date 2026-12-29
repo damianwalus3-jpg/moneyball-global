@@ -126,7 +126,9 @@ describe("OddsRelay GLOBAL historical importer", () => {
     };
     expect(parseOddsRelayG3ClosingEvents([afterProviderKickoff], [target]).quotes).toHaveLength(0);
     const incomplete = structuredClone(base);
-    (incomplete.bookmakers[0].markets[0].outcomes as unknown[]).pop();
+    const incompleteMarket = incomplete.bookmakers[0]?.markets[0];
+    if (!incompleteMarket) throw new Error("Missing test bookmaker market");
+    incompleteMarket.outcomes.pop();
     expect(parseOddsRelayG3ClosingEvents([incomplete], [target]).quotes).toHaveLength(0);
   });
 
