@@ -120,3 +120,22 @@ export async function fetchOddsRelayJson(
     return { ok: false, status: 0, payload: null, error_code: "NETWORK_OR_TIMEOUT" };
   }
 }
+
+export function oddsRelayNextCursor(payload: unknown): string | null {
+  const root = asRecord(payload);
+  const meta = asRecord(root?.["meta"]);
+  const value = meta?.["next_cursor"];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+export function summarizeOddsRelayUsage(payload: unknown): { products: string[]; region_scope: string[] } {
+  const root = asRecord(payload) ?? {};
+  const key = asRecord(root["key"]) ?? {};
+  const strings = (value: unknown) => Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : [];
+  return {
+    products: strings(key["products"]),
+    region_scope: strings(key["regions"]),
+  };
+}
