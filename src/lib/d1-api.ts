@@ -1269,12 +1269,16 @@ export async function refreshD1EuropeanCouponEvidence(
   );
 }
 
-export async function fetchD1CouponMarketCalibrationProfiles(): Promise<CouponMarketCalibrationProfile[]> {
+export async function fetchD1CouponMarketCalibrationProfiles(
+  scope: "europe" | "global" = "europe",
+): Promise<CouponMarketCalibrationProfile[]> {
+  const params = new URLSearchParams({ scope });
   const result = await d1Request<D1ApiEnvelope & {
+    scope: "europe" | "global";
     profiles: CouponMarketCalibrationProfile[];
     minimum_sample_size: number;
     history_window_days: number;
-  }>("/api/d1/coupon-calibration");
+  }>("/api/d1/coupon-calibration?" + params.toString());
   return result.profiles;
 }
 
