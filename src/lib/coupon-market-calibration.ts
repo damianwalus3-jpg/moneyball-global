@@ -300,6 +300,7 @@ export function calibrateCouponLegProbability(
   selection: string,
   profiles: readonly CouponMarketCalibrationProfile[],
   competition?: string | null,
+  selectionMode: "EUROPA" | "LEGACY" = "EUROPA",
 ): CouponProbabilityDecision {
   const safeModelProbability = Number.isFinite(modelProbability)
     ? Math.max(0, Math.min(100, modelProbability))
@@ -307,9 +308,12 @@ export function calibrateCouponLegProbability(
   const normalizedMarket = normalizedKey(market);
   const normalizedSelection = normalizedKey(selection);
   const normalizedComp = normalizedCompetition(competition);
-  const profile = chooseCalibrationProfile(
-    profiles, normalizedMarket, normalizedSelection, safeModelProbability, normalizedComp,
-  );
+  const profile = selectionMode === "LEGACY"
+    ? profiles.find(item => item.market === normalizedMarket &&
+        item.selection === normalizedSelection && item.level === "MARKET_SELECTION") ?? null
+    : chooseCalibrationProfile(
+        profiles, normalizedMarket, normalizedSelection, safeModelProbability, normalizedComp,
+      );
 
   if (!profile || profile.sample < COUPON_MARKET_CALIBRATION_POLICY.minimum_sample_size) {
     return {
