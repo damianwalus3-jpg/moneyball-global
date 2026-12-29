@@ -113,8 +113,10 @@ export async function buildD1GlobalOwnerG3ValidationSnapshot(
       }))
     : [];
 
-  const oddsArchiveQueries = oddsDb && !sourceRowsTruncated
-    ? buildGlobalOwnerOddsArchiveMatchQueries(ownerId)
+  const oddsArchiveQueries = oddsDb && !sourceRowsTruncated && g3TargetRows.length
+    ? buildGlobalOwnerOddsArchiveMatchQueries(ownerId, g3TargetRows.map(row => ({
+        kickoff_at: String(row.kickoff_at ?? ""),
+      })))
     : [];
   let oddsArchiveRead: Awaited<ReturnType<typeof readGlobalOwnerOddsArchiveMatches>>;
   try {
