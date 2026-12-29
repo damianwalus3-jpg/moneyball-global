@@ -134,7 +134,7 @@ export async function allowAuthAttempt(
   const now = Date.now();
   const isoNow = new Date(now).toISOString();
 
-  await db.prepare(
+  const state = await db.prepare(
     `INSERT INTO moneyball_auth_attempts (bucket_hash, attempts, window_started_at, updated_at)
      VALUES (?, 1, ?, ?)
      ON CONFLICT(bucket_hash) DO UPDATE SET
@@ -146,14 +146,16 @@ export async function allowAuthAttempt(
          WHEN moneyball_auth_attempts.window_started_at <= ? THEN excluded.window_started_at
          ELSE moneyball_auth_attempts.window_started_at
        END,
-       updated_at = excluded.updated_at`,
-  ).bind(bucketHash, now, isoNow, now - windowMilliseconds, now - windowMilliseconds).run();
+       updated_at = excluded.updated_at
+     RETURNING attempts`,
+  ).bind(bucketHash, now, isoNow, now - windowMilliseconds, now - windowMilliseconds)
+    .first<{ attempts: number }>();
 
-  const state = await db.prepare(
-    "SELECT attempts FROM moneyball_auth_attempts WHERE bucket_hash = ? LIMIT 1",
-  ).bind(bucketHash).first<{ attempts: number }>();
-
-  return Number(state?.attempts ?? maximumAttempts + 1) <= maximumAttempts;
+  const attempts = Number(state?.attempts);
+  if (!Number.isFinite(attempts) || attempts < 1) {
+    throw new Error("AUTH_RATE_LIMIT_STATE_UNAVAILABLE");
+  }
+  return attempts <= maximumAttempts;
 }
 
 export function randomToken(byteLength = 32): string {
