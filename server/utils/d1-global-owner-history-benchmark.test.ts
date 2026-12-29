@@ -21,6 +21,7 @@ import {
   resolveGlobalOwnerOddsArchiveLinks,
   resolveGlobalOwnerOddsMatchLinks,
   buildGlobalOwnerMarketProbabilities,
+  splitGlobalOwnerHistoryChronologically,
   type GlobalOwnerOddsMatchCandidateRow,
   isEligibleGlobalOwnerHistoryRow,
   selectGlobalOwnerHistoryForTarget,
@@ -53,6 +54,14 @@ function row(
 
 
 describe("shared GLOBAL archive read targeting", () => {
+  it("shares the exact chronological 60/20/20 G3 split with historical odds importers", () => {
+    const rows = Array.from({ length: 10 }, (_, index) => ({ id: "fixture-" + index }));
+    const split = splitGlobalOwnerHistoryChronologically(rows);
+    expect(split.development.map(item => item.id)).toEqual(["fixture-0", "fixture-1", "fixture-2", "fixture-3", "fixture-4", "fixture-5"]);
+    expect(split.validation.map(item => item.id)).toEqual(["fixture-6", "fixture-7"]);
+    expect(split.holdout.map(item => item.id)).toEqual(["fixture-8", "fixture-9"]);
+  });
+
   it("only requests shared history until both teams have the full 17-match model window", () => {
     const rows = Array.from({ length: 22 }, (_, index) =>
       row(
@@ -469,6 +478,58 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(accepted.triplets_accepted_as_verified_closing).toBe(1);
     expect(accepted.valid_quote_rows).toBe(3);
     expect(accepted.rejected_quote_rows).toBe(0);
+  });
+
+  it("accepts OddsRelay historical closing 1X2 triplets only with exact source proof and pre-kickoff timestamps", () => {
+    const raw = JSON.stringify({
+      import_method: "oddsrelay_historical_closing_api",
+      source_endpoint: "GET /v2/historical/closing",
+      source_url: "https://oddsrelay.io/docs/guides/historical-odds",
+      odds_stage: "closing",
+      source_cutoff: "scheduled_kickoff",
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      closing_batch_id: "event-1|2026-12-01T00:00:00.000Z|book|h2h",
+      provider_region: "gh",
+    });
+    const base = {
+      match_id: "oddsrelay-old-closing-fixture",
+      kickoff_at: "2026-12-21T18:00:00.000Z",
+      provider: "oddsrelay-historical",
+      bookmaker: "Pinnacle",
+      phase: "prematch",
+      suspended: 0,
+      provider_polled_at: "2026-12-29T12:00:00.000Z",
+      captured_at: "2026-12-29T12:00:00.000Z",
+      raw_quote: raw,
+    };
+    const accepted = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.1, price_timestamp: "2026-12-01T10:00:00.000Z" },
+      { ...base, mapped_selection: "X", odds: 3.2, price_timestamp: "2026-12-01T10:05:00.000Z" },
+      { ...base, mapped_selection: "2", odds: 3.8, price_timestamp: "2026-12-01T10:10:00.000Z" },
+    ]);
+    expect(accepted.complete_bookmaker_triplets).toBe(1);
+    expect(accepted.triplets_accepted_as_verified_closing).toBe(1);
+    expect(accepted.valid_quote_rows).toBe(3);
+    expect(accepted.rejected_quote_rows).toBe(0);
+    expect(accepted.probabilitiesByFixture.has("oddsrelay-old-closing-fixture")).toBe(true);
+
+    const badSource = JSON.stringify({ ...JSON.parse(raw), source_url: "https://example.com/claimed.csv" });
+    const unverified = buildGlobalOwnerMarketProbabilities([
+      { ...base, raw_quote: badSource, mapped_selection: "1", odds: 2.1, price_timestamp: "2026-12-01T10:00:00.000Z" },
+      { ...base, raw_quote: badSource, mapped_selection: "X", odds: 3.2, price_timestamp: "2026-12-01T10:05:00.000Z" },
+      { ...base, raw_quote: badSource, mapped_selection: "2", odds: 3.8, price_timestamp: "2026-12-01T10:10:00.000Z" },
+    ]);
+    expect(unverified.complete_bookmaker_triplets).toBe(0);
+    expect(unverified.rejected_quote_rows).toBe(3);
+
+    const afterKickoff = buildGlobalOwnerMarketProbabilities([
+      { ...base, mapped_selection: "1", odds: 2.1, price_timestamp: "2026-12-21T18:01:00.000Z" },
+      { ...base, mapped_selection: "X", odds: 3.2, price_timestamp: "2026-12-21T18:02:00.000Z" },
+      { ...base, mapped_selection: "2", odds: 3.8, price_timestamp: "2026-12-21T18:03:00.000Z" },
+    ]);
+    expect(afterKickoff.complete_bookmaker_triplets).toBe(0);
+    expect(afterKickoff.rejected_quote_rows).toBe(3);
   });
 
   it("rejects OddsPapi historical rows without the documented closing proof", () => {
