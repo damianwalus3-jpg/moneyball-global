@@ -1472,6 +1472,24 @@ export function selectGlobalOwnerArchiveHistoryTargets(
  * in groups of twenty. This preserves the production past-only time window
  * while avoiding one network round-trip per historical fixture.
  */
+/**
+ * Safe fallback categories for shared archive reads. Owner-verified history
+ * remains available and is still evaluated against the unchanged G3 sample
+ * minima. Schema/SQL errors are deliberately not suppressed.
+ */
+export function getGlobalOwnerArchiveHistoryFallbackCode(error: unknown): string | null {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  const prefix = "EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:";
+  if (!message.startsWith(prefix)) return null;
+  const code = message.slice(prefix.length).split(":")[0] || "D1_QUERY_FAILED";
+  return new Set([
+    "D1_RESOURCE_LIMIT",
+    "D1_TIMEOUT",
+    "D1_QUERY_FAILED",
+    "D1_BATCH_INCOMPLETE",
+  ]).has(code) ? code : null;
+}
+
 export async function readGlobalOwnerArchiveHistoryForBenchmark(
   db: D1DatabaseBinding,
   rows: GlobalOwnerHistoryInput[],

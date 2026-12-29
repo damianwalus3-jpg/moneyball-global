@@ -4,6 +4,7 @@ import type { HistoricalMatchRow } from "./d1-prediction-engine";
 import {
   buildGlobalOwnerG3Report,
   readGlobalOwnerHistoryRows,
+  getGlobalOwnerArchiveHistoryFallbackCode,
   readGlobalOwnerArchiveHistoryForBenchmark,
   buildGlobalOwnerMarketQuoteQueries,
   readGlobalOwnerMarketQuoteRows,
@@ -88,17 +89,15 @@ export async function buildD1GlobalOwnerG3ValidationSnapshot(
     try {
       archiveHistoryRows = await readGlobalOwnerArchiveHistoryForBenchmark(db, g3TargetRows);
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      const failedCode = detail.startsWith("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:")
-        ? detail.slice("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:".length).split(":")[0] || "D1_QUERY_FAILED"
-        : "";
-      if (failedCode !== "D1_RESOURCE_LIMIT") {
+      const failedCode = getGlobalOwnerArchiveHistoryFallbackCode(error);
+      if (!failedCode) {
         throw createReadinessStageError("GLOBAL_G3_READINESS_STAGE", "SHARED_ARCHIVE_HISTORY", error);
       }
       // Owner-verified rows remain a valid model-history source. This fallback
-      // does not add shared archive rows or relax any G3 sample/market gate.
-      archiveHistoryReadStatus = "OWNER_HISTORY_ONLY_D1_RESOURCE_LIMIT";
-      archiveHistoryReadError = "D1_RESOURCE_LIMIT";
+      // never adds shared rows or relaxes any G3 sample/market gate; the reason
+      // is surfaced so missing archive evidence cannot be mistaken for PASS.
+      archiveHistoryReadStatus = "OWNER_HISTORY_ONLY_" + failedCode;
+      archiveHistoryReadError = failedCode;
     }
   }
 

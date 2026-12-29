@@ -16,6 +16,7 @@ import {
   buildGlobalOwnerOddsArchiveMatchQueries,
   buildGlobalOwnerMarketProbabilities,
   readGlobalOwnerArchiveHistoryForBenchmark,
+  getGlobalOwnerArchiveHistoryFallbackCode,
   readGlobalOwnerMarketQuoteRows,
   readGlobalOwnerOddsArchiveMatches,
   resolveGlobalOwnerOddsArchiveLinks,
@@ -494,9 +495,22 @@ async function main(): Promise<void> {
   }
 
   auditStage = "GLOBAL_ARCHIVE_HISTORY";
-  const archiveRows: HistoricalMatchRow[] = sourceRowsTruncated
-    ? []
-    : await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, g3TargetRows);
+  let archiveRows: HistoricalMatchRow[] = [];
+  let archiveHistoryReadStatus = sourceRowsTruncated ? "SKIPPED_SOURCE_ROWS_TRUNCATED" : "COMPLETE";
+  let archiveHistoryReadError: string | null = null;
+  if (!sourceRowsTruncated) {
+    try {
+      archiveRows = await readGlobalOwnerArchiveHistoryForBenchmark(mainDb, g3TargetRows);
+    } catch (error) {
+      const fallbackCode = getGlobalOwnerArchiveHistoryFallbackCode(error);
+      if (!fallbackCode) throw error;
+      // Preserve the full G3 audit using owner-verified rows only. The report
+      // explicitly records the missing shared archive and all sample minima
+      // remain unchanged; a fallback can never convert a BLOCKED gate to PASS.
+      archiveHistoryReadStatus = "OWNER_HISTORY_ONLY_" + fallbackCode;
+      archiveHistoryReadError = fallbackCode;
+    }
+  }
   const oddsMatchCandidateTargets = !sourceRowsTruncated
     ? g3TargetRows.map(row => ({
       id: String(row.id ?? ""),
@@ -590,6 +604,8 @@ async function main(): Promise<void> {
     source_rows_limit: GLOBAL_OWNER_G3_SOURCE_ROWS_HARD_LIMIT,
     source_rows_truncated: sourceRowsTruncated,
     shared_archive_history_rows_loaded: archiveRows.length,
+    shared_archive_history_read_status: archiveHistoryReadStatus,
+    shared_archive_history_read_error: archiveHistoryReadError,
     g3_eligible_owner_targets_for_market: g3TargetRows.length,
     tipsaudit_public_market_coverage: tipsAuditCoverage,
     g3_target_competition_coverage: g3TargetCompetitionCoverage,
