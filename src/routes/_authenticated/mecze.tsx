@@ -26,6 +26,7 @@ import { getCouponEffectiveBrusselsDay } from "@/lib/coupon-date-filter";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
 import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
+import { normalizeAutomaticCouponDiagnostics, type AutomaticCouponDiagnostics, type AutomaticCouponType, type AutomaticCouponRankingAuditRow, type AutomaticCouponTypeDiagnostics } from "@/lib/automatic-coupon-report";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
@@ -103,7 +104,6 @@ function averageLabel(value:unknown){
 function recentResultLabel(result:string){
  return result==="W"?"Wygrana":result==="D"?"Remis":"Porażka";
 }
-type AutomaticCouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 type CalibratedAutomaticCouponCandidate = Prediction & {
  fixture_key:string;
  raw_probability:number|null;
@@ -117,39 +117,6 @@ type CalibratedAutomaticCouponCandidate = Prediction & {
  market_bookmaker_snapshots?:number;
  disagreement_haircut_percentage_points?:number;
  ranking_bookmaker?:string;
-};
-type AutomaticCouponTypeDiagnostics = { evaluated:number; eligible:number; [reason:string]:number; };
-type AutomaticCouponRankingAuditRow = {
- match_id:string;
- fixture_label:string;
- competition:string|null;
- kickoff_at:string|null;
- market:string;
- selection:string;
- model_probability_percent:number;
- market_fair_probability_percent:number|null;
- market_edge_percentage_points:number|null;
- market_bookmaker_snapshots:number;
- bookmaker:string|null;
- odds:number;
- raw_ev_percent:number;
- conservative_probability_percent:number;
- conservative_ev_percent:number;
- disagreement_haircut_percentage_points:number;
-};
-type AutomaticCouponDiagnostics = {
- gate_counts: Record<string, number>;
- selection_ranking:{
-  method:"CONSERVATIVE_EV_V1";
-  candidates_with_two_bookmakers:number;
-  candidates_without_reliable_market:number;
-  top_candidates:AutomaticCouponRankingAuditRow[];
- };
- odds_movement:{status:"LOADED"|"UNAVAILABLE"|"NOT_LOADED";observation_count:number;movement_series_count:number;clv_qualified_count:number;top_movements:CouponOddsMovementAudit[];};
- by_coupon_type: Record<AutomaticCouponType, AutomaticCouponTypeDiagnostics>;
- write_rejections: Record<string, number>;
- persisted_coupons: number;
- persisted_legs: number;
 };
 type AutomaticCouponReport = {
  created: string[];
@@ -967,8 +934,19 @@ async function importGlobalG3ManualCsv(){
    const raw=window.localStorage.getItem(AUTOMATIC_COUPON_REPORT_KEY(scanScope,selectedScanDate));
    if(!raw){setCouponGenerationReport(null);return;}
    const parsed=JSON.parse(raw) as StoredAutomaticCouponReport;
-   const isCurrentReport=parsed.scope===scanScope&&parsed.date===selectedScanDate;
-   setCouponGenerationReport(isCurrentReport?parsed:null);
+   const migrated:StoredAutomaticCouponReport={
+    ...parsed,
+    diagnostics:normalizeAutomaticCouponDiagnostics(parsed?.diagnostics),
+    created:Array.isArray(parsed?.created)?parsed.created:[],
+    outcomes:Array.isArray(parsed?.outcomes)?parsed.outcomes:[],
+    candidates:Number.isFinite(parsed?.candidates)?parsed.candidates:0,
+    uniqueMatches:Number.isFinite(parsed?.uniqueMatches)?parsed.uniqueMatches:0,
+    skippedAlreadyGenerated:parsed?.skippedAlreadyGenerated===true,
+   };
+   const isCurrentReport=migrated.scope===scanScope&&migrated.date===selectedScanDate;
+   setCouponGenerationReport(isCurrentReport?migrated:null);
+   // Migrate old cached diagnostics in-place so Android reopens the report safely.
+   if(isCurrentReport)window.localStorage.setItem(AUTOMATIC_COUPON_REPORT_KEY(scanScope,selectedScanDate),JSON.stringify(migrated));
    // Persisted successful reports retain the exact D1 input fingerprint, so a
    // page reload does not repeat the expensive evidence rebuild for unchanged data.
    if(isCurrentReport&&parsed.source_fingerprint){
