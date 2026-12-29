@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import {
+  matchOddsRelayG3SportKeys,
+  oddsRelayEventMatchesG3Target,
+  parseOddsRelayG3ClosingEvents,
+  resolveOddsRelayG3Region,
+  ODDSRELAY_G3_HISTORY_START_DAY,
+  ODDSRELAY_G3_TOKEN_RESERVE,
+} from "./d1-global-g3-oddsrelay";
+
+const target = {
+  id: "target-1",
+  owner_id: "owner-1",
+  external_id: "123",
+  source: "API-Football-Global-History",
+  country: "Ghana",
+  competition: "Premier League",
+  gender: "men",
+  home_team: "Asante Kotoko",
+  away_team: "Hearts of Oak",
+  kickoff_at: "2026-12-12T15:00:00.000Z",
+  sport_keys: ["soccer_ghana_premier_league"],
+};
+
+describe("OddsRelay GLOBAL historical importer", () => {
+  it("uses only a region explicitly available to the key", () => {
+    expect(resolveOddsRelayG3Region("Ghana", ["gh", "za"])).toBe("gh");
+    expect(resolveOddsRelayG3Region("Nigeria", ["gh", "global"])).toBe("global");
+    expect(resolveOddsRelayG3Region("Nigeria", ["gh"])).toBeNull();
+  });
+
+  it("maps competition to a football sport key inside its region catalogue", () => {
+    expect(matchOddsRelayG3SportKeys(target, [
+      { key: "soccer_ghana_premier_league", title: "Ghana Premier League", group: "Ghana" },
+      { key: "soccer_ghana_cup", title: "Ghana Cup", group: "Ghana" },
+      { key: "basketball_ghana_league", title: "Ghana League", group: "Ghana" },
+    ], "gh")).toEqual(["soccer_ghana_premier_league"]);
+  });
+
+  it("does not map global competition names without country evidence", () => {
+    expect(matchOddsRelayG3SportKeys(target, [
+      { key: "soccer_global_premier_league", title: "Premier League", group: "Global" },
+    ], "global")).toEqual([]);
+  });
+
+  it("requires the mapped sport key, same ordered teams and near kickoff", () => {
+    const event = {
+      id: "event-1",
+      sport_key: "soccer_ghana_premier_league",
+      home_team: "Asante Kotoko FC",
+      away_team: "Hearts of Oak",
+      commence_time: "2026-12-12T15:30:00Z",
+    };
+    expect(oddsRelayEventMatchesG3Target(event, target, target.sport_keys)).toBe(true);
+    expect(oddsRelayEventMatchesG3Target({ ...event, sport_key: "soccer_nigeria_premier_league" }, target, target.sport_keys)).toBe(false);
+    expect(oddsRelayEventMatchesG3Target({ ...event, away_team: "Accra Lions" }, target, target.sport_keys)).toBe(false);
+    expect(oddsRelayEventMatchesG3Target({ ...event, commence_time: "2026-12-13T21:00:00Z" }, target, target.sport_keys)).toBe(false);
+  });
+
+  it("accepts only a complete source-timestamped pre-kickoff H2H bookmaker triplet", () => {
+    const event = {
+      id: "event-1",
+      sport_key: "soccer_ghana_premier_league",
+      home_team: "Asante Kotoko FC",
+      away_team: "Hearts of Oak",
+      commence_time: target.kickoff_at,
+      bookmakers: [{
+        key: "betway_za",
+        title: "Betway",
+        markets: [{
+          key: "h2h",
+          outcomes: [
+            { name: "Asante Kotoko", close_price: 2.2, close_at: "2026-12-12T14:00:00Z", first_seen: "2026-12-12T00:00:00Z" },
+            { name: "Draw", close_price: 3.0, close_at: "2026-12-12T14:01:00Z", first_seen: "2026-12-12T00:00:00Z" },
+            { name: "Hearts of Oak", close_price: 3.3, close_at: "2026-12-12T14:00:30Z", first_seen: "2026-12-12T00:00:00Z" },
+          ],
+        }],
+      }],
+    };
+    const parsed = parseOddsRelayG3ClosingEvents([event], [target]);
+    expect(parsed.matched_targets).toEqual(["target-1"]);
+    expect(parsed.complete_triplets).toBe(1);
+    expect(parsed.quotes).toHaveLength(3);
+    expect(parsed.quotes.map(row => row.selection)).toEqual(["1", "X", "2"]);
+    expect(parsed.quotes[0]?.closing_batch_id).toContain("event-1");
+    expect(parsed.invalid_markets).toBe(0);
+  });
+
+  it("rejects a closing quote after kickoff and incomplete triplets", () => {
+    const base = {
+      id: "event-2",
+      sport_key: "soccer_ghana_premier_league",
+      home_team: target.home_team,
+      away_team: target.away_team,
+      commence_time: target.kickoff_at,
+      bookmakers: [{
+        key: "book",
+        title: "Book",
+        markets: [{
+          key: "h2h",
+          outcomes: [
+            { name: target.home_team, close_price: 2.2, close_at: "2026-12-12T15:01:00Z", first_seen: "2026-12-12T00:00:00Z" },
+            { name: "Draw", close_price: 3.0, close_at: "2026-12-12T14:01:00Z", first_seen: "2026-12-12T00:00:00Z" },
+            { name: target.away_team, close_price: 3.3, close_at: "2026-12-12T14:00:30Z", first_seen: "2026-12-12T00:00:00Z" },
+          ],
+        }],
+      }],
+    };
+    expect(parseOddsRelayG3ClosingEvents([base], [target]).quotes).toHaveLength(0);
+    const incomplete = structuredClone(base);
+    (incomplete.bookmakers[0].markets[0].outcomes as unknown[]).pop();
+    expect(parseOddsRelayG3ClosingEvents([incomplete], [target]).quotes).toHaveLength(0);
+  });
+
+  it("retains the configured archive window and protected token reserve", () => {
+    expect(ODDSRELAY_G3_HISTORY_START_DAY).toBe("2026-11-16");
+    expect(ODDSRELAY_G3_TOKEN_RESERVE).toBe(2500);
+  });
+});
