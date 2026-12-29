@@ -1,5 +1,4 @@
-import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
-import { getD1Environment, type D1Result } from "./d1-auth";
+import type { D1DatabaseBinding } from "./d1-auth";
 import { mirrorD1MatchesToOdds, type D1OddsMirrorMatch } from "./d1-odds-match-mirror";
 import { stableOddsQuoteId } from "./d1-odds-identity";
 import { runD1StatementBatches } from "./d1-write-batches";
@@ -580,6 +579,8 @@ function buildOddsRelayQuoteRows(
   parsed: OddsRelayG3ClosingParseResult,
   targetsById: Map<string, OddsRelayG3Target>,
   now: string,
+  region: string,
+  date: string,
 ): Array<{ sql: string; values: Array<string | number | null> }> {
   return parsed.quotes.map(quote => {
     const target = targetsById.get(quote.target_id);
@@ -589,8 +590,9 @@ function buildOddsRelayQuoteRows(
       import_method: "oddsrelay_historical_closing_api",
       source_endpoint: "GET /v2/historical/closing",
       source_url: "https://oddsrelay.io/docs/guides/historical-odds",
-      source_region: quote.sport_key,
-      provider_region: "",
+      source_region: region,
+      provider_region: region,
+      provider_date: date,
       provider_event_id: quote.event_id,
       provider_sport_key: quote.sport_key,
       provider_commence_time: target.kickoff_at,
@@ -650,6 +652,8 @@ async function persistOddsRelayQuotes(
   mainTargets: OddsRelayG3Target[],
   parsed: OddsRelayG3ClosingParseResult,
   now: string,
+  region: string,
+  date: string,
 ): Promise<number> {
   const distinctTargetIds = [...new Set(parsed.quotes.map(quote => quote.target_id))];
   const targetsById = new Map(mainTargets.map(target => [target.id, target]));
@@ -673,7 +677,7 @@ async function persistOddsRelayQuotes(
   });
   if (mirrorRows.length) await mirrorD1MatchesToOdds(oddsDb, mirrorRows, now);
 
-  const rawRows = buildOddsRelayQuoteRows(parsed, targetsById, now);
+  const rawRows = buildOddsRelayQuoteRows(parsed, targetsById, now, region, date);
   const statements: Array<ReturnType<D1DatabaseBinding["prepare"]>> = [];
   for (const item of rawRows) {
     const quoteId = await stableOddsQuoteId({
@@ -799,7 +803,7 @@ export async function runOddsRelayG3ImportStep(
     plan.stats.events_seen += events.length;
     const parsed = parseOddsRelayG3ClosingEvents(events, job.targets);
     const targetsById = new Map(job.targets.map(target => [target.id, target]));
-    const inserted = await persistOddsRelayQuotes(oddsDb, job.targets, parsed, capturedAt);
+    const inserted = await persistOddsRelayQuotes(oddsDb, job.targets, parsed, capturedAt, job.region, job.date);
     plan.stats.quotes_saved += inserted;
     plan.stats.complete_bookmaker_triplets += parsed.complete_triplets;
     plan.stats.ambiguous_events += parsed.ambiguous_events;
