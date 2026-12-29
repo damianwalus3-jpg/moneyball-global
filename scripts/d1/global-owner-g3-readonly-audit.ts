@@ -568,7 +568,7 @@ async function main(): Promise<void> {
   const oddsRelayArchiveFloor = "2026-11-16";
   const temporalSegment = (rows: GlobalOwnerHistoryInput[]) => {
     const dates = rows.map(row => String(row.kickoff_at ?? "").slice(0, 10))
-      .filter(day => /^\\d{4}-\\d{2}-\\d{2}$/.test(day))
+      .filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day))
       .sort();
     return {
       targets: rows.length,
