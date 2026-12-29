@@ -142,7 +142,7 @@ describe("coupon market calibration", () => {
   });
 
   it("does not use a forecast result until its settlement time is strictly before the target kickoff", () => {
-    const base = rows("1X2", "1", 32, 19, 78).map(row => ({
+    const base = rows("1X2", "1", 30, 18, 78).map(row => ({
       ...row,
       settled_at: new Date(NOW - 60_000).toISOString(),
     }));
