@@ -1,10 +1,9 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 import { mirrorD1MatchesToOdds, type D1OddsMirrorMatch } from "./d1-odds-match-mirror";
 import { stableOddsQuoteId } from "./d1-odds-identity";
-import { runD1StatementBatches } from "./d1-write-batches";
 import { readGlobalOwnerHistoryRows, deduplicateGlobalOwnerG3Targets, splitGlobalOwnerHistoryChronologically, isEligibleGlobalOwnerHistoryRow, type GlobalOwnerHistoryInput } from "./d1-global-owner-history-benchmark";
 import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
-import { ODDSRELAY_BASE_URL, fetchOddsRelayJson, oddsRelayNextCursor, oddsRelayRows, summarizeOddsRelayRegions, summarizeOddsRelaySports } from "./d1-oddsrelay";
+import { fetchOddsRelayJson, oddsRelayNextCursor, oddsRelayRows, summarizeOddsRelayRegions, summarizeOddsRelaySports } from "./d1-oddsrelay";
 
 export const ODDSRELAY_G3_HISTORY_START_DAY = "2026-11-16";
 export const ODDSRELAY_G3_TOKEN_RESERVE = 2500;
@@ -692,14 +691,19 @@ async function persistOddsRelayQuotes(
     item.values[0] = quoteId;
     statements.push(oddsDb.prepare(item.sql).bind(...item.values));
   }
-  if (statements.length) {
-    await runD1StatementBatches(oddsDb, statements, {
-      batchSize: 40,
-      pauseMs: 75,
-      operationName: "oddsrelay_g3_closing",
-    });
+  let inserted = 0;
+  for (let offset = 0; offset < statements.length; offset += 40) {
+    const chunk = statements.slice(offset, offset + 40);
+    const results = await oddsDb.batch(chunk);
+    if (results.length !== chunk.length || results.some(result => result.success !== true)) {
+      throw new Error("ODDSRELAY_G3_QUOTE_BATCH_FAILED");
+    }
+    inserted += results.reduce((sum, result) => sum + Number(result.meta?.changes ?? 0), 0);
+    if (offset + chunk.length < statements.length) {
+      await new Promise<void>(resolve => setTimeout(resolve, 75));
+    }
   }
-  return statements.length;
+  return inserted;
 }
 
 export function summarizeOddsRelayG3ImportState(plan: OddsRelayG3Plan, keyConfigured: boolean): Record<string, unknown> {
