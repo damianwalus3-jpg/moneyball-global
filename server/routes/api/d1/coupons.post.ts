@@ -503,6 +503,7 @@ export default defineHandler(async (event) => {
             prediction.selection,
             couponMarketCalibration,
             input.options.scanScope === "europe" ? match?.competition ?? null : null,
+            input.options.scanScope === "europe" ? "EUROPA" : "LEGACY",
           )
         : {
             model_probability: Number(prediction.probability),
