@@ -39,6 +39,9 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const errorDetail = error instanceof Error
+    ? `${error.name}: ${error.message}`
+    : String(error ?? "Nieznany błąd");
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -49,6 +52,10 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         <p className="mt-2 text-sm text-muted-foreground">
           Coś poszło nie tak. Spróbuj ponownie lub wróć na stronę główną.
         </p>
+        <details className="mt-3 rounded-md border border-border/70 bg-muted/30 p-3 text-left">
+          <summary className="cursor-pointer text-xs font-medium text-muted-foreground">Szczegóły błędu</summary>
+          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words text-xs text-foreground">{errorDetail.slice(0, 800)}</pre>
+        </details>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
