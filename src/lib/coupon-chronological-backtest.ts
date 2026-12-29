@@ -12,6 +12,7 @@ import {
   isFreshCouponQuoteForKickoff,
 } from "../../supabase/functions/_shared/coupon-quote-freshness";
 import type { ProviderOddsQuote } from "../../supabase/functions/_shared/provider-odds-validation";
+import { brusselsDayKey } from "./time";
 
 export interface ChronologicalCouponBacktestRow extends CouponMarketCalibrationRow {
   id: string;
@@ -46,6 +47,7 @@ export interface ChronologicalBacktestPartition {
   days: number;
   training_rows: number;
   settled_training_rows_available_at_target: number;
+  future_training_settlements_excluded: number;
   model_probability: ChronologicalBacktestStrategyMetrics;
   conservative_ev: ChronologicalBacktestStrategyMetrics;
 }
@@ -78,7 +80,7 @@ export interface ChronologicalCouponBacktestResult {
   leakage_controls: {
     random_split: false;
     future_forecasts_excluded: number;
-    results_settled_after_target_excluded: number;
+    invalid_or_unsettled_result_rows_excluded: number;
     unverified_rows_excluded: number;
     non_european_or_low_coverage_rows_excluded: number;
     holdout_outcomes_used_for_calibration: false;
@@ -128,10 +130,10 @@ function isValidTrainingOrEvaluationRow(row: ChronologicalCouponBacktestRow): bo
   );
 }
 
-function summarizePicks(rows: readonly ScoredRow[]): ChronologicalBacktestStrategyMetrics {
+function summarizePicks(rows: readonly ScoredRow[], availableCandidates: number): ChronologicalBacktestStrategyMetrics {
   if (!rows.length) {
     return {
-      available_candidates: 0,
+      available_candidates: availableCandidates,
       selected_picks: 0,
       wins: 0,
       hit_rate_percent: null,
@@ -151,7 +153,7 @@ function summarizePicks(rows: readonly ScoredRow[]): ChronologicalBacktestStrate
   );
   const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
   return {
-    available_candidates: rows.length,
+    available_candidates: availableCandidates,
     selected_picks: rows.length,
     wins,
     hit_rate_percent: wins / rows.length * 100,
@@ -213,6 +215,7 @@ function scorePartition(
   if (!evaluationRows.length) return null;
   const scored: ScoredRow[] = [];
   let trainingRowsAvailable = 0;
+  let futureTrainingSettlementsExcluded = 0;
   for (const row of [...evaluationRows].sort((a, b) => safeDate(a.kickoff_at) - safeDate(b.kickoff_at))) {
     const kickoff = safeDate(row.kickoff_at);
     const priorSettled = trainingRows.filter(training =>
@@ -220,6 +223,7 @@ function scorePartition(
       safeDate(training.forecast_created_at || training.created_at) < kickoff
     );
     trainingRowsAvailable += priorSettled.length;
+    futureTrainingSettlementsExcluded += trainingRows.filter(training => safeDate(training.settled_at) >= kickoff).length;
     const profiles = buildCouponMarketCalibrationProfiles(
       priorSettled.map(training => ({
         id: training.id,
@@ -233,7 +237,7 @@ function scorePartition(
         settled_at: training.settled_at,
         source_class: training.source_class ?? "MODEL",
         competition: training.competition,
-        data_coverage: training.data_coverage,
+        data_coverage: training.data_coverage ?? null,
       })),
       kickoff,
     );
@@ -262,7 +266,7 @@ function scorePartition(
     });
     scored.push({
       source: row,
-      date: row.kickoff_at.slice(0, 10),
+      date: brusselsDayKey(row.kickoff_at),
       probability,
       outcome: String(row.settlement_status).toLowerCase() === "won" ? 1 : 0,
       calibrationSample: calibration.calibration_sample,
@@ -272,19 +276,19 @@ function scorePartition(
 
   const modelPicks = selectDaily(scored, "MODEL_P", maximumPicksPerDay);
   const conservativePicks = selectDaily(scored, "CONSERVATIVE_EV", maximumPicksPerDay);
-  const dates = evaluationRows.map(row => row.kickoff_at.slice(0, 10)).sort();
+  const dates = evaluationRows.map(row => brusselsDayKey(row.kickoff_at)).sort();
   const uniqueDates = [...new Set(dates)];
-  const selectedRows = Math.max(modelPicks.length, conservativePicks.length);
   return {
     date_from: uniqueDates[0] ?? "",
     date_to: uniqueDates[uniqueDates.length - 1] ?? "",
     days: uniqueDates.length,
     training_rows: trainingRows.length,
-    settled_training_rows_available_at_target: selectedRows > 0
-      ? Math.round(trainingRowsAvailable / selectedRows)
+    settled_training_rows_available_at_target: evaluationRows.length > 0
+      ? Math.round(trainingRowsAvailable / evaluationRows.length)
       : 0,
-    model_probability: summarizePicks(modelPicks),
-    conservative_ev: summarizePicks(conservativePicks),
+    future_training_settlements_excluded: futureTrainingSettlementsExcluded,
+    model_probability: summarizePicks(modelPicks, scored.length),
+    conservative_ev: summarizePicks(conservativePicks, scored.length),
   };
 }
 
@@ -299,7 +303,7 @@ export function runChronologicalCouponSelectionBacktest(
 ): ChronologicalCouponBacktestResult {
   const validRows: ChronologicalCouponBacktestRow[] = [];
   let futureForecastsExcluded = 0;
-  let futureSettlementsExcluded = 0;
+  let invalidSettlementRowsExcluded = 0;
   let unverifiedExcluded = 0;
   let lowCoverageExcluded = 0;
 
@@ -312,7 +316,7 @@ export function runChronologicalCouponSelectionBacktest(
       continue;
     }
     if (!Number.isFinite(settled) || settled < kickoff) {
-      futureSettlementsExcluded++;
+      invalidSettlementRowsExcluded++;
       continue;
     }
     if (!(row.verified === true || Number(row.verified) === 1)) {
@@ -326,15 +330,15 @@ export function runChronologicalCouponSelectionBacktest(
     if (isValidTrainingOrEvaluationRow(row)) validRows.push(row);
   }
 
-  const dates = [...new Set(validRows.map(row => row.kickoff_at.slice(0, 10)))].sort();
+  const dates = [...new Set(validRows.map(row => brusselsDayKey(row.kickoff_at)))].sort();
   const developmentEnd = Math.floor(dates.length * 0.6);
   const validationEnd = Math.floor(dates.length * 0.8);
   const developmentDates = new Set(dates.slice(0, developmentEnd));
   const validationDates = new Set(dates.slice(developmentEnd, validationEnd));
   const holdoutDates = new Set(dates.slice(validationEnd));
-  const developmentRows = validRows.filter(row => developmentDates.has(row.kickoff_at.slice(0, 10)));
-  const validationRows = validRows.filter(row => validationDates.has(row.kickoff_at.slice(0, 10)));
-  const holdoutRows = validRows.filter(row => holdoutDates.has(row.kickoff_at.slice(0, 10)));
+  const developmentRows = validRows.filter(row => developmentDates.has(brusselsDayKey(row.kickoff_at)));
+  const validationRows = validRows.filter(row => validationDates.has(brusselsDayKey(row.kickoff_at)));
+  const holdoutRows = validRows.filter(row => holdoutDates.has(brusselsDayKey(row.kickoff_at)));
 
   if (dates.length < 5 || !developmentRows.length || !validationRows.length || !holdoutRows.length) {
     return {
@@ -361,7 +365,7 @@ export function runChronologicalCouponSelectionBacktest(
       leakage_controls: {
         random_split: false,
         future_forecasts_excluded: futureForecastsExcluded,
-        results_settled_after_target_excluded: futureSettlementsExcluded,
+        invalid_or_unsettled_result_rows_excluded: invalidSettlementRowsExcluded,
         unverified_rows_excluded: unverifiedExcluded,
         non_european_or_low_coverage_rows_excluded: lowCoverageExcluded,
         holdout_outcomes_used_for_calibration: false,
@@ -400,7 +404,7 @@ export function runChronologicalCouponSelectionBacktest(
     leakage_controls: {
       random_split: false,
       future_forecasts_excluded: futureForecastsExcluded,
-      results_settled_after_target_excluded: futureSettlementsExcluded,
+      invalid_or_unsettled_result_rows_excluded: invalidSettlementRowsExcluded,
       unverified_rows_excluded: unverifiedExcluded,
       non_european_or_low_coverage_rows_excluded: lowCoverageExcluded,
       holdout_outcomes_used_for_calibration: false,

@@ -1,4 +1,5 @@
 import { JACKPOT_MIN_LEG_PROBABILITY } from "./domain";
+import { isFreshCouponQuoteForKickoff } from "../../supabase/functions/_shared/coupon-quote-freshness";
 import {
   compareProviderQuotes,
   isFreshConfirmedProviderQuote,
@@ -22,7 +23,19 @@ export interface CouponDecisionQuote {
 export interface CouponDecisionQuotePrediction {
   market: string;
   selection: string;
+  kickoff_at?: string | null;
   data_coverage?: Record<string, unknown> | string | null;
+}
+
+function isFreshDecisionQuoteForPrediction(
+  quote: ProviderOddsQuote,
+  prediction: CouponDecisionQuotePrediction,
+  nowMs: number,
+): boolean {
+  const kickoffAt = String(prediction.kickoff_at ?? "").trim();
+  return kickoffAt
+    ? isFreshCouponQuoteForKickoff(quote, kickoffAt, nowMs)
+    : isFreshConfirmedProviderQuote(quote, nowMs);
 }
 
 function readDecisionCoverage(value: CouponDecisionQuotePrediction["data_coverage"]): Record<string, unknown> | null {
@@ -132,8 +145,8 @@ export function selectFreshDecisionQuoteForCoupon(
       const candidates = retryOptions
         .map((option) => toDecisionQuoteOption(option, market, selection))
         .filter((option): option is ProviderOddsQuote & { id: string } =>
-          option !== null && isFreshConfirmedProviderQuote(option, nowMs));
-      if (retryPrimary && isFreshConfirmedProviderQuote(retryPrimary, nowMs) &&
+          option !== null && isFreshDecisionQuoteForPrediction(option, prediction, nowMs));
+      if (retryPrimary && isFreshDecisionQuoteForPrediction(retryPrimary, prediction, nowMs) &&
           !candidates.some((option) => option.id === retryPrimary.id)) {
         candidates.push(retryPrimary);
       }
@@ -192,7 +205,7 @@ export function selectFreshDecisionQuoteForCoupon(
       .every(value => Number.isFinite(Date.parse(String(value ?? ""))) && Date.parse(String(value ?? "")) <= nowMs)
     ? primary : null;
   const freshPrimary = validGlobalLockedPrimary ??
-    (primary && isFreshConfirmedProviderQuote(primary, nowMs) ? primary : null);
+    (primary && isFreshDecisionQuoteForPrediction(primary, prediction, nowMs) ? primary : null);
 
   const rawOptions = Array.isArray(coverage["decision_quote_options"])
     ? coverage["decision_quote_options"] as unknown[]
@@ -206,7 +219,7 @@ export function selectFreshDecisionQuoteForCoupon(
           !/(tipsaudit|fair.?market|strikerapi)/i.test(String(option.provider ?? "")) &&
           [option.captured_at, option.provider_polled_at, option.price_timestamp]
             .every(value => Number.isFinite(Date.parse(String(value ?? ""))) && Date.parse(String(value ?? "")) <= nowMs)
-        : isFreshConfirmedProviderQuote(option, nowMs)));
+        : isFreshDecisionQuoteForPrediction(option, prediction, nowMs)));
   let candidates: Array<ProviderOddsQuote & { id: string }>;
   if (isGlobalLockedSnapshot) {
     if (!validGlobalLockedPrimary) return null;
