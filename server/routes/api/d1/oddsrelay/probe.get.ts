@@ -1,5 +1,5 @@
 import { defineHandler } from "nitro";
-import { getD1Environment, jsonResponse, validOrigin } from "../../../../utils/d1-auth";
+import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../../utils/d1-auth";
 import {
   ODDSRELAY_GLOBAL_REGIONS,
   fetchOddsRelayJson,
@@ -26,6 +26,9 @@ export default defineHandler(async (event) => {
   if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
   const env = getD1Environment(request);
   if (!env) return jsonResponse({ ok: false, error: "WORKER_ENV_UNAVAILABLE" }, 503);
+  if (!env.DB) return jsonResponse({ ok: false, error: "D1_BINDING_UNAVAILABLE" }, 503);
+  const user = await getSessionUser(env.DB, request).catch(() => null);
+  if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
   const apiKey = env.ODDSRELAY_API_KEY ?? "";
   if (!apiKey.trim()) {
     return jsonResponse({
