@@ -4,6 +4,7 @@ import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-res
 import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
 import { runD1GlobalPublicResultsDatasetBatch } from "../utils/d1-global-public-results-dataset";
+import { runD1OpenMatchdayGlobalBatch } from "../utils/d1-global-open-matchday";
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3ApiFootballOddsHistoryStep } from "../utils/d1-global-apifootball-odds-history-scheduler";
 import { runD1ScheduledGlobalPropLineOddsStep } from "../utils/d1-global-propline-scheduler";
@@ -49,6 +50,15 @@ export default definePlugin((nitroApp) => {
     }
     if (event.controller.cron === "10,25,40,55 * * * *") {
       try {
+        // Open-Matchday is a separate no-key GLOBAL source. It runs even when
+        // the optional OpenFootball source is disabled.
+        try {
+          const openMatchday = await runD1OpenMatchdayGlobalBatch(event.env);
+          console.log("[moneyball-global-open-matchday]", JSON.stringify(openMatchday));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "OPEN_MATCHDAY_GLOBAL_IMPORT_FAILED";
+          console.error("[moneyball-global-open-matchday] failed", reason.slice(0, 180));
+        }
         if (!isOpenFootballArchiveCronEnabled(event.env)) {
           console.log("[moneyball-openfootball-archive] scheduled import disabled; set OPENFOOTBALL_ARCHIVE_ENABLED=true to opt in");
           return;
