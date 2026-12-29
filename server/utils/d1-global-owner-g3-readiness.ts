@@ -71,7 +71,7 @@ export async function buildD1GlobalOwnerG3ValidationSnapshot(
   now = new Date(),
 ): Promise<D1GlobalOwnerG3ValidationSnapshot> {
   const generatedAt = now.toISOString();
-  let historyPage;
+  let historyPage: Awaited<ReturnType<typeof readGlobalOwnerHistoryRows>>;
   try {
     historyPage = await readGlobalOwnerHistoryRows(db, ownerId, GLOBAL_G3_HISTORY_START_AT, generatedAt);
   } catch (error) {
