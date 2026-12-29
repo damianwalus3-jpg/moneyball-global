@@ -11,7 +11,7 @@ export const ODDSRELAY_G3_MAX_STEP_TOKEN_SPEND = 1000;
 export const ODDSRELAY_G3_MAX_PAGES_PER_STEP = 6;
 export const ODDSRELAY_G3_PAGE_LIMIT = 50;
 export const ODDSRELAY_G3_DATASET_PREFIX = "oddsrelay_g3_history_v1:";
-export const ODDSRELAY_G3_PLAN_VERSION = 4;
+export const ODDSRELAY_G3_PLAN_VERSION = 5;
 
 export interface OddsRelayG3Target {
   id: string;
@@ -35,6 +35,10 @@ export interface OddsRelayG3Target {
 interface OddsRelayG3Job {
   region: string;
   date: string;
+  /** True when this is the second-pass global bookmaker feed for a local-region target. */
+  is_fallback?: boolean;
+  /** Set once the fallback target list has been filtered against local complete triplets. */
+  fallback_targets_filtered?: boolean;
   sport_keys: string[];
   targets: OddsRelayG3Target[];
   cursor: string | null;
@@ -43,7 +47,7 @@ interface OddsRelayG3Job {
 }
 
 interface OddsRelayG3Plan {
-  version: 4;
+  version: 5;
   owner_id: string;
   created_at: string;
   updated_at: string;
@@ -56,6 +60,7 @@ interface OddsRelayG3Plan {
   eligible_targets_total: number;
   targets_with_sport_keys: number;
   targets_unmapped: number;
+  global_fallback_targets_total: number;
   jobs: OddsRelayG3Job[];
   job_cursor: number;
   targets_with_quotes: string[];
@@ -86,6 +91,8 @@ interface OddsRelayG3Plan {
     discovery_events_seen: number;
     discovery_target_links: number;
     discovery_window_splits: number;
+    global_fallback_targets_mapped: number;
+    global_fallback_events_seen: number;
   };
   last_step_at: string | null;
   last_step_reason: string | null;
@@ -281,6 +288,54 @@ export function oddsRelayEventStateMatchesG3Target(
   if (!competitionKey || !competitionKeys.includes(competitionKey)) return false;
   if (!teamNamesMatch(target.home_team, row["home_team"]) ||
       !teamNamesMatch(target.away_team, row["away_team"])) return false;
+  const eventKickoff = Date.parse(String(row["commence_time"] ?? ""));
+  const targetKickoff = Date.parse(target.kickoff_at);
+  return Number.isFinite(eventKickoff) && Number.isFinite(targetKickoff) &&
+    Math.abs(eventKickoff - targetKickoff) <= toleranceMs;
+}
+
+/**
+ * The Global board is a separate bookmaker pool. Its event-state records can
+ * use a shared sport key rather than a country-specific competition key, so
+ * identify the target using the exact ordered teams and kickoff plus all
+ * meaningful competition tokens present in the event metadata.
+ */
+export function oddsRelayGlobalFallbackEventStateMatchesG3Target(
+  event: unknown,
+  target: OddsRelayG3Target,
+  toleranceMs = 4 * 60 * 60 * 1000,
+): boolean {
+  const row = object(event);
+  if (!row) return false;
+  const sportKey = String(row["sport_key"] ?? "").trim();
+  if (!sportKey.startsWith("soccer")) return false;
+  if (!teamNamesMatch(target.home_team, row["home_team"]) ||
+      !teamNamesMatch(target.away_team, row["away_team"])) return false;
+
+  const competitionText = normalized([
+    row["competition_key"], row["sport_key"], row["sport_title"],
+    row["competition"], row["competition_title"], row["league"],
+    row["league_name"], row["country"], row["country_name"],
+    row["title"], row["name"], row["group"],
+  ].filter(value => value != null && String(value).trim()).join(" "));
+  const tokens = competitionTokens(target.competition);
+  if (!tokens.length || !tokens.every(token => competitionText.includes(token))) return false;
+
+  const targetCountry = normalized(target.country);
+  const eventCountry = normalized(row["country"] ?? row["country_name"]);
+  if (eventCountry && targetCountry && eventCountry !== targetCountry) {
+    const targetCode = COUNTRY_REGION[targetCountry];
+    const countryEvidence = normalized([
+      row["competition_key"], row["sport_key"], row["sport_title"],
+      row["competition"], row["competition_title"], row["league"],
+      row["league_name"], row["group"],
+    ].filter(value => value != null && String(value).trim()).join(" "));
+    const targetCountryTokens = competitionTokens(target.country);
+    const sameCountryEvidence = targetCountryTokens.some(token => countryEvidence.includes(token)) ||
+      Boolean(targetCode && countryEvidence.includes(targetCode));
+    if (!sameCountryEvidence) return false;
+  }
+
   const eventKickoff = Date.parse(String(row["commence_time"] ?? ""));
   const targetKickoff = Date.parse(target.kickoff_at);
   return Number.isFinite(eventKickoff) && Number.isFinite(targetKickoff) &&
