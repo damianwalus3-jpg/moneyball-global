@@ -144,6 +144,7 @@ type AutomaticCouponPreviewLeg = {
  market:string;
  selection:string;
  model_probability_percent:number;
+ calibrated_probability_percent:number;
  bookmaker:string|null;
  odds:number;
  ev_percent:number;
