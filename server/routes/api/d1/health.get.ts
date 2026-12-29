@@ -5,6 +5,10 @@ import {
   ODDSRELAY_G3_DATASET_PREFIX,
   summarizeOddsRelayG3PublicHealth,
 } from "../../../utils/d1-global-g3-oddsrelay";
+import {
+  ODDSRELAY_G3_SCHEDULER_DATASET_PREFIX,
+  summarizeOddsRelayG3SchedulerTelemetry,
+} from "../../../utils/d1-global-g3-oddsrelay-scheduler";
 import { D1_PAUSED_RESULT_PROVIDERS, D1_RESULT_PROVIDERS } from "../../../utils/d1-result-provider-list";
 import { buildD1CouponFinanceIntegrityQuery, buildD1GlobalCouponSettlementIntegrityQuery } from "../../../utils/d1-coupon-finance";
 import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
@@ -257,7 +261,26 @@ export default defineHandler(async (event) => {
           imported_rows: number | null;
           updated_at: string | null;
         }>();
-        globalG3OddsRelayHistoryImport = summarizeOddsRelayG3PublicHealth(row ?? null, owners[0].id);
+        const planSummary = summarizeOddsRelayG3PublicHealth(row ?? null, owners[0].id);
+        let schedulerSummary: Record<string, unknown> = {
+          status: "not_recorded",
+          last_run_at: null,
+        };
+        try {
+          const schedulerRow = await env.DB.prepare(
+            "SELECT last_id,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+          ).bind(ODDSRELAY_G3_SCHEDULER_DATASET_PREFIX + owners[0].id).first<{
+            last_id: string | null;
+            updated_at: string | null;
+          }>();
+          schedulerSummary = summarizeOddsRelayG3SchedulerTelemetry(schedulerRow ?? null);
+        } catch {
+          schedulerSummary = { status: "unavailable", last_run_at: null };
+        }
+        globalG3OddsRelayHistoryImport = {
+          ...planSummary,
+          scheduler: schedulerSummary,
+        };
       }
     } catch {
       globalG3OddsRelayHistoryImport = { status: "unavailable" };
