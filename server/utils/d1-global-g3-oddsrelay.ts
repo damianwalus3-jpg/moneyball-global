@@ -950,7 +950,7 @@ export function migrateOddsRelayG3PlanProgressV6(
     Number(previousStats["events_matched"] ?? 0) === 0 &&
     Number(previousMarketDiagnostics["h2h_markets_with_complete_timed_triplets"] ?? 0) > 0;
   if (replayLocalPagesForParserFix) {
-    // v4 observed complete, source-timestamped markets but wrote no rows.
+    // A previous plan observed complete, source-timestamped markets but wrote no rows.
     // Re-fetch its local pages under the corrected bookmaker identity parser;
     // quote=true and the existing step cap/reserve still guard every page.
     next["local_pages_replayed_for_parser_fix"] = true;
@@ -962,10 +962,9 @@ export function migrateOddsRelayG3PlanProgressV6(
   }
 
   for (const job of nextJobs) {
-    if (job["is_fallback"] === true) continue;
     const key = String(job["region"] ?? "") + "|" + String(job["date"] ?? "");
     const old = oldByKey.get(key);
-    if (!old || old["is_fallback"] === true) continue;
+    if (!old) continue;
     const ids = (value: unknown) => array(value).map(item => String(object(item)?.["id"] ?? ""));
     const nextIds = ids(job["targets"]).sort();
     const oldIds = ids(old["targets"]).sort();
