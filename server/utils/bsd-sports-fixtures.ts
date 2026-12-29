@@ -175,3 +175,56 @@ export function mapBsdSportsGlobalFixtures(
   stats.fixtures_eligible = fixtures.length;
   return { fixtures, stats };
 }
+
+
+/** Re-validate normalized BSD rows at the D1 write boundary. A browser payload is
+ * never trusted merely because it was returned by the adapter endpoint. */
+export function validateBsdSportsGlobalFixtureRows(
+  rows: unknown[],
+  startDay: string,
+  windowDays = 7,
+): BsdSportsDailyFixture[] {
+  const endDay = addCalendarDaysToDayKey(startDay, Math.max(0, Math.trunc(windowDays)) - 1);
+  const output: BsdSportsDailyFixture[] = [];
+  const seen = new Set<string>();
+  for (const raw of rows) {
+    const item = record(raw);
+    const externalId = String(item["external_id"] ?? "").trim();
+    const country = String(item["country"] ?? "").trim();
+    const competition = String(item["competition"] ?? "").trim();
+    const home = String(item["home_team"] ?? "").trim();
+    const away = String(item["away_team"] ?? "").trim();
+    const kickoffAt = String(item["kickoff_at"] ?? "").trim();
+    const gender = String(item["gender"] ?? "").trim().toLowerCase();
+    if (!/^bsd:\\d+$/.test(externalId) || !country || !competition || !home || !away ||
+        gender !== "men" || !kickoffAt) continue;
+    const type = getGlobalCompetitionTypeFromName(competition);
+    if (!isEligibleApiFootballGlobalTargetCompetition(country, competition, type) ||
+        isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
+        isWomensTeam(home + " " + away + " " + competition)) continue;
+    const kickoff = new Date(kickoffAt);
+    if (!Number.isFinite(kickoff.getTime())) continue;
+    const kickoffDate = brusselsDayKey(kickoff);
+    if (kickoffDate < startDay || kickoffDate > endDay) continue;
+    const status = mapStatus(item["status"]);
+    if (status === "unknown") continue;
+    if (seen.has(externalId)) continue;
+    seen.add(externalId);
+    output.push({
+      external_id: externalId,
+      source: "BSD Sports",
+      competition,
+      country,
+      gender: "men",
+      home_team: home,
+      away_team: away,
+      kickoff_at: kickoff.toISOString(),
+      kickoff_date: kickoffDate,
+      status,
+    });
+  }
+  return output.sort((left, right) =>
+    left.kickoff_at.localeCompare(right.kickoff_at) ||
+    left.external_id.localeCompare(right.external_id),
+  );
+}
