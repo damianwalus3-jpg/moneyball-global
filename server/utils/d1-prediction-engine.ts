@@ -57,8 +57,8 @@ export function calculateGlobalChronologicalEloSnapshot(
   } = {},
 ): GlobalChronologicalEloSnapshot | null {
   const canonical = (value: unknown) => String(value ?? "")
-    .normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim().replace(/\\s+/g, " ");
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
   const country = canonical(target.country);
   const competition = canonical(target.competition);
   const homeKey = normalizeTeamName(String(target.home_team ?? ""));
