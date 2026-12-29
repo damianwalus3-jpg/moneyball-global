@@ -1535,7 +1535,9 @@ export async function runOddsRelayG3ImportStep(
     plan.stats.closing_events_matching_id_sport_and_teams = Number(plan.stats.closing_events_matching_id_sport_and_teams ?? 0) + identity.matching_id_sport_and_teams;
     plan.stats.closing_events_matching_full_identity = Number(plan.stats.closing_events_matching_full_identity ?? 0) + identity.matching_full_identity;
     const marketDiagnostics = diagnoseOddsRelayG3ClosingMarkets(events, job.targets);
-    const previousMarketDiagnostics = plan.stats.closing_market_diagnostics;
+    const previousMarketDiagnostics = plan.stats.closing_market_diagnostics ??
+      diagnoseOddsRelayG3ClosingMarkets([], []);
+    plan.stats.closing_market_diagnostics = previousMarketDiagnostics;
     for (const [key, value] of Object.entries(marketDiagnostics)) {
       previousMarketDiagnostics[key as keyof OddsRelayG3ClosingMarketDiagnostics] += value;
     }
