@@ -1079,7 +1079,7 @@ async function importGlobalG3ManualCsv(){
    // optional refresh so a 15-minute query refetch cannot repeat identical work.
    if(autoCouponAttemptedData.current.get(attemptKey)===sourceFingerprint)return;
    let evidenceRefresh:D1EuropeanCouponEvidenceRefreshResult|undefined;
-   let evidenceRefreshEnabled=refreshEvidence&&!previewOnly;
+   let evidenceRefreshEnabled=refreshEvidence&&!previewOnly&&scope==="europe";
    // A previous page session may have stored the generic refresh failure. On
    // the first retry for that same scan, use its already committed scan output
    // and do not immediately repeat the same heavy endpoint. Once a report is

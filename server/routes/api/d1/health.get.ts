@@ -66,6 +66,7 @@ const REQUIRED_MIGRATIONS = [
   "0030_global_public_results_archive.sql",
   "0031_auth_rate_limit_table_readiness.sql",
   "0032_provider_odds_observation_history.sql",
+  "0033_open_matchday_global_results.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -143,7 +144,7 @@ export default defineHandler(async (event) => {
       "moneyball_device_pairing_codes", "moneyball_auth_attempts", "mb_european_archive_catalog",
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
       "mb_european_archive_standings", "api_football_forecasts", "mb_european_archive_fixture_stats",
-      "mb_global_public_results",
+      "mb_global_public_results", "mb_open_matchday_global_results",
     ]),
     inspectDatabase(env.PREDICTIONS_A, databaseNames.predictionsA, [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
@@ -730,6 +731,64 @@ export default defineHandler(async (event) => {
     excluded_country: "Egypt",
   };
 
+  // Open-Matchday is a separate private, non-commercial GLOBAL archive/feed.
+  // Its rows are read only by GLOBAL history and its named fresh odds are stored
+  // separately in the ODDS database as provider=Open-Matchday.
+  let openMatchdayGlobal: Record<string, unknown> = { status: "unavailable" };
+  try {
+    const [cursor, totals, fixtures, odds] = await Promise.all([
+      env.DB?.prepare(
+        "SELECT last_id,imported_rows,expected_rows,status,updated_at FROM moneyball_import_state " +
+        "WHERE dataset='openmatchday_global_2026_27_v1' LIMIT 1",
+      ).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS results,COUNT(DISTINCT league_key) AS leagues," +
+        "COUNT(DISTINCT country) AS countries,MAX(imported_at) AS last_import_at " +
+        "FROM mb_open_matchday_global_results",
+      ).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS fixtures,COUNT(DISTINCT country) AS countries," +
+        "MAX(fetched_at) AS last_feed_fetch_at FROM moneyball_global_fixture_feed WHERE source='Open-Matchday'",
+      ).first<Record<string, unknown>>(),
+      env.ODDS?.prepare(
+        "SELECT COUNT(*) AS quotes,COUNT(DISTINCT match_id) AS fixtures," +
+        "COUNT(DISTINCT bookmaker) AS bookmakers,MAX(captured_at) AS last_quote_capture_at " +
+        "FROM provider_odds WHERE provider='Open-Matchday'",
+      ).first<Record<string, unknown>>(),
+    ]);
+    const completed = await env.DB?.prepare(
+      "SELECT COUNT(*) AS complete FROM moneyball_import_state " +
+      "WHERE dataset LIKE 'openmatchday_global_2026_27_v1:%' AND status='complete'",
+    ).first<Record<string, unknown>>();
+    openMatchdayGlobal = {
+      status: String(cursor?.["status"] ?? "not_started"),
+      source: "open-matchday",
+      source_license: "NON_COMMERCIAL_PERSONAL",
+      source_license_url: "https://github.com/oladeeayo/open-matchday/blob/master/DISCLAIMER.md",
+      expected_leagues: Number(cursor?.["expected_rows"] ?? 0),
+      completed_leagues: Number(completed?.["complete"] ?? 0),
+      last_processed_league: cursor?.["last_id"] ?? null,
+      history_results: Number(totals?.["results"] ?? 0),
+      history_leagues: Number(totals?.["leagues"] ?? 0),
+      history_countries: Number(totals?.["countries"] ?? 0),
+      last_history_import_at: totals?.["last_import_at"] ?? null,
+      fixture_feed_rows: Number(fixtures?.["fixtures"] ?? 0),
+      fixture_countries: Number(fixtures?.["countries"] ?? 0),
+      last_feed_fetch_at: fixtures?.["last_feed_fetch_at"] ?? null,
+      named_bookmaker_quotes: Number(odds?.["quotes"] ?? 0),
+      quoted_fixtures: Number(odds?.["fixtures"] ?? 0),
+      named_bookmakers: Number(odds?.["bookmakers"] ?? 0),
+      last_quote_capture_at: odds?.["last_quote_capture_at"] ?? null,
+      updated_at: cursor?.["updated_at"] ?? null,
+    };
+  } catch {
+    openMatchdayGlobal = {
+      status: "unavailable",
+      source: "open-matchday",
+      source_license: "NON_COMMERCIAL_PERSONAL",
+    };
+  }
+
   const schemaReady = Object.values(databases).every((database) => database.ready === true);
 
   // Exercise the SHA-256 and random-token primitives used by login throttling and sessions.
@@ -779,6 +838,7 @@ export default defineHandler(async (event) => {
     databases,
     openfootball_archive: openFootballArchive,
     global_public_results_dataset: globalPublicResultsDataset,
+    global_open_matchday: openMatchdayGlobal,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
     global_g3_apifootball_recent_history: globalG3ApiFootballRecentHistory,
     global_g3_fivedollar_community_history_import: globalG3FiveDollarHistoryImport,

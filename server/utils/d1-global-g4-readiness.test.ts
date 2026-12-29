@@ -112,4 +112,25 @@ describe("GLOBAL live G4 readiness for the guarded coupon writer", () => {
     expect(result.gate).toBe("BLOCKED");
     expect(result.fresh_quote_rows).toBe(0);
   });
+
+  it("accepts fresh named Open-Matchday 1X2 as live G4 coverage without changing G3 history policy", () => {
+    const rows = [
+      ...rowsForFixture("openmatchday-a", "om-event-101", "2026-12-27T18:00:00.000Z"),
+      ...rowsForFixture("openmatchday-b", "om-event-102", "2026-12-28T18:00:00.000Z"),
+      ...rowsForFixture("openmatchday-c", "om-event-103", "2026-12-29T18:00:00.000Z"),
+    ].map(row => ({
+      ...row,
+      provider: "Open-Matchday",
+      bookmaker: "BetVictor",
+    }));
+    expect(evaluateD1GlobalG4Readiness(rows, now)).toMatchObject({
+      gate: "PASS",
+      fresh_global_fixtures: 3,
+      complete_1x2_triplets: 3,
+      fixtures_with_complete_1x2_triplets: 3,
+      fresh_quote_rows: 9,
+      rejected_quote_rows: 0,
+    });
+  });
+
 });

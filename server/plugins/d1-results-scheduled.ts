@@ -4,6 +4,7 @@ import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-res
 import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
 import { runD1GlobalPublicResultsDatasetBatch } from "../utils/d1-global-public-results-dataset";
+import { runD1OpenMatchdayGlobalBatch } from "../utils/d1-open-matchday-global";
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3ApiFootballOddsHistoryStep } from "../utils/d1-global-apifootball-odds-history-scheduler";
 import { runD1ScheduledGlobalPropLineOddsStep } from "../utils/d1-global-propline-scheduler";
@@ -49,15 +50,22 @@ export default definePlugin((nitroApp) => {
     }
     if (event.controller.cron === "10,25,40,55 * * * *") {
       try {
-        if (!isOpenFootballArchiveCronEnabled(event.env)) {
-          console.log("[moneyball-openfootball-archive] scheduled import disabled; set OPENFOOTBALL_ARCHIVE_ENABLED=true to opt in");
-          return;
+        // OpenFootball remains optional. A disabled OpenFootball archive must
+        // never return before the independent GLOBAL sources get their slot.
+        if (isOpenFootballArchiveCronEnabled(event.env)) {
+          try {
+            const summary = await runD1OpenFootballArchiveBatch(event.env);
+            console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : "OPENFOOTBALL_ARCHIVE_FAILED";
+            console.error("[moneyball-openfootball-archive] failed", reason.slice(0, 180));
+          }
+        } else {
+          console.log("[moneyball-openfootball-archive] scheduled import disabled; GLOBAL independent feeds continue");
         }
-        const summary = await runD1OpenFootballArchiveBatch(event.env);
-        console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
-        // One bounded, no-key CC BY 4.0 GLOBAL results CSV is imported per slot.
-        // It writes only the separate public-results table; no bookmaker odds or
-        // owner-verified G3 rows are touched.
+
+        // Import one bounded CC BY 4.0 results CSV. Its separate table is
+        // read only by GLOBAL; it contributes no bookmaker quotes.
         try {
           const publicResults = await runD1GlobalPublicResultsDatasetBatch(event.env);
           console.log("[moneyball-global-public-results-dataset]", JSON.stringify(publicResults));
@@ -65,8 +73,18 @@ export default definePlugin((nitroApp) => {
           const reason = error instanceof Error ? error.message : "GLOBAL_PUBLIC_RESULTS_IMPORT_FAILED";
           console.error("[moneyball-global-public-results-dataset] failed", reason.slice(0, 180));
         }
+
+        // Private non-commercial Open-Matchday archive/feed: bounded to three
+        // leagues per run. Named bookmaker 1X2 prices are embedded only when
+        // the upstream file carries a fresh update_utc and explicit book name.
+        try {
+          const openMatchday = await runD1OpenMatchdayGlobalBatch(event.env);
+          console.log("[moneyball-open-matchday-global]", JSON.stringify(openMatchday));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "OPEN_MATCHDAY_GLOBAL_FAILED";
+          console.error("[moneyball-open-matchday-global] failed", reason.slice(0, 180));
+        }
       } finally {
-        // Run even when this optional archive is disabled or fails.
         scheduleGlobalG3ApiFootballHistory(event);
       }
       return;
