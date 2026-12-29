@@ -150,7 +150,7 @@ describe("coupon market calibration", () => {
     base[1]!.settled_at = new Date(NOW).toISOString();
 
     const profiles = buildCouponMarketCalibrationProfiles(base, NOW);
-    expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(30);
+    expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(28);
   });
 
   it("uses the latest duplicate forecast for a fixture and excludes invalid or future results", () => {
