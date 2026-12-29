@@ -1,6 +1,10 @@
 import { defineHandler } from "nitro";
 import { apiFootballTransportMode, isApiFootballConfigured } from "../../../utils/api-football-transport";
 import { isOddsPapiKeyConfigured } from "../../../utils/d1-oddspapi";
+import {
+  ODDSRELAY_G3_DATASET_PREFIX,
+  summarizeOddsRelayG3PublicHealth,
+} from "../../../utils/d1-global-g3-oddsrelay";
 import { D1_PAUSED_RESULT_PROVIDERS, D1_RESULT_PROVIDERS } from "../../../utils/d1-result-provider-list";
 import { buildD1CouponFinanceIntegrityQuery, buildD1GlobalCouponSettlementIntegrityQuery } from "../../../utils/d1-coupon-finance";
 import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
@@ -223,6 +227,40 @@ export default defineHandler(async (event) => {
       }
     } catch {
       globalG3OddsHistoryImport = { status: "unavailable" };
+    }
+  }
+
+  // Public health exposes only aggregate OddsRelay G3 import progress.
+  // Never return the serialized plan, owner identifier, fixture IDs or event IDs.
+  let globalG3OddsRelayHistoryImport: Record<string, unknown> = {
+    status: "unavailable",
+  };
+  if (env.DB) {
+    try {
+      const activeOwners = await env.DB.prepare(
+        "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
+      ).all<{ id: string }>();
+      const owners = activeOwners.results ?? [];
+      if (owners.length !== 1 || !owners[0]?.id) {
+        globalG3OddsRelayHistoryImport = {
+          status: "skipped",
+          reason: owners.length === 0 ? "no_active_owner" : "single_owner_safety_guard",
+          active_owners_seen: owners.length,
+        };
+      } else {
+        const dataset = ODDSRELAY_G3_DATASET_PREFIX + owners[0].id;
+        const row = await env.DB.prepare(
+          "SELECT last_id,status,imported_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+        ).bind(dataset).first<{
+          last_id: string | null;
+          status: string | null;
+          imported_rows: number | null;
+          updated_at: string | null;
+        }>();
+        globalG3OddsRelayHistoryImport = summarizeOddsRelayG3PublicHealth(row ?? null, owners[0].id);
+      }
+    } catch {
+      globalG3OddsRelayHistoryImport = { status: "unavailable" };
     }
   }
 
@@ -854,6 +892,7 @@ export default defineHandler(async (event) => {
     global_public_results_dataset: globalPublicResultsDataset,
     global_open_matchday: openMatchdayGlobal,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
+    global_g3_oddsrelay_history_import: globalG3OddsRelayHistoryImport,
     global_g3_apifootball_recent_history: globalG3ApiFootballRecentHistory,
     global_g3_fivedollar_community_history_import: globalG3FiveDollarHistoryImport,
     global_g3_fivedollar_community_scheduler: globalG3FiveDollarScheduler,
