@@ -1499,7 +1499,18 @@ async function importGlobalG3ManualCsv(){
   globalG3ApiFootballImportProgress?.targets_pending,runGlobalGeneratorFlow,
  ]);
  useEffect(()=>{
-  if(scanScope!=="global"||!globalValidationRequested||!latestScanQuery.isSuccess||latestScanQuery.isFetching||
+  // In an authenticated GLOBAL session, request the owner-scoped G3 report as
+  // soon as the current match feed is ready. This primes the guarded OddsRelay
+  // discovery/import effect below without requiring a second manual button tap.
+  if(scanScope!=="global"||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
+  if(!globalValidationRequested)setGlobalValidationRequested(true);
+ },[
+  scanScope,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,
+  globalValidationRequested,
+ ]);
+ useEffect(()=>{
+  if(scanScope!=="global"||!globalValidationRequested||!globalValidationQuery.isSuccess||globalValidationQuery.isFetching||
+     !latestScanQuery.isSuccess||latestScanQuery.isFetching||
      scan.isPending||globalG3OddsRelayImportBusy||globalG3OddsRelayImportProgress?.status==="complete")return;
   const slot=Math.floor(quotaClock/(15*60_000));
   const attemptKey=today+":"+slot;
@@ -1507,9 +1518,9 @@ async function importGlobalG3ManualCsv(){
   autoGlobalG3OddsRelayAttemptedSlot.current=attemptKey;
   void runGlobalG3OddsRelayHistoryImport();
  },[
-  scanScope,globalValidationRequested,latestScanQuery.isSuccess,latestScanQuery.isFetching,
-  scan.isPending,globalG3OddsRelayImportBusy,globalG3OddsRelayImportProgress?.status,
-  quotaClock,today,
+  scanScope,globalValidationRequested,globalValidationQuery.isSuccess,globalValidationQuery.isFetching,
+  latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,
+  globalG3OddsRelayImportBusy,globalG3OddsRelayImportProgress?.status,quotaClock,today,
  ]);
  useEffect(()=>{
   if(scanScope!=="global"||!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||
@@ -1607,7 +1618,7 @@ async function importGlobalG3ManualCsv(){
     <div className="min-w-0">
      <div className="eyebrow text-primary">Kontrola dopuszczenia · tryb GLOBAL</div>
      <h2 className="mt-1 font-bold">Bramki jakości kuponów GLOBAL</h2>
-     <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Raport G3 jest wykonywany na żądanie: odczytuje historię i zapisane kursy konta, ale nie wysyła zapytań do dostawców. Samo zaliczenie G3 nie uruchamia kuponów — G4 i G6 są niezależnymi kontrolami.</p>
+     <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">Po wejściu w GLOBAL raport G3 i ograniczony importer archiwum OddsRelay uruchamiają się automatycznie w zalogowanej sesji. Pobieranie zatrzymuje się przed rezerwą tokenów; kupon powstanie dopiero po przejściu wymaganych bramek G3, G4 i G6.</p>
     </div>
     <div className="flex flex-wrap items-center gap-2">
      <Badge variant={globalGeneratorReadiness?.generator_ready?"success":"warning"}>{!globalGeneratorReadiness?"BRAMKI NIEZWERYFIKOWANE":globalGeneratorReadiness.generator_ready?"GENERATOR GLOBAL AKTYWNY":globalGeneratorReadiness.bootstrap_ready?"GOTOWY DO KUPONU KONTROLNEGO":globalGeneratorReadiness.status==="BOOTSTRAP_IN_PROGRESS"?"KUPON KONTROLNY W TOKU":"ZAPIS GLOBAL ZABLOKOWANY"}</Badge>

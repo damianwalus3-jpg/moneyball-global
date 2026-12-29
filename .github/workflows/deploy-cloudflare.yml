@@ -180,7 +180,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT f.fixture_id FROM mb_european_archive_seasons ls INDEXED BY mb_european_archive_seasons_country_league_idx CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx WHERE ls.season >= 2024 AND ls.country = 'Belgium' AND f.league_id = ls.league_id AND f.season = ls.season AND f.kickoff_at >= '2025-01-01T00:00:00.000Z' AND f.kickoff_at < '2027-01-01T00:00:00.000Z' LIMIT 1" --json)"
+          plan_file="$(mktemp)"
+          error_file="$(mktemp)"
+          plan=""
+          for attempt in 1 2 3; do
+            if bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT f.fixture_id FROM mb_european_archive_seasons ls INDEXED BY mb_european_archive_seasons_country_league_idx CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx WHERE ls.season >= 2024 AND ls.country = 'Belgium' AND f.league_id = ls.league_id AND f.season = ls.season AND f.kickoff_at >= '2025-01-01T00:00:00.000Z' AND f.kickoff_at < '2027-01-01T00:00:00.000Z' LIMIT 1" --json >"$plan_file" 2>"$error_file"; then
+              plan="$(cat "$plan_file")"
+              break
+            fi
+            status=$?
+            echo "D1 archive-index EXPLAIN attempt $attempt failed (exit $status)."
+            if [[ -s "$error_file" ]]; then cat "$error_file"; fi
+            if [[ -s "$plan_file" ]]; then cat "$plan_file"; fi
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "D1 archive-index EXPLAIN failed after three bounded read-only attempts."
+              exit "$status"
+            fi
+            sleep $((attempt * 3))
+          done
+          if [[ -z "$plan" ]]; then
+            echo "D1 archive-index EXPLAIN returned an empty response."
+            exit 1
+          fi
           printf '%s\n' "$plan"
           D1_ARCHIVE_PLAN="$plan" python - <<'PY'
           import json, os
