@@ -626,7 +626,7 @@ jobs:
           email="moneyball-deploy-probe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}@invalid.example"
           password="SyntheticProbePassword-2026-NotARealAccount"
           response_file="$(mktemp)"
-          status="$(curl --silent --show-error --cookie-jar "$cookie_jar" --output "$response_file" --write-out "%{http_code}" \
+          status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
             -X POST "https://moneyball-global.damianwalus3.workers.dev/api/d1/auth/login" \
             -H "Content-Type: application/json" \
             --data "$(python -c 'import json,os; print(json.dumps({"email":os.environ["PROBE_EMAIL"],"password":os.environ["PROBE_PASSWORD"]}))')")"
@@ -739,7 +739,7 @@ jobs:
           rm -f "$roundtrip_file"
           echo "PASS: D1 stored the exact generated password hash and salt."
           response_file="$(mktemp)"
-          status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
+          status="$(curl --silent --show-error --cookie-jar "$cookie_jar" --output "$response_file" --write-out "%{http_code}" \
             -X POST "https://moneyball-global.damianwalus3.workers.dev/api/d1/auth/login" \
             -H "Content-Type: application/json" \
             --data "$(python -c 'import json,os; print(json.dumps({"email":os.environ["PROBE_EMAIL"],"password":os.environ["PROBE_PASSWORD"]}))')")"
