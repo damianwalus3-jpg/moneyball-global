@@ -615,7 +615,7 @@ export interface D1GlobalG3OddsRelayHistoryResponse {
 }
 
 export async function runD1GlobalG3OddsRelayHistoryImport(
-  action: "status" | "initialize" | "step" = "status",
+  action: "status" | "initialize" | "step" | "advance" = "status",
 ): Promise<D1GlobalG3OddsRelayHistoryResponse> {
   const endpoint = "/api/d1/scan/global-g3-oddsrelay-history";
   return await d1Request<D1ApiEnvelope & D1GlobalG3OddsRelayHistoryResponse>(
