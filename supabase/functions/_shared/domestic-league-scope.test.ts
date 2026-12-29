@@ -461,3 +461,52 @@ Deno.test("Open-Matchday GLOBAL exact country/league allowlist admits supported 
     }
   }
 });
+
+
+Deno.test("Open-Matchday GLOBAL manifest exact allowlist keeps every selected non-European tier-one/two league eligible", () => {
+  const cases: Array<[string,string,string]> = [
+    ["ALG_1_ligue-1","Algeria","Ligue 1"],
+    ["ARG_1_liga-profesional","Argentina","Liga Profesional"],
+    ["ARG_2_primera-nacional","Argentina","Primera Nacional"],
+    ["AUS_1_a-league","Australia","A-League"],
+    ["BHR_1_premier-league","Bahrain","Premier League"],
+    ["BOL_1_division-profesional","Bolivia","División Profesional"],
+    ["BRA_1_serie-a","Brazil","Brasileirão Série A"],
+    ["BRA_2_serie-b","Brazil","Brasileirão Série B"],
+    ["CHI_1_primera-division","Chile","Primera División"],
+    ["CHN_1_super-league","China","Chinese Super League"],
+    ["COL_1_primera-a","Colombia","Primera A"],
+    ["CRC_1_primera-division","Costa Rica","Primera División"],
+    ["ECU_1_liga-pro","Ecuador","LigaPro Serie A"],
+    ["GHA_1_premier-league","Ghana","Premier League"],
+    ["HKG_1_premier-league","Hong Kong","Premier League"],
+    ["IDN_1_liga-1","Indonesia","Liga 1"],
+    ["IND_1_super-league","India","Indian Super League"],
+    ["IRQ_1_stars-league","Iraq","Stars League"],
+    ["ISR_1_premier-league","Israel","Premier League"],
+    ["JAM_1_premier-league","Jamaica","Premier League"],
+    ["JOR_1_premier-league","Jordan","Premier League"],
+    ["JPN_1_j1-league","Japan","J1 League"],
+    ["KAZ_1_premier-league","Kazakhstan","Premier League"],
+    ["KOR_1_k-league-1","South Korea","K League 1"],
+    ["KUW_1_premier-league","Kuwait","Premier League"],
+    ["MAR_1_botola-pro","Morocco","Botola Pro"],
+    ["MEX_1_liga-mx","Mexico","Liga MX"],
+    ["MEX_2_liga-expansion","Mexico","Liga de Expansión MX"],
+    ["NGA_1_npfl","Nigeria","Nigeria Premier League"],
+    ["PER_1_liga-1","Peru","Liga 1"],
+    ["RSA_1_premiership","South Africa","Premiership"],
+    ["SAU_1_pro-league","Saudi Arabia","Saudi Pro League"],
+    ["TAN_1_ligi-kuu-bara","Tanzania","Ligi Kuu Bara"],
+    ["THA_1_thai-league-1","Thailand","Thai League 1"],
+    ["UAE_1_uae-league","United Arab Emirates","UAE Pro League"],
+    ["USA_1_mls","United States","Major League Soccer"],
+    ["USA_2_usl-championship","United States","USL Championship"],
+  ];
+  for (const [folder,country,competition] of cases) {
+    if (!isEligibleOpenMatchdayGlobalLeague(folder,country,competition)) {
+      throw new Error(`Open-Matchday GLOBAL source allowlist rejected ${folder}: ${country} / ${competition}`);
+    }
+  }
+  if (cases.length !== 37) throw new Error("Open-Matchday GLOBAL manifest unexpectedly changed");
+});
