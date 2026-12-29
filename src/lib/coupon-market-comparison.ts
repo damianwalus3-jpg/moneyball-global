@@ -219,7 +219,7 @@ export function buildNoVigCouponMarketBenchmarks(
   const result = new Map<string, NoVigMarketBenchmark>();
   for (const [key, values] of fairByOutcome) {
     const fairProbability = median(values.fair);
-    if (fairProbability == null || values.snapshot_times.length < 2) continue;
+    if (fairProbability == null || values.books.size < 1) continue;
     const spread = Math.max(...values.snapshot_times) - Math.min(...values.snapshot_times);
     // Compare bookmakers only when their complete market snapshots are truly
     // contemporaneous; stale cross-book comparisons are not a usable benchmark.
