@@ -12,6 +12,7 @@ import {
   restoreBrowserApiFootballOddsCursor,
   snapshotBrowserApiFootballOddsCursor,
 } from "./api-football-browser";
+import { readBrowserBsdSportsKey } from "./bsd-sports-browser";
 
 export type D1CouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
@@ -1540,7 +1541,9 @@ export interface D1ScanResult {
   bookmakers_with_quotes:number;bookmaker_names:string[];quota_skipped_fixtures:number;error?:string;
  }|null;
  api_football_transport?:"browser"|"worker";
- api_football_fixture_source?:"API-Football"|"FootyNomad"|"API-Football + FootyNomad"|"API-Football Global Beta";
+ api_football_fixture_source?:"API-Football"|"FootyNomad"|"API-Football + FootyNomad"|"API-Football Global Beta"|"BSD Sports";
+ bsd_sports_fixture_summary?:{provider:"BSD Sports";date_from:string;date_to:string;catalogue_rows:number;catalogue_count:number;catalogue_pages:number;events_rows:number;events_count:number;events_pages:number;events_truncated:boolean;mapping:Record<string,number>}|null;
+ bsd_sports_error?:string|null;
  footynomad_fixture_candidates?:number;
  footynomad_fixtures_added?:number;
  footynomad_fixtures_duplicates?:number;
@@ -1800,17 +1803,94 @@ function nextBrusselsDayKey(day: string): string {
  return new Date(Date.UTC(year,month-1,date+1)).toISOString().slice(0,10);
 }
 
+export interface D1BsdSportsFixtureResponse {
+  ok: boolean;
+  provider: "BSD Sports";
+  source: "BSD Sports";
+  date_from: string;
+  date_to: string;
+  fixtures: Array<{
+    external_id: string; source: "BSD Sports"; competition: string; country: string; gender: "men";
+    home_team: string; away_team: string; kickoff_at: string; kickoff_date: string;
+    status: "scheduled"|"live"|"finished"|"postponed"|"cancelled"|"unknown";
+  }>;
+  catalogue: { rows: number; provider_count: number; pages: number };
+  events: { rows: number; provider_count: number; pages: number; truncated: boolean };
+  mapping: Record<string, number>;
+  odds_policy: "FREE_PLAN_CONSENSUS_ONLY; NOT_A_NAMED_BOOKMAKER_PRICE";
+}
+
+async function fetchD1BsdSportsGlobalFixtures(token:string,date:string):Promise<D1BsdSportsFixtureResponse>{
+ return await d1Request<D1ApiEnvelope&D1BsdSportsFixtureResponse>("/api/d1/scan/bsd-global",{
+  method:"POST",
+  body:JSON.stringify({token,date}),
+ });
+}
+
 export async function runD1DailyScan(
  scanScope:"europe"|"global"="europe",
  includeTeamHistory=false,
  forceIndependentGlobal=false,
  targetDate=brusselsDateKey(),
+ bsdSportsToken=readBrowserBsdSportsKey(),
 ):Promise<D1ScanResult>{
  const today=brusselsDateKey();
  const tomorrowAnalysisOnly=scanScope==="europe"&&targetDate===nextBrusselsDayKey(today);
  if(targetDate!==today&&!tomorrowAnalysisOnly)throw new Error("Można analizować tylko dzisiejsze lub jutrzejsze mecze.");
  if(scanScope==="global"&&targetDate!==today)throw new Error("Tryb GLOBAL obsługuje wyłącznie dzisiejsze mecze.");
  const providerScope=scanScope==="global"?"global":tomorrowAnalysisOnly?"europe_tomorrow":"europe";
+ let bsdSummary:D1BsdSportsFixtureResponse|null=null;
+ let bsdError:string|null=null;
+ if(scanScope==="global"&&bsdSportsToken.trim()){
+  try{
+   const candidate=await fetchD1BsdSportsGlobalFixtures(bsdSportsToken.trim(),today);
+   if(candidate.fixtures.length)bsdSummary=candidate;
+  }catch(error){
+   const message=error instanceof Error?error.message:"BSD_SPORTS_PROVIDER_ERROR";
+   bsdError=message.replace(/Token\\s+\\S+/gi,"Token [REDACTED]").slice(0,180);
+   if(message.includes("BSD_SPORTS_AUTH_FAILED")||message.includes("BSD_SPORTS_TOKEN_INVALID"))throw error;
+  }
+ }
+ if(bsdSummary){
+  // BSD is an independent fixture source, not a bookmaker-price source. Its
+  // free consensus is never transformed into a named bookmaker quote.
+  const scan=await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{
+   method:"POST",
+   body:JSON.stringify({
+    api_football_source:"browser",
+    api_football_date:today,
+    api_football_scan_scope:"global",
+    api_football_fixture_source:"bsd-sports",
+    api_football_fixtures:bsdSummary.fixtures,
+    api_football_fixture_error:null,
+    api_football_error:null,
+    api_football_odds:[],
+    api_football_odds_pages_fetched:0,
+    api_football_odds_pages_total:0,
+    api_football_odds_complete:false,
+    api_football_history:[],
+    api_football_history_stats:{
+     teams_total:0,teams_requested:0,teams_pending:0,fixtures_received:0,cached_teams:0,
+     complete:false,error:{code:"BSD_SPORTS_NO_TEAM_HISTORY",message:"BSD darmowy terminarz nie uzupełnia historii wyników API-Football.",http_status:null},
+    },
+    api_football_predictions:[],
+    bsd_sports_fixture_summary:{
+     provider:"BSD Sports",date_from:bsdSummary.date_from,date_to:bsdSummary.date_to,
+     catalogue_rows:bsdSummary.catalogue.rows,catalogue_count:bsdSummary.catalogue.provider_count,
+     catalogue_pages:bsdSummary.catalogue.pages,events_rows:bsdSummary.events.rows,
+     events_count:bsdSummary.events.provider_count,events_pages:bsdSummary.events.pages,
+     events_truncated:bsdSummary.events.truncated,mapping:bsdSummary.mapping,
+    },
+   }),
+  });
+  return {...scan,bsd_sports_error:bsdError,bsd_sports_fixture_summary:scan.bsd_sports_fixture_summary??{
+   provider:"BSD Sports",date_from:bsdSummary.date_from,date_to:bsdSummary.date_to,
+   catalogue_rows:bsdSummary.catalogue.rows,catalogue_count:bsdSummary.catalogue.provider_count,
+   catalogue_pages:bsdSummary.catalogue.pages,events_rows:bsdSummary.events.rows,
+   events_count:bsdSummary.events.provider_count,events_pages:bsdSummary.events.pages,
+   events_truncated:bsdSummary.events.truncated,mapping:bsdSummary.mapping,
+  }};
+ }
  const cooldown=await fetchD1ApiFootballCooldown();
  const localApiKey=readBrowserApiFootballKey();
  // A local browser key can use the phone's own network when Worker egress is
@@ -1889,6 +1969,7 @@ export async function runD1DailyScan(
      },
     },
     api_football_predictions:[],
+    ...(bsdError?{bsd_sports_error:bsdError}:{}),
    };
    return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(fallbackInput)});
  }
