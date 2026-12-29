@@ -188,6 +188,16 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
     "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
     "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
+  const verifiedOddsRelayClosing =
+    "lower(trim(o.provider))='oddsrelay-historical' " +
+    "AND json_extract(o.raw_quote,'$.import_method')='oddsrelay_historical_closing_api' " +
+    "AND json_extract(o.raw_quote,'$.source_endpoint')='GET /v2/historical/closing' " +
+    "AND json_extract(o.raw_quote,'$.source_url')='https://oddsrelay.io/docs/guides/historical-odds' " +
+    "AND json_extract(o.raw_quote,'$.odds_stage')='closing' " +
+    "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   const queries: Array<{ sql: string; bindings: string[] }> = [];
   for (let offset = 0; offset < rows.length; offset += 40) {
     const chunk = rows.slice(offset, offset + 40).map(target => {
@@ -237,7 +247,7 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
         "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
         "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
         "AND lower(trim(o.provider))<>'5dollarfootballapi' " +
-        "AND (((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(t.target_kickoff_at)) " +
+        "AND ((((" + verifiedOddsPapiClosing + ") OR (" + verifiedOddsRelayClosing + ")) AND " + recentQuote + "<datetime(t.target_kickoff_at)) " +
         "OR (" + verifiedManualClosing + ") " +
         "OR (" + recentQuote + ">=datetime(t.target_kickoff_at,'-14 days') " +
         "AND " + recentQuote + "<=datetime(t.target_kickoff_at))) " +
@@ -559,6 +569,16 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
     "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
     "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
+  const verifiedOddsRelayClosing =
+    "lower(trim(o.provider))='oddsrelay-historical' " +
+    "AND json_extract(o.raw_quote,'$.import_method')='oddsrelay_historical_closing_api' " +
+    "AND json_extract(o.raw_quote,'$.source_endpoint')='GET /v2/historical/closing' " +
+    "AND json_extract(o.raw_quote,'$.source_url')='https://oddsrelay.io/docs/guides/historical-odds' " +
+    "AND json_extract(o.raw_quote,'$.odds_stage')='closing' " +
+    "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   return [{
     sql:
       "SELECT m.id AS odds_match_id,m.source AS odds_match_source,m.external_id AS odds_match_external_id," +
@@ -583,7 +603,7 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
       "AND LOWER(o.provider) NOT LIKE '%tipsaudit%' AND LOWER(o.provider) NOT LIKE '%fair%market%' " +
       "AND LOWER(o.provider) NOT LIKE '%strikerapi%' " +
       "AND lower(trim(o.provider))<>'5dollarfootballapi' " +
-      "AND (((" + verifiedOddsPapiClosing + ") AND " + recentQuote + "<datetime(m.kickoff_at)) " +
+      "AND ((((" + verifiedOddsPapiClosing + ") OR (" + verifiedOddsRelayClosing + ")) AND " + recentQuote + "<datetime(m.kickoff_at)) " +
       "OR (" + verifiedManualClosing + ") " +
       "OR (" + recentQuote + ">=datetime(m.kickoff_at,'-14 days') " +
       "AND " + recentQuote + "<=datetime(m.kickoff_at))) " +
@@ -1070,13 +1090,21 @@ export function buildGlobalOwnerMarketProbabilities(
       rawQuote["price_time_kind"] === "closing_before_kickoff" &&
       rawQuote["closing_before_kickoff_verified"] === true &&
       rawQuote["source_cutoff"] === "scheduled_kickoff";
+    const oddsRelayHistoricalClosingVerified = provider === "oddsrelay-historical" &&
+      rawQuote["import_method"] === "oddsrelay_historical_closing_api" &&
+      rawQuote["source_endpoint"] === "GET /v2/historical/closing" &&
+      sourceUrl === "https://oddsrelay.io/docs/guides/historical-odds" &&
+      rawQuote["odds_stage"] === "closing" &&
+      rawQuote["source_cutoff"] === "scheduled_kickoff" &&
+      rawQuote["price_time_kind"] === "closing_before_kickoff" &&
+      rawQuote["closing_before_kickoff_verified"] === true;
     const verifiedClosing = rawQuote["price_time_kind"] === "closing_before_kickoff" &&
       rawQuote["closing_before_kickoff_verified"] === true &&
-      (manualClosingVerified || oddsApiIoPublicClosingVerified || oddsPapiHistoricalClosingVerified) &&
+      (manualClosingVerified || oddsApiIoPublicClosingVerified || oddsPapiHistoricalClosingVerified || oddsRelayHistoricalClosingVerified) &&
       /^https:\/\//i.test(sourceUrl) && Boolean(closingBatchId);
     const age = timestamp == null ? null : kickoff - timestamp;
     const timestampValid = timestamp != null && age != null && age >= 0 &&
-      (age <= GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS || oddsPapiHistoricalClosingVerified);
+      (age <= GLOBAL_OWNER_G3_MARKET_QUOTE_MAX_AGE_MS || oddsPapiHistoricalClosingVerified || oddsRelayHistoricalClosingVerified);
     const closingValid = verifiedClosing;
     if (!matchId || !provider || provider === "5dollarfootballapi" || !bookmaker || !["1", "X", "2"].includes(selection) ||
         phase !== "prematch" || suspended || !Number.isFinite(odds) || odds <= 1 || odds > 1000 ||
@@ -1087,7 +1115,7 @@ export function buildGlobalOwnerMarketProbabilities(
     validQuoteRows += 1;
     validQuoteRowsByProvider.set(provider, (validQuoteRowsByProvider.get(provider) ?? 0) + 1);
     const normalizedSelection = selection as "1" | "X" | "2";
-    const groupKey = JSON.stringify([matchId, provider, bookmaker]);
+    const groupKey = JSON.stringify([matchId, provider, bookmaker, closingValid ? closingBatchId : ""]);
     const group = groups.get(groupKey) ?? new Map<string, Quote>();
     const quote: Quote = {
       selection: normalizedSelection,
