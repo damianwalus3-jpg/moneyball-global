@@ -65,7 +65,7 @@ const SOURCE_MODIFICATIONS =
   "Private non-commercial GLOBAL archive only; tier 1/2 senior men's non-European leagues; Egypt/Europe/UEFA/youth/women excluded; football-data.co.uk sourced result rows excluded; CSV kickoff converted using the source's fixed UTC+1 convention.";
 const IMPORT_DATASET = "openmatchday_global_2026_27_v1";
 const RAW_BASE = "https://raw.githubusercontent.com/oladeeayo/open-matchday/master/data/";
-const REFRESH_INTERVAL_MS = 18 * 60 * 60 * 1000;
+const REFRESH_INTERVAL_MS = 3 * 60 * 60 * 1000;
 const ERROR_RETRY_MS = 6 * 60 * 60 * 1000;
 const MAX_LEAGUES_PER_RUN = 3;
 const MAX_D1_BATCH_SIZE = 40;
@@ -536,9 +536,10 @@ export async function runD1OpenMatchdayGlobalBatch(
   const limit = Number.isFinite(maxLeagues)
     ? Math.max(0, Math.min(5, Math.trunc(maxLeagues)))
     : MAX_LEAGUES_PER_RUN;
+  let importAttempts = 0;
 
   for (const league of ordered) {
-    if (summary.leagues_imported >= limit) break;
+    if (importAttempts >= limit) break;
     summary.leagues_checked += 1;
     if (freshComplete(league)) {
       summary.skipped += 1;
@@ -551,6 +552,7 @@ export async function runD1OpenMatchdayGlobalBatch(
       summary.skipped += 1;
       continue;
     }
+    importAttempts++;
     const base = RAW_BASE + league.folder + "/";
     try {
       const [resultsCsv, fixturesCsv, oddsFixturesCsv, odds1x2Csv] = await Promise.all([
