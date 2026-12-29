@@ -1141,7 +1141,21 @@ export function buildGlobalOwnerMarketProbabilities(
   let incompleteGroupsMissing2 = 0;
   let tripletsRejectedTimestampSpread = 0;
   let tripletsAcceptedAsVerifiedClosing = 0;
+  const latestGroups = new Map<string, {
+    groupKey: string;
+    selections: Map<string, NormalizedOwnerMarketQuote>;
+    latestTimestamp: number;
+  }>();
   for (const [groupKey, selections] of groups) {
+    const [matchId, provider, bookmaker] = JSON.parse(groupKey) as [string, string, string];
+    const latestTimestamp = Math.max(...[...selections.values()].map(quote => quote.timestamp ?? 0));
+    const identity = JSON.stringify([matchId, provider, bookmaker]);
+    const current = latestGroups.get(identity);
+    if (!current || latestTimestamp > current.latestTimestamp) {
+      latestGroups.set(identity, { groupKey, selections, latestTimestamp });
+    }
+  }
+  for (const { groupKey, selections } of latestGroups.values()) {
     const one = selections.get("1");
     const draw = selections.get("X");
     const two = selections.get("2");
