@@ -787,7 +787,8 @@ async function d1Request<T extends D1ApiEnvelope>(
     const diagnosticCode = typeof payload["diagnostic_code"] === "string" ? payload["diagnostic_code"] : "";
     const diagnosticHint = typeof payload["diagnostic_hint"] === "string" ? payload["diagnostic_hint"] : "";
     if (error === "COUPON_PAGE_QUERY_FAILED" && diagnosticStage) {
-      throw new Error("Nie udało się odczytać danych zakładki Kupony. Etap diagnostyczny: " + diagnosticStage + ".");
+      const codeSuffix = diagnosticCode ? " (" + diagnosticCode + ")" : "";
+      throw new Error("Nie udało się odczytać danych zakładki Kupony. Etap diagnostyczny: " + diagnosticStage + codeSuffix + ".");
     }
     if (response.status === 401 || error === "UNAUTHENTICATED") {
       throw new Error("Sesja D1 nie jest aktywna. Przywróć dostęp do prywatnego panelu.");
