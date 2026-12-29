@@ -1098,7 +1098,7 @@ async function importOpenMatchdayNamedOdds(
         })){
           const snapshotId=await stableGlobalPrematchQuoteSnapshotId({
             ownerId:owner,matchId:match.id,provider:"Open-Matchday",
-            fixtureId:externalId,bookmaker,marketGroupId:"MATCH_WINNER",
+            fixtureId:eventId,bookmaker,marketGroupId:"MATCH_WINNER",
             marketId:"MATCH_WINNER",mappedMarket:"1X2",mappedSelection:price.selection,
           });
           const rawSnapshot=JSON.stringify({
@@ -1126,7 +1126,7 @@ async function importOpenMatchdayNamedOdds(
               "price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,snapshot_window"+
             ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
           ).bind(
-            snapshotId,owner,match.id,"Open-Matchday",externalId,bookmaker,
+            snapshotId,owner,match.id,"Open-Matchday",eventId,bookmaker,
             price.odds,0,"prematch",new Date(update).toISOString(),
             new Date(fetched).toISOString(),new Date(fetched).toISOString(),
             rawSnapshot,"1X2",price.selection,"FINAL_6H_PREMATCH",
