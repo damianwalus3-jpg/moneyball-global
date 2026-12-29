@@ -207,7 +207,7 @@ describe("shared European archive history integration", () => {
       competition: "Copa Libertadores",
       kickoff_at: "2025-11-25T20:00:00.000Z",
     }], "GLOBAL_ARCHIVE");
-    expect(result.rows).toHaveLength(1);
+    expect(result.rows).toHaveLength(2);
     expect(result.rows[0]).toMatchObject({
       id: "GLOBAL_ARCHIVE:-905",
       country: "World",
@@ -712,7 +712,23 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     away_expected_goals: null,
   };
 
-  it("adds the attributed public results table to GLOBAL broad history with 2024+ and pre-kickoff bounds", async () => {
+  const openMatchdayRow = {
+    fixture_id: -2000000000001,
+    league_id: -2000000000,
+    season: 2026,
+    competition: "Indian Super League",
+    country: "India",
+    kickoff_at: "2026-12-10T11:30:00.000Z",
+    status_short: "FT",
+    home_team: "Kerala Blasters",
+    away_team: "Bengaluru FC",
+    fulltime_home: 1,
+    fulltime_away: 0,
+    home_expected_goals: null,
+    away_expected_goals: null,
+  };
+
+  it("adds both attributed public results archives to GLOBAL broad history with 2024+ and pre-kickoff bounds", async () => {
     let sql = "";
     let bindings: unknown[] = [];
     const db = {
@@ -723,7 +739,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
             bindings = values;
             return {
               async all<T>() {
-                return { results: [publicRow] as T[], success: true };
+                return { results: [publicRow,openMatchdayRow] as T[], success: true };
               },
             };
           },
@@ -733,21 +749,29 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
 
     const result = await readD1EuropeanArchiveHistory(db, [target], "GLOBAL_ARCHIVE", 17);
     expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("mb_global_open_matchday_results p INDEXED BY mb_global_open_matchday_results_country_season_kickoff_idx");
+    expect(sql).toContain("mb_global_open_matchday_results p INDEXED BY mb_global_open_matchday_results_country_season_kickoff_idx");
     expect(sql).toContain("p.season>=2024");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<?");
     expect(sql).toContain("lower(trim(p.country))<>'egypt'");
-    expect(bindings).toHaveLength(8);
+    expect(bindings).toHaveLength(12);
     expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]).toMatchObject({
-      id: "GLOBAL_ARCHIVE:-1000000000001",
-      home_team: "Kerala Blasters",
-      away_team: "Bengaluru FC",
-      country: "India",
-      competition: "Indian Super League",
-      source_type: "GLOBAL_ARCHIVE",
-      home_score: 2,
-      away_score: 1,
-    });
+    expect(result.rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: "GLOBAL_ARCHIVE:-1000000000001",
+        country: "India",
+        source_type: "GLOBAL_ARCHIVE",
+        home_score: 2,
+        away_score: 1,
+      }),
+      expect.objectContaining({
+        id: "GLOBAL_ARCHIVE:-2000000000001",
+        country: "India",
+        source_type: "GLOBAL_ARCHIVE",
+        home_score: 1,
+        away_score: 0,
+      }),
+    ]));
   });
 
   it("does not include the new GLOBAL public table in EUROPA broad history", async () => {
@@ -774,6 +798,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
       away_team: "Anderlecht",
     }], "EUROPEAN_ARCHIVE");
     expect(sql).not.toContain("mb_global_public_results");
+    expect(sql).not.toContain("mb_global_open_matchday_results");
   });
 
   it("applies the same GLOBAL pre-kickoff filter in the resource-safe per-target query", async () => {
@@ -792,7 +817,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
       async batch() {
         return [{
           success: true,
-          results: [{ ...publicRow, target_id: 77 }],
+          results: [{ ...publicRow, target_id: 77 }, { ...openMatchdayRow, target_id: 77 }],
         }];
       },
     } as unknown as D1DatabaseBinding;
@@ -806,6 +831,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     expect(bindings).toHaveLength(3);
     expect(bindings[1]).toBe("2024-01-01T00:00:00.000Z");
     expect(bindings[2]).toBe("2024-01-01T00:00:00.000Z");
+    expect(result.get(77)).toHaveLength(2);
     expect(result.get(77)?.[0]).toMatchObject({
       id: "GLOBAL_ARCHIVE:-1000000000001",
       country: "India",
