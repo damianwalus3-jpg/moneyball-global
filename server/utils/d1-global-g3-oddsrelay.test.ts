@@ -240,6 +240,24 @@ describe("OddsRelay GLOBAL historical importer", () => {
       { ...event, country: "South Africa", competition_key: "soccer_premier_league", sport_title: "Premier League" },
       target,
     )).toBe(false);
+
+    const iranTarget = {
+      ...target,
+      country: "Iran",
+      competition: "Persian Gulf Pro League",
+      home_team: "Persepolis",
+      away_team: "Esteghlal",
+    };
+    expect(oddsRelayGlobalFallbackEventStateMatchesG3Target({
+      id: "iran-event-1",
+      sport_key: "soccer_iran",
+      competition_key: "soccer_iran_pro_league",
+      sport_title: "Persian Gulf Pro League",
+      country: "Iran",
+      home_team: "Persepolis FC",
+      away_team: "Esteghlal FC",
+      commence_time: iranTarget.kickoff_at,
+    }, iranTarget)).toBe(true);
   });
 
   it("does not resend Global fallback requests for targets already priced locally", () => {
