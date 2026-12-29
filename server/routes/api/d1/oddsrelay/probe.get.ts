@@ -69,11 +69,10 @@ export default defineHandler(async (event) => {
   const usage = summarizeOddsRelayUsage(usageResponse.payload);
   const allRegions = summarizeOddsRelayRegions(regionsResponse.payload);
   const allowedCodes = new Set(allRegions.map(region => region.code));
-  const scopedCodes = usage.region_scope.length
-    ? new Set(usage.region_scope)
-    : allowedCodes;
+  // /v2/regions is the provider's authoritative list of regions this key can read.
+  // /v2/usage.scope describes product filters, not region codes.
   const regionsToProbe: string[] = ODDSRELAY_GLOBAL_REGIONS.filter(
-    code => allowedCodes.has(code) && scopedCodes.has(code),
+    code => allowedCodes.has(code),
   ).slice(0, 8);
   const probedRegions = new Set<string>(regionsToProbe);
   const sportsByRegion: Record<string, unknown> = {};
@@ -107,7 +106,7 @@ export default defineHandler(async (event) => {
   // The provider confirms that historical file discovery itself costs no
   // tokens. Probe the regions most likely to contribute to non-European GLOBAL.
   const archiveRegions = ["global", "gh", "za", "ng", "ke", "tz"]
-    .filter(code => allowedCodes.has(code) && scopedCodes.has(code));
+    .filter(code => allowedCodes.has(code));
   const historyFrom = "2026-11-16";
   const historyTo = utcDayOffset(-1);
   const historicalFiles: Record<string, unknown> = {};
@@ -145,6 +144,8 @@ export default defineHandler(async (event) => {
       ...region,
       probed: probedRegions.has(region.code),
     })),
+    regions_probed: regionsToProbe,
+    archive_regions_probed: archiveRegions,
     football_competitions_by_region: sportsByRegion,
     historical_closing_files: {
       requested_from: historyFrom,
