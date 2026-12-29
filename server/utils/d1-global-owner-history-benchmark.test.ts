@@ -757,7 +757,6 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries).toHaveLength(2);
     expect(queries[0]?.sql).toContain("CROSS JOIN matches m INDEXED BY matches_owner_kickoff_idx");
     expect(queries[0]?.sql).toContain("m.owner_id=?");
-    expect(queries[0]?.sql).toContain("m.owner_id=?");
     expect(queries[0]?.sql).toContain("m.kickoff_at>=t.target_kickoff_from");
     expect(queries[0]?.sql).toContain("m.kickoff_at<=t.target_kickoff_to");
     expect(queries[0]?.sql).toContain("EXISTS (SELECT 1 FROM (SELECT LOWER(TRIM(o.provider)) AS provider_key");
