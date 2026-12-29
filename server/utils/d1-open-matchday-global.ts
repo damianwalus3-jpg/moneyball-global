@@ -71,7 +71,7 @@ const MAX_D1_BATCH_SIZE = 40;
 const FIXTURE_WINDOW_DAYS = 7;
 const FRESH_ODDS_WINDOW_MS = 6 * 60 * 60 * 1000;
 const CALENDAR_YEAR_COUNTRIES = new Set([
-  "Argentina", "Brazil", "China", "Japan", "Mexico", "Peru", "United States",
+  "Argentina", "Bolivia", "Brazil", "Chile", "China", "Colombia", "Ecuador", "Japan", "Mexico", "Peru", "United States",
 ]);
 
 const CANDIDATE_LEAGUES: OpenMatchdayGlobalLeague[] = [
@@ -191,9 +191,10 @@ export function parseOpenMatchdayGlobalResults(
     const kickoffAt = parseCETKickoff(value(record, columns, "date"), value(record, columns, "time"));
     if (!kickoffAt || Date.parse(kickoffAt) > nowMs) continue;
     const year = Number(kickoffAt.slice(0, 4));
+    // Every source path is explicitly the 2026/27 season file. Keep its full
+    // calendar-year coverage (some approved leagues begin their 2026 season
+    // before July) while refusing any dates outside the 2026/27 file window.
     if (year < 2026 || year > 2027) continue;
-    if (!CALENDAR_YEAR_COUNTRIES.has(league.country) &&
-        !(kickoffAt >= "2026-07-01T00:00:00.000Z" && kickoffAt < "2027-07-01T00:00:00.000Z")) continue;
     const home = value(record, columns, "home");
     const away = value(record, columns, "away");
     const homeScore = safeInteger(value(record, columns, "ft_home"));
