@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   advanceOddsRelayG3Import,
   buildOddsRelayEventStateParams,
+  getOddsRelayG3EventStateWindow,
+  isCurrentOddsRelayG3Plan,
   matchOddsRelayG3SportKeys,
+  ODDSRELAY_G3_PLAN_VERSION,
   oddsRelayEventMatchesG3Target,
   withOddsRelayG3ImportLease,
   oddsRelayEventStateMatchesG3Target,
@@ -27,6 +30,25 @@ const target = {
 };
 
 describe("OddsRelay GLOBAL historical importer", () => {
+  it("rebuilds plans created before the corrected OddsRelay event-state mapping", () => {
+    expect(ODDSRELAY_G3_PLAN_VERSION).toBe(3);
+    expect(isCurrentOddsRelayG3Plan({
+      version: 2,
+      owner_id: "owner-1",
+      phase: "complete",
+    }, "owner-1")).toBe(false);
+    expect(isCurrentOddsRelayG3Plan({
+      version: 3,
+      owner_id: "owner-1",
+      phase: "import",
+    }, "owner-1")).toBe(true);
+    expect(isCurrentOddsRelayG3Plan({
+      version: 3,
+      owner_id: "another-owner",
+      phase: "import",
+    }, "owner-1")).toBe(false);
+  });
+
   it("uses only a region explicitly available to the key", () => {
     expect(resolveOddsRelayG3Region("Ghana", ["gh", "za"])).toBe("gh");
     expect(resolveOddsRelayG3Region("Nigeria", ["gh", "global"])).toBe("global");
@@ -58,14 +80,28 @@ describe("OddsRelay GLOBAL historical importer", () => {
     ], "global")).toEqual([]);
   });
 
-  it("queries event-state with the broad soccer sport filter and a one-day window", () => {
-    const params = buildOddsRelayEventStateParams("gh", "2026-12-12");
+  it("batches historical event-state discovery into aligned windows of at most seven days", () => {
+    expect(getOddsRelayG3EventStateWindow(
+      "2026-11-18", "2026-11-16", "2026-12-28",
+    )).toEqual({ from: "2026-11-16", to: "2026-11-22" });
+    expect(getOddsRelayG3EventStateWindow(
+      "2026-11-29", "2026-11-16", "2026-12-28",
+    )).toEqual({ from: "2026-11-23", to: "2026-11-29" });
+    expect(getOddsRelayG3EventStateWindow(
+      "2026-12-25", "2026-11-16", "2026-12-28",
+    )).toEqual({ from: "2026-12-21", to: "2026-12-27" });
+  });
+
+  it("queries event-state with the broad soccer filter and exact seven-day time window", () => {
+    const params = buildOddsRelayEventStateParams("gh", "2026-11-16", "2026-11-22");
     expect(params.get("region")).toBe("gh");
     expect(params.get("sports")).toBe("soccer");
     expect(params.get("states")).toBe("started,merged");
-    expect(params.get("commenceTimeFrom")).toBe("2026-12-12T00:00:00.000Z");
-    expect(params.get("commenceTimeTo")).toBe("2026-12-12T23:59:59.999Z");
+    expect(params.get("commenceTimeFrom")).toBe("2026-11-16T00:00:00.000Z");
+    expect(params.get("commenceTimeTo")).toBe("2026-11-22T23:59:59.999Z");
     expect(params.get("sports")).not.toBe("soccer_ghana_premier_league");
+    expect(() => buildOddsRelayEventStateParams("gh", "2026-11-16", "2026-11-23"))
+      .toThrow("ODDSRELAY_G3_EVENT_STATE_WINDOW_MUST_BE_1_TO_7_DAYS");
   });
 
   it("resolves competition keys to the actual historical sport_key through event-state rows", () => {
