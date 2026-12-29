@@ -40,3 +40,15 @@ export function getReadinessDiagnosticCode(error: unknown): string {
   const match = detail.match(/^GLOBAL_(?:G3|GENERATOR)_READINESS_STAGE:([A-Z0-9_]+):([A-Z0-9_]+)$/);
   return match ? match[1] + "_" + match[2] : "READINESS_QUERY_FAILED";
 }
+
+export async function runReadinessQueryStage<T>(
+  namespace: ReadinessErrorNamespace,
+  stage: string,
+  query: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await query();
+  } catch (error) {
+    throw createReadinessStageError(namespace, stage, error);
+  }
+}
