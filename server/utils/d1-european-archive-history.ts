@@ -202,6 +202,20 @@ function archiveHistorySql(
         "AND (instr(lower(p.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
         "OR instr(p.home_team,json_extract(search_entry.value,'$.term'))>0 " +
         "OR instr(lower(p.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(p.away_team,json_extract(search_entry.value,'$.term'))>0)) " +
+      "UNION ALL " +
+      "SELECT -2000000000000-p.id AS fixture_id,-2000000000 AS league_id,p.season,p.competition,p.country," +
+      "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS home_expected_goals,NULL AS away_expected_goals " +
+      "FROM mb_global_open_matchday_results p INDEXED BY mb_global_open_matchday_results_country_season_kickoff_idx " +
+      "WHERE p.season>=2024 AND p.country IN (" + countryPlaceholders + ") " +
+      "AND lower(trim(p.country))<>'egypt' AND p.kickoff_at>=? AND p.kickoff_at<? " +
+      "AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
+      "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
+        "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(p.country) " +
+        "AND (instr(lower(p.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(p.home_team,json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(p.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
         "OR instr(p.away_team,json_extract(search_entry.value,'$.term'))>0))"
     : "";
   return (
@@ -260,6 +274,20 @@ function archiveHistoryTargetsSql(
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx " +
+      "WHERE p.season>=2024 AND p.country=t.target_country AND lower(trim(p.country))<>'egypt' " +
+      "AND p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at " +
+      "AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
+      "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
+        "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(p.country) " +
+        "AND (instr(lower(p.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(p.home_team,json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(p.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(p.away_team,json_extract(search_entry.value,'$.term'))>0)) " +
+      "UNION ALL " +
+      "SELECT t.target_id,-2000000000000-p.id AS fixture_id,-2000000000 AS league_id,p.season,p.competition,p.country," +
+      "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS home_expected_goals,NULL AS away_expected_goals " +
+      "FROM targets t CROSS JOIN mb_global_open_matchday_results p INDEXED BY mb_global_open_matchday_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country=t.target_country AND lower(trim(p.country))<>'egypt' " +
       "AND p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at " +
       "AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
@@ -581,7 +609,10 @@ export async function readD1EuropeanArchiveHistory(
   const includeGlobalPublicResults = sourceType === "GLOBAL_ARCHIVE";
   const historyBindings: Array<string | number | null> = [...plan.countries, from, before, JSON.stringify(plan.search_entries)];
   if (includeGlobalPublicResults) {
-    historyBindings.push(...plan.countries, from, before, JSON.stringify(plan.search_entries));
+    historyBindings.push(
+      ...plan.countries, from, before, JSON.stringify(plan.search_entries),
+      ...plan.countries, from, before, JSON.stringify(plan.search_entries),
+    );
   }
   const statement = db.prepare(archiveHistorySql(
     plan.countries.length, maxMatchesPerTeam, includeGlobalPublicResults,
