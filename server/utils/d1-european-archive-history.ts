@@ -43,6 +43,9 @@ const ARCHIVE_HISTORY_D1_BATCH_PAUSE_MS = 200;
 
 function archiveHistoryReadFailureCode(error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error);
+  if (/too many sql variables|too many bound variables|bind.{0,20}parameter limit|maximum number of variables/i.test(detail)) {
+    return "D1_BIND_VARIABLE_LIMIT";
+  }
   if (/too many resources consumed|database is overloaded|resource.{0,30}10 second|SQLITE_BUSY|database is locked/i.test(detail)) {
     return "D1_RESOURCE_LIMIT";
   }
@@ -633,12 +636,15 @@ export async function readD1EuropeanArchiveHistory(
     // The broad Europe query is intentionally the fast path. If D1's shared
     // 10-second CPU/resource window rejects it, fall back once to the existing
     // per-target indexed reader in very small batches. This preserves the same
-    // countries, team matching, 2025 cutoff and 80-match limit; it changes only
-    // the query shape and peak resource burst. GLOBAL keeps its current path.
-    if (sourceType !== "EUROPEAN_ARCHIVE" ||
-        archiveHistoryReadFailureCode(error) !== "D1_RESOURCE_LIMIT") {
-      throw error;
-    }
+    // countries, same-country team matching, pre-kickoff cutoff and per-team
+    // limit; it changes only query shape and peak resource/bind-variable use.
+    // GLOBAL uses the same fallback with its own separate history start date and
+    // reads both GLOBAL-only supplemental result archives.
+    const failureCode = archiveHistoryReadFailureCode(error);
+    const canUseBoundedFallback =
+      (sourceType === "EUROPEAN_ARCHIVE" || sourceType === "GLOBAL_ARCHIVE") &&
+      (failureCode === "D1_RESOURCE_LIMIT" || failureCode === "D1_BIND_VARIABLE_LIMIT");
+    if (!canUseBoundedFallback) throw error;
     const fallbackTargets: EuropeanArchiveHistoryTargetWithFixtureId[] = targets.map((target, index) => ({
       ...target,
       fixture_id: index + 1,
