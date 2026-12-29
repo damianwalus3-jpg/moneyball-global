@@ -556,6 +556,40 @@ async function main(): Promise<void> {
     };
   }
 
+  // Explicitly show whether the provider's 2026-11-16 non-UK archive
+  // floor can cover the existing chronological 60/20/20 target split.
+  // This is diagnostic only: it never changes the split or gate requirements.
+  const chronologicallySortedG3Targets = [...g3TargetRows].sort((a, b) =>
+    String(a.kickoff_at ?? "").localeCompare(String(b.kickoff_at ?? "")) ||
+    String(a.id ?? "").localeCompare(String(b.id ?? "")),
+  );
+  const developmentEnd = Math.floor(chronologicallySortedG3Targets.length * 0.6);
+  const validationEnd = Math.floor(chronologicallySortedG3Targets.length * 0.8);
+  const oddsRelayArchiveFloor = "2026-11-16";
+  const temporalSegment = (rows: GlobalOwnerHistoryInput[]) => {
+    const dates = rows.map(row => String(row.kickoff_at ?? "").slice(0, 10))
+      .filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day))
+      .sort();
+    return {
+      targets: rows.length,
+      first_kickoff_day: dates[0] ?? null,
+      last_kickoff_day: dates[dates.length - 1] ?? null,
+      targets_on_or_after_oddsrelay_archive_floor: rows.filter(row =>
+        String(row.kickoff_at ?? "").slice(0, 10) >= oddsRelayArchiveFloor,
+      ).length,
+      targets_before_oddsrelay_archive_floor: rows.filter(row =>
+        String(row.kickoff_at ?? "").slice(0, 10) < oddsRelayArchiveFloor,
+      ).length,
+    };
+  };
+  const g3TemporalCoverage = {
+    split: "chronological_60_20_20",
+    oddsrelay_non_uk_archive_floor: oddsRelayArchiveFloor,
+    development: temporalSegment(chronologicallySortedG3Targets.slice(0, developmentEnd)),
+    validation: temporalSegment(chronologicallySortedG3Targets.slice(developmentEnd, validationEnd)),
+    untouched_holdout: temporalSegment(chronologicallySortedG3Targets.slice(validationEnd)),
+  };
+
   const targetCompetitionCounts = new Map<string, { country: string; competition: string; targets: number; seasons: Map<string, number> }>();
   for (const row of g3TargetRows) {
     const country = String(row.country ?? "").trim() || "UNKNOWN";
@@ -609,6 +643,7 @@ async function main(): Promise<void> {
     g3_eligible_owner_targets_for_market: g3TargetRows.length,
     tipsaudit_public_market_coverage: tipsAuditCoverage,
     g3_target_competition_coverage: g3TargetCompetitionCoverage,
+    g3_temporal_coverage: g3TemporalCoverage,
     owner_market_quote_rows_read: quoteRows.length,
     owner_market_quote_rows_linked_by_odds_match_metadata: quoteRows.filter(row => Number(row.matched_via_odds_match_metadata ?? 0) === 1).length,
     owner_market_quote_rows_linked_by_provider_fixture_id: quoteRows.filter(row => Number(row.matched_via_provider_fixture_id ?? 0) === 1).length,
