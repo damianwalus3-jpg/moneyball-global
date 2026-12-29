@@ -5,7 +5,8 @@ import {
   jsonResponse,
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
-import { isEligibleEuropeanMatch, type Match } from "../../../../src/lib/domain";
+import { isEligibleEuropeanMatch } from "../../../../src/lib/domain";
+import type { Match } from "../../../../src/lib/types";
 import { selectFreshDecisionQuoteForCoupon } from "../../../../src/lib/coupon-decision-odds";
 import { buildNoVigCouponMarketBenchmarks, couponMarketBenchmarkKey } from "../../../../src/lib/coupon-market-comparison";
 import { runChronologicalCouponSelectionBacktest, type ChronologicalCouponBacktestRow } from "../../../../src/lib/coupon-chronological-backtest";
