@@ -23,6 +23,7 @@ export interface NoVigMarketBenchmark {
   bookmaker_snapshots: number;
   bookmaker_names: string[];
   snapshot_time_spread_ms?: number;
+  de_margin_method: "SHIN" | "PROPORTIONAL";
 }
 
 interface QuoteOption extends ProviderOddsQuote {
@@ -149,6 +150,51 @@ function median(values: readonly number[]): number | null {
   return sorted.length % 2 ? sorted[mid] ?? null : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 }
 
+function deMarginMarketProbabilities(odds: readonly number[]): {
+  probabilities: number[];
+  method: "SHIN" | "PROPORTIONAL";
+} | null {
+  if (odds.length < 2 || odds.some(value => !Number.isFinite(value) || value <= 1)) return null;
+  const implied = odds.map(value => 1 / value);
+  const overround = implied.reduce((sum, value) => sum + value, 0);
+  if (!Number.isFinite(overround) || overround <= 0) return null;
+
+  // Shin's insider-trading correction is used for mutually exclusive 1X2
+  // outcomes. Binary markets use proportional normalization, which is stable
+  // for two-outcome BTTS and Asian/European total lines.
+  if (odds.length === 3 && overround > 1) {
+    const totalAt = (z: number) => implied.reduce((sum, probability) => {
+      const term = Math.sqrt(z * z + 4 * (1 - z) * probability * probability / overround);
+      return sum + (term - z) / (2 * (1 - z));
+    }, 0);
+    let low = 0;
+    let high = 1 - 1e-10;
+    const lowTotal = totalAt(low);
+    const highTotal = totalAt(high);
+    if (Number.isFinite(lowTotal) && Number.isFinite(highTotal) && lowTotal >= 1 && highTotal <= 1) {
+      for (let iteration = 0; iteration < 80; iteration += 1) {
+        const mid = (low + high) / 2;
+        if (totalAt(mid) > 1) low = mid;
+        else high = mid;
+      }
+      const z = (low + high) / 2;
+      const raw = implied.map(probability => {
+        const term = Math.sqrt(z * z + 4 * (1 - z) * probability * probability / overround);
+        return (term - z) / (2 * (1 - z));
+      });
+      const sum = raw.reduce((total, value) => total + value, 0);
+      if (raw.every(Number.isFinite) && sum > 0) {
+        return { probabilities: raw.map(value => value / sum), method: "SHIN" };
+      }
+    }
+  }
+
+  return {
+    probabilities: implied.map(value => value / overround),
+    method: "PROPORTIONAL",
+  };
+}
+
 export function couponMarketBenchmarkKey(matchId: string, market: string, selection: string): string {
   return [matchId, market.trim().toUpperCase(), selection.trim().toUpperCase()].join("|");
 }
@@ -203,7 +249,7 @@ export function buildNoVigCouponMarketBenchmarks(
     }
   }
 
-  const fairByOutcome = new Map<string, { fair: number[]; books: Set<string>; snapshot_times: number[] }>();
+  const fairByOutcome = new Map<string, { fair: number[]; books: Set<string>; snapshot_times: number[]; methods: Set<"SHIN" | "PROPORTIONAL"> }>();
   for (const group of groups.values()) {
     if (!group.expected.every(outcome => group.outcomes.has(outcome))) continue;
     const quotes = group.expected.map(outcome => group.outcomes.get(outcome)!);
@@ -212,17 +258,23 @@ export function buildNoVigCouponMarketBenchmarks(
         Math.max(...pollTimes) - Math.min(...pollTimes) > 5 * 60_000) continue;
     const snapshotTime = median(pollTimes);
     if (snapshotTime == null) continue;
-    const inverse = quotes.map(quote => 1 / Number(quote.odds));
-    const overround = inverse.reduce((sum, value) => sum + value, 0);
-    if (!Number.isFinite(overround) || overround <= 0) continue;
+    const deMargined = deMarginMarketProbabilities(quotes.map(quote => Number(quote.odds)));
+    if (!deMargined) continue;
     for (let index = 0; index < group.expected.length; index += 1) {
       const selection = group.expected[index]!;
-      const oddsProbability = inverse[index]!;
+      const fairProbability = deMargined.probabilities[index];
+      if (!Number.isFinite(fairProbability)) continue;
       const key = couponMarketBenchmarkKey(group.match_id, group.market, selection);
-      const current = fairByOutcome.get(key) ?? { fair: [], books: new Set<string>(), snapshot_times: [] };
-      current.fair.push(oddsProbability / overround * 100);
+      const current = fairByOutcome.get(key) ?? {
+        fair: [],
+        books: new Set<string>(),
+        snapshot_times: [],
+        methods: new Set<"SHIN" | "PROPORTIONAL">(),
+      };
+      current.fair.push(fairProbability * 100);
       current.books.add(group.bookmaker);
       current.snapshot_times.push(snapshotTime);
+      current.methods.add(deMargined.method);
       fairByOutcome.set(key, current);
     }
   }
@@ -244,6 +296,7 @@ export function buildNoVigCouponMarketBenchmarks(
       bookmaker_snapshots: values.books.size,
       bookmaker_names: [...values.books].sort(),
       snapshot_time_spread_ms: spread,
+      de_margin_method: values.methods.has("SHIN") ? "SHIN" : "PROPORTIONAL",
     });
   }
   return result;
