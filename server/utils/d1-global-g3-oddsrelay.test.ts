@@ -11,6 +11,7 @@ import {
   oddsRelayEventStateMatchesG3Target,
   parseOddsRelayG3ClosingEvents,
   resolveOddsRelayG3Region,
+  summarizeOddsRelayG3PublicHealth,
   ODDSRELAY_G3_HISTORY_START_DAY,
   ODDSRELAY_G3_TOKEN_RESERVE,
 } from "./d1-global-g3-oddsrelay";
@@ -30,6 +31,79 @@ const target = {
 };
 
 describe("OddsRelay GLOBAL historical importer", () => {
+  it("exposes only aggregate OddsRelay G3 health and marks an old discovery plan as stale", () => {
+    const current = summarizeOddsRelayG3PublicHealth({
+      status: "running",
+      imported_rows: 12,
+      updated_at: "2026-12-29T16:30:00.000Z",
+      last_id: JSON.stringify({
+        version: 3,
+        owner_id: "owner-secret",
+        phase: "import",
+        archive_from: "2026-11-16",
+        archive_to: "2026-12-28",
+        history_rows_total: 1803,
+        eligible_targets_total: 525,
+        validation_targets_total: 164,
+        holdout_targets_total: 361,
+        targets_with_sport_keys: 500,
+        targets_unmapped: 25,
+        jobs: [{ complete: true }, { complete: false }],
+        stats: {
+          discovery_requests: 12,
+          discovery_events_seen: 340,
+          discovery_target_links: 95,
+          pages_fetched: 2,
+          events_seen: 80,
+          events_matched: 21,
+          unmatched_events: 5,
+          ambiguous_events: 0,
+          quotes_saved: 12,
+          complete_bookmaker_triplets: 4,
+          tokens_spent: 150,
+          tokens_remaining: 4850,
+        },
+        last_step_reason: "BOUNDED_STEP_COMPLETE",
+        last_step_at: "2026-12-29T16:30:00.000Z",
+      }),
+    }, "owner-secret");
+    expect(current).toMatchObject({
+      status: "running",
+      phase: "import",
+      plan_version: 3,
+      plan_current: true,
+      targets_total: 525,
+      jobs_total: 2,
+      jobs_completed: 1,
+      discovery_target_links: 95,
+      quotes_saved_total: 12,
+      complete_bookmaker_triplets: 4,
+      tokens_spent: 150,
+      tokens_remaining: 4850,
+    });
+    expect(JSON.stringify(current)).not.toContain("owner-secret");
+    expect(JSON.stringify(current)).not.toContain("target-1");
+
+    const stale = summarizeOddsRelayG3PublicHealth({
+      status: "complete",
+      imported_rows: 0,
+      updated_at: "2026-12-29T15:00:00.000Z",
+      last_id: JSON.stringify({
+        version: 2,
+        owner_id: "owner-secret",
+        phase: "complete",
+        stats: { tokens_spent: 250 },
+      }),
+    }, "owner-secret");
+    expect(stale).toMatchObject({
+      status: "stale_plan",
+      phase: "stale_plan",
+      plan_version: 2,
+      plan_current: false,
+      tokens_spent: 250,
+    });
+  });
+
   it("rebuilds plans created before the corrected OddsRelay event-state mapping", () => {
     expect(ODDSRELAY_G3_PLAN_VERSION).toBe(3);
     expect(isCurrentOddsRelayG3Plan({
