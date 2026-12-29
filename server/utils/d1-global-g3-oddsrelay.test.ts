@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   matchOddsRelayG3SportKeys,
   oddsRelayEventMatchesG3Target,
+  oddsRelayEventStateMatchesG3Target,
   parseOddsRelayG3ClosingEvents,
   resolveOddsRelayG3Region,
   ODDSRELAY_G3_HISTORY_START_DAY,
@@ -43,6 +44,33 @@ describe("OddsRelay GLOBAL historical importer", () => {
     ], "global")).toEqual([]);
   });
 
+  it("resolves competition keys to the actual historical sport_key through event-state rows", () => {
+    const eventState = {
+      id: "or-event-current",
+      previous_ids: ["or-event-before-merge"],
+      competition_key: "soccer_ghana_premier_league",
+      sport_key: "soccer_ghana_premier_league_alt",
+      home_team: "Asante Kotoko FC",
+      away_team: "Hearts of Oak",
+      commence_time: target.kickoff_at,
+    };
+    expect(oddsRelayEventStateMatchesG3Target(
+      eventState,
+      target,
+      ["soccer_ghana_premier_league"],
+    )).toBe(true);
+    expect(oddsRelayEventStateMatchesG3Target(
+      { ...eventState, competition_key: "soccer_nigeria_premier_league" },
+      target,
+      ["soccer_ghana_premier_league"],
+    )).toBe(false);
+    expect(oddsRelayEventStateMatchesG3Target(
+      { ...eventState, away_team: "Accra Lions" },
+      target,
+      ["soccer_ghana_premier_league"],
+    )).toBe(false);
+  });
+
   it("requires the mapped sport key, same ordered teams and near kickoff", () => {
     const event = {
       id: "event-1",
@@ -52,6 +80,16 @@ describe("OddsRelay GLOBAL historical importer", () => {
       commence_time: "2026-12-12T15:30:00Z",
     };
     expect(oddsRelayEventMatchesG3Target(event, target, target.sport_keys)).toBe(true);
+    expect(oddsRelayEventMatchesG3Target(
+      { ...event, id: "wrong-provider-event" },
+      { ...target, provider_event_ids: ["or-event-1", "or-event-before-merge"] },
+      target.sport_keys,
+    )).toBe(false);
+    expect(oddsRelayEventMatchesG3Target(
+      { ...event, id: "or-event-before-merge" },
+      { ...target, provider_event_ids: ["or-event-1", "or-event-before-merge"] },
+      target.sport_keys,
+    )).toBe(true);
     expect(oddsRelayEventMatchesG3Target({ ...event, sport_key: "soccer_nigeria_premier_league" }, target, target.sport_keys)).toBe(false);
     expect(oddsRelayEventMatchesG3Target({ ...event, away_team: "Accra Lions" }, target, target.sport_keys)).toBe(false);
     expect(oddsRelayEventMatchesG3Target({ ...event, commence_time: "2026-12-13T21:00:00Z" }, target, target.sport_keys)).toBe(false);

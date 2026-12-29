@@ -972,15 +972,17 @@ function Mecze(){
     setGlobalG3OddsRelayImportProgress(progress);
    }
    await globalValidationQuery.refetch();
-   if(progress.phase==="complete"){
-    toast.success("OddsRelay zakończył archiwum: "+(progress.quotes_saved_total??0)+" kursów · "+(progress.complete_bookmaker_triplets??0)+" kompletnych tripletów 1/X/2. Sprawdzam bramki GLOBAL.");
-    void runGlobalGeneratorFlow(null);
+   if(progress.phase==="complete"&&progress.jobs_total===0){
+    toast.info("Bezpłatne wykrywanie OddsRelay nie znalazło dokładnych par meczów i sport_key dla tej próby. Nie pobrano kolejnych płatnych stron. Rozpoznano "+(progress.discovery_events_seen??0)+" wydarzeń; powiązano "+(progress.discovery_target_links??0)+" celów. G3 pozostaje zablokowane.");
+   }else if(progress.phase==="complete"){
+    toast.success("OddsRelay zakończył archiwum: "+(progress.quotes_saved_total??0)+" kursów · "+(progress.complete_bookmaker_triplets??0)+" kompletnych tripletów 1/X/2. Odświeżam bramki GLOBAL.");
+    if((progress.quotes_saved_total??0)>0)void runGlobalGeneratorFlow(null);
    }else if(progress.last_step_reason==="TOKEN_RESERVE_PROTECTED"){
     toast.info("OddsRelay zatrzymał pobieranie przy bezpiecznej rezerwie tokenów. Dotychczasowy import został zapisany.");
    }else if(progress.targets_total===0){
     toast.info("W archiwum OddsRelay nie znaleziono meczów z próby walidacyjnej/holdout po 16.11.2026. G3 pozostaje zablokowane; nie zmieniamy podziału ani progów.");
    }else{
-    toast.info("OddsRelay postęp "+(progress.jobs_completed??0)+"/"+(progress.jobs_total??0)+" zadań · "+(progress.quotes_saved_total??0)+" kursów · "+(progress.tokens_spent??0)+" tokenów. Można wznowić następny krok.");
+    toast.info("OddsRelay: "+(progress.jobs_completed??0)+"/"+(progress.jobs_total??0)+" zadań · "+(progress.discovery_target_links??0)+" meczów potwierdzonych bezpłatnie · "+(progress.quotes_saved_total??0)+" kursów · "+(progress.tokens_spent??0)+" tokenów. Można wznowić następny krok.");
    }
   }catch(error){
    toast.error("Import OddsRelay nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera")+". Zapisany kursor pozostaje do wznowienia.");
