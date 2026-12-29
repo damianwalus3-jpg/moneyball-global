@@ -4,6 +4,7 @@ import {
   buildOddsRelayEventStateParams,
   getOddsRelayG3EventStateWindow,
   isCurrentOddsRelayG3Plan,
+  splitOddsRelayG3EventStateWindow,
   matchOddsRelayG3SportKeys,
   ODDSRELAY_G3_PLAN_VERSION,
   oddsRelayEventMatchesG3Target,
@@ -37,7 +38,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
       imported_rows: 12,
       updated_at: "2026-12-29T16:30:00.000Z",
       last_id: JSON.stringify({
-        version: 3,
+        version: 4,
         owner_id: "owner-secret",
         phase: "import",
         archive_from: "2026-11-16",
@@ -70,7 +71,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(current).toMatchObject({
       status: "running",
       phase: "import",
-      plan_version: 3,
+      plan_version: 4,
       plan_current: true,
       targets_total: 525,
       jobs_total: 2,
@@ -164,6 +165,27 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(getOddsRelayG3EventStateWindow(
       "2026-12-25", "2026-11-16", "2026-12-28",
     )).toEqual({ from: "2026-12-21", to: "2026-12-27" });
+  });
+
+  it("splits an overfull seven-day event-state window into contiguous subwindows", () => {
+    expect(splitOddsRelayG3EventStateWindow(
+      "2026-12-14",
+      "2026-12-20",
+    )).toEqual({
+      left: { from: "2026-12-14", to: "2026-12-16" },
+      right: { from: "2026-12-17", to: "2026-12-20" },
+    });
+    expect(splitOddsRelayG3EventStateWindow(
+      "2026-12-14",
+      "2026-12-16",
+    )).toEqual({
+      left: { from: "2026-12-14", to: "2026-12-14" },
+      right: { from: "2026-12-15", to: "2026-12-16" },
+    });
+    expect(splitOddsRelayG3EventStateWindow(
+      "2026-12-14",
+      "2026-12-14",
+    )).toBeNull();
   });
 
   it("queries event-state with the broad soccer filter and exact seven-day time window", () => {
