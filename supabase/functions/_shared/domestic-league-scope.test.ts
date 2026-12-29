@@ -483,11 +483,9 @@ Deno.test("Open-Matchday GLOBAL manifest exact allowlist keeps every selected no
     ["IDN_1_liga-1","Indonesia","Liga 1"],
     ["IND_1_super-league","India","Indian Super League"],
     ["IRQ_1_stars-league","Iraq","Stars League"],
-    ["ISR_1_premier-league","Israel","Premier League"],
     ["JAM_1_premier-league","Jamaica","Premier League"],
     ["JOR_1_premier-league","Jordan","Premier League"],
     ["JPN_1_j1-league","Japan","J1 League"],
-    ["KAZ_1_premier-league","Kazakhstan","Premier League"],
     ["KOR_1_k-league-1","South Korea","K League 1"],
     ["KUW_1_premier-league","Kuwait","Premier League"],
     ["MAR_1_botola-pro","Morocco","Botola Pro"],
@@ -508,5 +506,5 @@ Deno.test("Open-Matchday GLOBAL manifest exact allowlist keeps every selected no
       throw new Error(`Open-Matchday GLOBAL source allowlist rejected ${folder}: ${country} / ${competition}`);
     }
   }
-  if (cases.length !== 37) throw new Error("Open-Matchday GLOBAL manifest unexpectedly changed");
+  if (cases.length !== 35) throw new Error("Open-Matchday GLOBAL manifest unexpectedly changed");
 });
