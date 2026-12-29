@@ -192,6 +192,60 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
       values.includes("https://github.com/oladeeayo/open-matchday/blob/master/DISCLAIMER.md"))).toBe(true);
   });
 
+  it("advances the durable queue cursor to the last league imported in a batch", async () => {
+    const boundCalls: unknown[][] = [];
+    const db = {
+      prepare(_sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            boundCalls.push(values);
+            return {
+              async first<T>() { return null as T | null; },
+              async all<T>() { return { results: [] as T[], success: true }; },
+              async run() { return { success: true, meta: { changes: 1 } }; },
+            };
+          },
+        };
+      },
+      async batch(statements: unknown[]) {
+        return statements.map(() => ({ success: true }));
+      },
+    };
+    const resultsCsv = [
+      "gw,date,time,home,away,ft_home,ft_away,ft_result,ht_home,ht_away,source",
+      "4,2026-09-10,20:00,Club A,Club B,2,1,H,1,0,soccerway",
+    ].join("\n");
+    const fixturesCsv = [
+      "gw,date,time,home,away",
+      "19,2026-12-30,17:00,Club A,Club B",
+    ].join("\n");
+    const emptyOddsCsv = [
+      "match_id,event_id,bookmaker,home,draw,away,home_open,draw_open,away_open",
+    ].join("\n");
+    const fetcher: typeof fetch = async input => {
+      const url = String(input);
+      if (url.endsWith("/results_2627.csv")) return new Response(resultsCsv, { status: 200 });
+      if (url.endsWith("/fixtures_2627.csv")) return new Response(fixturesCsv, { status: 200 });
+      if (url.endsWith("/odds_fixtures_2627.csv")) {
+        return new Response("gw,date,time,home,away,match_id,event_id,kickoff_utc,n_books,home_odds,draw_odds,away_odds,btts_yes,over25,over25_book,update_utc", { status: 200 });
+      }
+      if (url.endsWith("/odds_1x2_2627.csv")) return new Response(emptyOddsCsv, { status: 200 });
+      return new Response("", { status: 404 });
+    };
+
+    const result = await runD1OpenMatchdayGlobalBatch(
+      { DB: db } as never,
+      new Date("2026-12-29T08:00:00.000Z"),
+      fetcher,
+      2,
+    );
+    expect(result.leagues_imported).toBe(2);
+    const aggregateCursor = boundCalls.filter(values =>
+      values[0] === "openmatchday_global_2026_27_v1",
+    ).at(-1);
+    expect(aggregateCursor?.[1]).toBe("CRC_1_primera-division");
+  });
+
   it("keeps the first 2026 calendar-year league results rather than imposing a July season cutoff", () => {
     const csv = [
       "gw,date,time,home,away,ft_home,ft_away,ft_result,ht_home,ht_away,source",
