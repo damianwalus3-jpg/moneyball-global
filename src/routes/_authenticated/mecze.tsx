@@ -137,6 +137,21 @@ type AutomaticCouponRankingAuditRow = {
  conservative_ev_percent:number;
  disagreement_haircut_percentage_points:number;
 };
+type AutomaticCouponPreviewLeg = {
+ match_id:string;
+ fixture_label:string;
+ competition:string|null;
+ market:string;
+ selection:string;
+ model_probability_percent:number;
+ bookmaker:string|null;
+ odds:number;
+ ev_percent:number;
+};
+type AutomaticCouponPreviewGroup = {
+ coupon_type:AutomaticCouponType;
+ legs:AutomaticCouponPreviewLeg[];
+};
 type AutomaticCouponDiagnostics = {
  gate_counts: Record<string, number>;
  selection_ranking:{
@@ -145,6 +160,7 @@ type AutomaticCouponDiagnostics = {
   candidates_without_reliable_market:number;
   top_candidates:AutomaticCouponRankingAuditRow[];
  };
+ preview_groups:AutomaticCouponPreviewGroup[];
  odds_movement:{status:"LOADED"|"UNAVAILABLE"|"NOT_LOADED";observation_count:number;movement_series_count:number;clv_qualified_count:number;top_movements:CouponOddsMovementAudit[];};
  by_coupon_type: Record<AutomaticCouponType, AutomaticCouponTypeDiagnostics>;
  write_rejections: Record<string, number>;
@@ -164,6 +180,7 @@ type StoredAutomaticCouponReport = AutomaticCouponReport & {
  date: string;
  generated_at: string;
  scan_run_id: string | null;
+ preview_only?: boolean;
  evidence_refresh?: D1EuropeanCouponEvidenceRefreshResult;
  source_fingerprint?: string;
  error?: string;
@@ -189,7 +206,7 @@ const AUTOMATIC_COUPON_REASON_LABELS:Record<string,string>={
 function newAutomaticCouponDiagnostics():AutomaticCouponDiagnostics{
  const by_coupon_type={} as Record<AutomaticCouponType,AutomaticCouponTypeDiagnostics>;
  for(const type of ["MAIN","MEGA","JACKPOT","TADZIA"] as const)by_coupon_type[type]={evaluated:0,eligible:0};
- return {gate_counts:{},selection_ranking:{method:"CONSERVATIVE_EV_V1",candidates_with_two_bookmakers:0,candidates_without_reliable_market:0,top_candidates:[]},odds_movement:{status:"NOT_LOADED",observation_count:0,movement_series_count:0,clv_qualified_count:0,top_movements:[]},by_coupon_type,write_rejections:{},persisted_coupons:0,persisted_legs:0};
+ return {gate_counts:{},selection_ranking:{method:"CONSERVATIVE_EV_V1",candidates_with_two_bookmakers:0,candidates_without_reliable_market:0,top_candidates:[]},preview_groups:[],odds_movement:{status:"NOT_LOADED",observation_count:0,movement_series_count:0,clv_qualified_count:0,top_movements:[]},by_coupon_type,write_rejections:{},persisted_coupons:0,persisted_legs:0};
 }
 function automaticCouponDataFingerprint(page:CouponPageSnapshot,scope:"europe"|"global"){
  const isGlobal=(prediction:Prediction)=>{
