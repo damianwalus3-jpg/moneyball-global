@@ -237,7 +237,7 @@ function scorePartition(
         settled_at: training.settled_at,
         source_class: training.source_class ?? "MODEL",
         competition: training.competition,
-        data_coverage: training.data_coverage,
+        data_coverage: training.data_coverage ?? null,
       })),
       kickoff,
     );
