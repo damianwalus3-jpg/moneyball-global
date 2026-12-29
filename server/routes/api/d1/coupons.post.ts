@@ -37,6 +37,8 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functio
 import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
 import { calibrateCouponLegProbability, type CouponProbabilityDecision } from "../../../../src/lib/coupon-market-calibration";
 import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
+import { buildNoVigCouponMarketBenchmarks, couponMarketBenchmarkKey } from "../../../../src/lib/coupon-market-comparison";
+import { calculateConservativeCouponRanking } from "../../../../src/lib/coupon-candidate-ranking";
 import {
   readD1GlobalGeneratorReadiness,
   reserveD1GlobalG6BootstrapLock,
@@ -386,6 +388,39 @@ export default defineHandler(async (event) => {
     }
 
     const matchById = new Map(matches.map((match) => [match.id, match]));
+    const couponMarketBenchmarks = input.options.scanScope === "europe"
+      ? (() => {
+          return new Map<string, ReturnType<typeof calculateConservativeCouponRanking>>();
+        })()
+      : new Map<string, ReturnType<typeof calculateConservativeCouponRanking>>();
+    if (input.options.scanScope === "europe") {
+      const marketPredictionSql = "SELECT " + PREDICTION_COLUMNS.join(",") +
+        " FROM predictions WHERE owner_id = ? AND match_id IN (" + matchPlaceholders + ")";
+      const [marketMain, marketShardA, marketShardB] = await Promise.all([
+        db.prepare(marketPredictionSql).bind(user.id, ...matchIds).all<D1PredictionRow>(),
+        predictionsA.prepare(marketPredictionSql).bind(user.id, ...matchIds).all<D1PredictionRow>(),
+        predictionsB.prepare(marketPredictionSql).bind(user.id, ...matchIds).all<D1PredictionRow>(),
+      ]);
+      const benchmarkRows = [
+        ...(marketMain.results ?? []),
+        ...(marketShardA.results ?? []),
+        ...(marketShardB.results ?? []),
+      ].map((row) => ({
+        match_id: row.match_id,
+        market: row.market,
+        selection: row.selection,
+        kickoff_at: matchById.get(row.match_id)?.kickoff_at ?? null,
+        data_coverage: row.data_coverage,
+      }));
+      const noVigBenchmarks = buildNoVigCouponMarketBenchmarks(benchmarkRows, nowMs);
+      for (const [key, benchmark] of noVigBenchmarks) {
+        couponMarketBenchmarks.set(key, calculateConservativeCouponRanking({
+          modelProbabilityPercent: benchmark.fair_probability_percent,
+          odds: 1,
+          marketBenchmark: benchmark,
+        }));
+      }
+    }
     // A fixture may be reused across separate coupons only with a different
     // analyzed market selection. Within each individual coupon it stays unique.
     for (const couponPredictionIds of input.coupons) {
@@ -587,6 +622,53 @@ export default defineHandler(async (event) => {
           prediction_id: predictionId,
           message: "Brak potwierdzonego snapshotu kursu dla dokładnego rynku i selekcji w kompletnym skanie " + (input.options.scanScope === "global" ? "GLOBAL" : "EUROPA") + "; kupon nie będzie szukał ani podmieniał kursu po skanie.",
         }, 409);
+      }
+      if (input.options.scanScope === "europe") {
+        const marketBenchmark = couponMarketBenchmarks.get(
+          couponMarketBenchmarkKey(prediction.match_id, prediction.market, prediction.selection),
+        );
+        const conservativeRanking = calculateConservativeCouponRanking({
+          modelProbabilityPercent: calibrationDecision.effective_probability,
+          odds: currentQuote.odds,
+          marketBenchmark: marketBenchmark && {
+            match_id: prediction.match_id,
+            market: prediction.market,
+            selection: prediction.selection,
+            fair_probability_percent: marketBenchmark.market_fair_probability_percent ?? calibrationDecision.effective_probability,
+            bookmaker_snapshots: marketBenchmark.market_bookmaker_snapshots,
+            bookmaker_names: [],
+          },
+        });
+        const conservativeProbabilityTooLow = input.options.couponType === "JACKPOT"
+          ? conservativeRanking.conservative_probability_percent < 80
+          : conservativeRanking.conservative_probability_percent <= 65;
+        if (conservativeProbabilityTooLow) {
+          return jsonResponse({
+            ok: false,
+            error: "CONSERVATIVE_PROBABILITY_TOO_LOW",
+            prediction_id: predictionId,
+            model_probability: calibrationDecision.effective_probability,
+            conservative_probability: conservativeRanking.conservative_probability_percent,
+            market_probability: conservativeRanking.market_fair_probability_percent,
+            bookmaker_snapshots: conservativeRanking.market_bookmaker_snapshots,
+            message: "Po porównaniu z rynkiem konserwatywne prawdopodobieństwo nie spełnia dotychczasowego progu EUROPA.",
+          }, 409);
+        }
+        if (conservativeRanking.conservative_ev_percent / 100 + Number.EPSILON < minimumExpectedValue) {
+          return jsonResponse({
+            ok: false,
+            error: "CONSERVATIVE_EXPECTED_VALUE_TOO_LOW",
+            prediction_id: predictionId,
+            model_probability: calibrationDecision.effective_probability,
+            conservative_probability: conservativeRanking.conservative_probability_percent,
+            raw_ev_percent: conservativeRanking.raw_ev_percent,
+            conservative_ev_percent: conservativeRanking.conservative_ev_percent,
+            market_probability: conservativeRanking.market_fair_probability_percent,
+            bookmaker_snapshots: conservativeRanking.market_bookmaker_snapshots,
+            minimum_expected_value_percent: minimumExpectedValue * 100,
+            message: "Po konserwatywnej korekcie rynku kupon nie osiąga dotychczasowego progu EV EUROPA +3%/+5%.",
+          }, 409);
+        }
       }
       if (input.options.couponType === "JACKPOT" && !hasMinimumJackpotLegProbability(calibrationDecision.effective_probability)) {
         return jsonResponse({
