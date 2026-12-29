@@ -654,37 +654,78 @@ describe("shared European archive history integration", () => {
     });
   });
 
-  it("does not apply the EUROPE fallback to GLOBAL archive reads", async () => {
+  it("uses target-batched GLOBAL history when the broad read exceeds D1 bind-variable limits", async () => {
+    const submitted: Array<{ sql: string; values: unknown[] }> = [];
     let fallbackBatchCalls = 0;
     const db = {
       prepare(sql: string) {
-        return {
+        const statement = {
           sql,
-          bind(..._values: unknown[]) {
-            return {
-              async all() {
-                throw new Error("D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window");
-              },
-            };
+          values: [] as unknown[],
+          bind(...values: unknown[]) {
+            this.values = values;
+            return this;
+          },
+          async all<T>() {
+            throw new Error("D1_ERROR: too many SQL variables");
+            return { results: [] as T[], success: true };
           },
         };
+        return statement;
       },
-      async batch() {
+      async batch(input: Array<{ sql: string; values: unknown[] }>) {
         fallbackBatchCalls++;
-        return [];
+        for (const statement of input) submitted.push(statement);
+        return input.map(statement => {
+          const targets = JSON.parse(String(statement.values[0])) as Array<{ fixture_id: number }>;
+          return {
+            success: true,
+            results: targets.map(target => ({
+              target_id: target.fixture_id,
+              fixture_id: -901,
+              league_id: -2000000000,
+              season: 2026,
+              competition: "Iraqi Stars League",
+              country: "Iraq",
+              kickoff_at: "2026-12-09T14:00:00.000Z",
+              status_short: "FT",
+              home_team: "Newroz",
+              away_team: "Erbil",
+              fulltime_home: 2,
+              fulltime_away: 0,
+            })),
+          };
+        });
       },
     } as unknown as D1DatabaseBinding;
 
-    await expect(readD1EuropeanArchiveHistory(db, [{
-      country: "Brazil",
-      home_team: "Flamengo",
-      away_team: "Palmeiras",
-      competition: "Serie A",
+    const result = await readD1EuropeanArchiveHistory(db, [{
+      country: "Iraq",
+      home_team: "Newroz",
+      away_team: "Duhok",
+      competition: "Stars League",
       kickoff_at: "2026-12-10T20:00:00.000Z",
-    }], "GLOBAL_ARCHIVE", 17)).rejects.toThrow("Too many resources consumed");
-    expect(fallbackBatchCalls).toBe(0);
-  });
+    }], "GLOBAL_ARCHIVE", 17);
 
+    expect(fallbackBatchCalls).toBe(1);
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]?.sql).toContain("mb_global_public_results");
+    expect(submitted[0]?.sql).toContain("mb_open_matchday_global_results");
+    expect(submitted[0]?.sql).toContain("o.kickoff_at<t.target_kickoff_at");
+    expect(String(submitted[0]?.values[1])).toBe("2024-01-01T00:00:00.000Z");
+    expect(result.history_start_date).toBe("2024-01-01");
+    expect(result.max_matches_per_team).toBe(17);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      id: "GLOBAL_ARCHIVE:-901",
+      home_team: "Newroz",
+      away_team: "Erbil",
+      country: "Iraq",
+      source_type: "GLOBAL_ARCHIVE",
+      home_score: 2,
+      away_score: 0,
+    });
+  });
 });
 
 
