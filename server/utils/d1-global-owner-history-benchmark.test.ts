@@ -491,6 +491,8 @@ describe("owner-scoped historical prematch market evidence", () => {
       closing_before_kickoff_verified: true,
       target_result_verified: true,
       target_match_id: "oddsrelay-old-closing-fixture",
+      target_kickoff_at: "2026-12-21T18:00:00.000Z",
+      provider_commence_time: "2026-12-21T18:00:00.000Z",
       closing_batch_id: "event-1|2026-12-01T00:00:00.000Z|book|h2h",
       provider_region: "gh",
       provider_event_id: "event-1",
