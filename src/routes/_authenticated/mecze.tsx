@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, type ErrorComponentProps } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, CheckCircle2, RefreshCw, ScanLine, XCircle, AlertTriangle, Database, Activity } from "lucide-react";
@@ -29,12 +29,23 @@ import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnos
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
- // Do not block navigation on the initial D1 request. The page-level query below
- // owns loading/error/retry UI; a transient API failure must not become a router
- // "Nie udało się wczytać strony" failure screen. Prefetch is intentionally non-throwing.\n loader:({context})=>context.queryClient.prefetchQuery(liveD1MatchPageQuery()),
- pendingComponent:PageLoader,
+ // All D1 requests are owned by the page's React Query hooks. The router must
+ // never preload a network request just to navigate to this screen.
  component:Mecze,
+ errorComponent:MeczeRouteError,
 });
+
+function MeczeRouteError({error,reset}:ErrorComponentProps){
+ const message=error instanceof Error?error.message:String(error??"Nieznany błąd");
+ return <div className="min-h-[60vh] flex items-center justify-center p-4">
+  <div role="alert" className="surface-card w-full max-w-lg p-5 text-sm">
+   <div className="font-semibold text-destructive">Nie udało się otworzyć zakładki Mecze.</div>
+   <p className="mt-2 text-muted-foreground">Szczegóły błędu:</p>
+   <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 p-3 text-xs">{message.slice(0,800)}</pre>
+   <Button className="mt-3" size="sm" onClick={reset}>Spróbuj ponownie</Button>
+  </div>
+ </div>;
+}
 type R=Record<string,unknown>;
 function val(v:unknown,fallback="—"){return v==null||v===""?fallback:String(v);}
 function formatG3Metric(value:number|null|undefined,asPercent=false){
