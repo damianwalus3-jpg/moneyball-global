@@ -61,7 +61,7 @@ export function calculateConservativeCouponRanking(input: {
 
 /** Higher risk-adjusted EV ranks first; ties prefer stronger model edge and higher raw P. */
 export function compareConservativeCouponRankings(
-  left: { selection_score?: number; conservative_ev_percent?: number; market_edge_percentage_points?: number | null; probability: number | null; coupon_ev_percent?: number | null | null },
+  left: { selection_score?: number; conservative_ev_percent?: number; market_edge_percentage_points?: number | null; probability: number | null; coupon_ev_percent?: number | null },
   right: { selection_score?: number; conservative_ev_percent?: number; market_edge_percentage_points?: number | null; probability: number | null; coupon_ev_percent?: number | null },
 ): number {
   const leftScore = Number(left.selection_score ?? left.conservative_ev_percent ?? left.coupon_ev_percent ?? -Infinity);
