@@ -192,8 +192,8 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_region'),''))<>'' " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_event_id'),''))<>'' " +
     "AND json_extract(o.raw_quote,'$.provider_sport_key') LIKE 'soccer%' " +
-    "AND julianday(json_extract(o.raw_quote,'$.close_at'))=julianday(o.price_timestamp) " +
-    "AND datetime(json_extract(o.raw_quote,'$.close_at'))<datetime(o.kickoff_at) " +
+    "AND julianday(json_extract(o.raw_quote,'$.price_timestamp'))=julianday(o.price_timestamp) " +
+    "AND datetime(json_extract(o.raw_quote,'$.price_timestamp'))<datetime(m.kickoff_at) " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   const verifiedOddsRelayClosing =
     "lower(trim(o.provider))='oddsrelay-historical' " +
@@ -210,8 +210,10 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
     "AND lower(trim(json_extract(o.raw_quote,'$.provider_region'))) NOT IN ('uk','gr') " +
     "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_event_id'),''))<>'' " +
     "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_sport_key'),'')) LIKE 'soccer%' " +
+    "AND julianday(json_extract(o.raw_quote,'$.close_at'))=julianday(o.price_timestamp) " +
+    "AND julianday(json_extract(o.raw_quote,'$.target_kickoff_at'))=julianday(m.kickoff_at) " +
     "AND julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(json_extract(o.raw_quote,'$.provider_commence_time')) " +
-    "AND julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(json_extract(o.raw_quote,'$.target_kickoff_at')) " +
+    "AND julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(m.kickoff_at) " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
 
   const queries: Array<{ sql: string; bindings: string[] }> = [];
@@ -589,8 +591,8 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_region'),''))<>'' " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_event_id'),''))<>'' " +
     "AND json_extract(o.raw_quote,'$.provider_sport_key') LIKE 'soccer%' " +
-    "AND julianday(json_extract(o.raw_quote,'$.close_at'))=julianday(o.price_timestamp) " +
-    "AND datetime(json_extract(o.raw_quote,'$.close_at'))<datetime(o.kickoff_at) " +
+    "AND julianday(json_extract(o.raw_quote,'$.price_timestamp'))=julianday(o.price_timestamp) " +
+    "AND datetime(json_extract(o.raw_quote,'$.price_timestamp'))<datetime(m.kickoff_at) " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   const verifiedOddsRelayClosing =
     "lower(trim(o.provider))='oddsrelay-historical' " +
@@ -607,8 +609,10 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
     "AND lower(trim(json_extract(o.raw_quote,'$.provider_region'))) NOT IN ('uk','gr') " +
     "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_event_id'),''))<>'' " +
     "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_sport_key'),'')) LIKE 'soccer%' " +
+    "AND julianday(json_extract(o.raw_quote,'$.close_at'))=julianday(o.price_timestamp) " +
+    "AND julianday(json_extract(o.raw_quote,'$.target_kickoff_at'))=julianday(m.kickoff_at) " +
     "AND julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(json_extract(o.raw_quote,'$.provider_commence_time')) " +
-    "AND julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(json_extract(o.raw_quote,'$.target_kickoff_at')) " +
+    "AND julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(m.kickoff_at) " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
 
   return [{

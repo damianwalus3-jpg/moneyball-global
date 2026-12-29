@@ -1163,6 +1163,18 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query[0]?.sql).not.toContain("source_country_pack");
   });
 
+  it("verifies OddsPapi and OddsRelay closing timestamps using real provider_odds and matches columns", () => {
+    const query = buildGlobalOwnerOddsArchiveMatchQueries("owner-a", [
+      { kickoff_at: "2026-10-10T12:00:00.000Z" },
+    ])[0]?.sql ?? "";
+    expect(query).toContain("julianday(json_extract(o.raw_quote,'$.price_timestamp'))=julianday(o.price_timestamp)");
+    expect(query).toContain("datetime(json_extract(o.raw_quote,'$.price_timestamp'))<datetime(m.kickoff_at)");
+    expect(query).toContain("julianday(json_extract(o.raw_quote,'$.close_at'))=julianday(o.price_timestamp)");
+    expect(query).toContain("julianday(json_extract(o.raw_quote,'$.target_kickoff_at'))=julianday(m.kickoff_at)");
+    expect(query).toContain("julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(m.kickoff_at)");
+    expect(query).not.toContain("o.kickoff_at");
+  });
+
   it("reads the complete G3 target date span team-first before exact kickoff resolution", () => {
     const queries = buildGlobalOwnerOddsArchiveMatchQueries("owner-a", [
       { kickoff_at: "2024-01-02T00:00:00.000Z" },
