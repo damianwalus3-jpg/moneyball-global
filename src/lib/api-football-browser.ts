@@ -126,7 +126,7 @@ function oddsCursorStorageKey(scope: ApiFootballScanScope = "europe"): string {
 }
 
 function readApiFootballOddsCursor(scope: ApiFootballScanScope = "europe"): ApiFootballOddsCursor | null {
-  const raw = storage()?.getItem(oddsCursorStorageKey(scope));
+  const raw = readStorageItem(oddsCursorStorageKey(scope));
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as ApiFootballOddsCursor;
@@ -216,7 +216,7 @@ interface FixtureOddsProbeCache {
 }
 
 function readFixtureOddsProbeCache(nowMs = Date.now()): FixtureOddsProbeCache {
-  const raw = storage()?.getItem(API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY);
+  const raw = readStorageItem(API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY);
   if (!raw) return { version: 1, attemptedAt: {} };
   try {
     const parsed = JSON.parse(raw) as Partial<FixtureOddsProbeCache>;
@@ -337,8 +337,15 @@ function storage(): Storage | null {
   try { return window.localStorage; } catch { return null; }
 }
 
+/** Storage reads can throw in restricted Android WebViews / standalone contexts. */
+function readStorageItem(key: string): string | null {
+  const target = storage();
+  if (!target) return null;
+  try { return target.getItem(key); } catch { return null; }
+}
+
 export function readBrowserApiFootballKey(): string {
-  return storage()?.getItem(STORAGE_KEY)?.trim() ?? "";
+  return readStorageItem(STORAGE_KEY)?.trim() ?? "";
 }
 
 export function saveBrowserApiFootballKey(value: string): void {
@@ -372,7 +379,7 @@ export function brusselsDateKey(now = new Date()): string {
 
 /** Persist a same-day marker so an interrupted EUROPA history batch resumes after navigation/reload. */
 export function hasPendingEuropeanHistoryContinuation(date = brusselsDateKey()): boolean {
-  return storage()?.getItem(EUROPEAN_HISTORY_CONTINUATION_KEY) === date;
+  return readStorageItem(EUROPEAN_HISTORY_CONTINUATION_KEY) === date;
 }
 
 export function markEuropeanHistoryContinuation(date = brusselsDateKey()): void {
@@ -520,7 +527,7 @@ interface BookmakerCatalogLoad {
 
 
 function readLeagueCatalogCache(season: number): CachedLeagueCatalog | null {
-  const raw = storage()?.getItem(LEAGUE_CATALOG_CACHE_PREFIX + season);
+  const raw = readStorageItem(LEAGUE_CATALOG_CACHE_PREFIX + season);
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as CachedLeagueCatalog;
@@ -721,7 +728,7 @@ function normalizedBookmakerName(value: unknown): string {
 }
 
 function readBookmakerCatalogCache(): CachedBookmakerCatalog | null {
-  const raw = storage()?.getItem(BOOKMAKER_CATALOG_CACHE_KEY);
+  const raw = readStorageItem(BOOKMAKER_CATALOG_CACHE_KEY);
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as CachedBookmakerCatalog;
@@ -780,7 +787,7 @@ async function fetchBookmakerCatalog(
 }
 
 function readCachedApiFootballAccountStatus(): { cachedAt: number; value: ApiFootballAccountStatus } | null {
-  const raw = storage()?.getItem(API_FOOTBALL_ACCOUNT_CACHE_KEY);
+  const raw = readStorageItem(API_FOOTBALL_ACCOUNT_CACHE_KEY);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as { cachedAt?: unknown; value?: unknown };
@@ -1419,7 +1426,7 @@ async function fetchRecentTeamHistory(
 
   for (const lookup of lookups.values()) {
     const cachePrefix = scanScope === "global" ? GLOBAL_TEAM_HISTORY_CACHE_PREFIX : TEAM_HISTORY_CACHE_PREFIX;
-    const raw = storage()?.getItem(cachePrefix + lookup.cacheKey);
+    const raw = readStorageItem(cachePrefix + lookup.cacheKey);
     let value: Record<string, unknown> | null = null;
     try {
       const parsed = raw ? JSON.parse(raw) : null;
@@ -1628,7 +1635,7 @@ function parseProviderPercent(value: unknown): number | null {
 }
 
 function readCachedFixturePrediction(fixtureId: number): ApiFootballPredictionSnapshot | null {
-  const raw = storage()?.getItem(API_FOOTBALL_PREDICTION_CACHE_PREFIX + fixtureId);
+  const raw = readStorageItem(API_FOOTBALL_PREDICTION_CACHE_PREFIX + fixtureId);
   if (!raw) return null;
   try {
     const cached = JSON.parse(raw) as { cachedAt?: unknown; snapshot?: unknown };
