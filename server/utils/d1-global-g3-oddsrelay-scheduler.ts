@@ -1,4 +1,4 @@
-import type { D1WorkerEnv } from "./d1-auth";
+import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 import { advanceOddsRelayG3Import } from "./d1-global-g3-oddsrelay";
 
 export const ODDSRELAY_G3_SCHEDULER_DATASET_PREFIX = "oddsrelay_g3_scheduler_v1:";
@@ -13,7 +13,7 @@ function safeSchedulerReason(value: unknown): string | null {
 
 /** Persist only aggregate cron state; never store the serialized import plan. */
 export async function saveOddsRelayG3SchedulerTelemetry(
-  db: D1WorkerEnv["DB"] extends infer T ? NonNullable<T> : never,
+  db: D1DatabaseBinding,
   ownerId: string,
   telemetry: OddsRelaySchedulerTelemetry,
 ): Promise<void> {
