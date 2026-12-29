@@ -166,6 +166,11 @@ describe("OddsRelay GLOBAL historical importer", () => {
       phase: "complete",
     }, "owner-1")).toBe(false);
     expect(isCurrentOddsRelayG3Plan({
+      version: 4,
+      owner_id: "owner-1",
+      phase: "import",
+    }, "owner-1")).toBe(false);
+    expect(isCurrentOddsRelayG3Plan({
       version: 5,
       owner_id: "owner-1",
       phase: "import",
