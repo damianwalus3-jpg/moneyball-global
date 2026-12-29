@@ -99,6 +99,19 @@ function regionSlug(value: unknown): string {
   return normalized(value).replace(/\s+/g, "_");
 }
 
+const GLOBAL_EXCLUDED_COUNTRIES = new Set([
+  "albania", "andorra", "armenia", "austria", "azerbaijan", "belarus",
+  "belgium", "bosnia and herzegovina", "bulgaria", "croatia", "cyprus",
+  "czechia", "czech republic", "denmark", "england", "estonia", "faroe islands",
+  "finland", "france", "georgia", "germany", "gibraltar", "greece", "hungary",
+  "iceland", "ireland", "isle of man", "italy", "kosovo", "latvia",
+  "liechtenstein", "lithuania", "luxembourg", "malta", "moldova", "monaco",
+  "montenegro", "netherlands", "north macedonia", "northern ireland", "norway",
+  "poland", "portugal", "romania", "russia", "san marino", "scotland",
+  "serbia", "slovakia", "slovenia", "spain", "sweden", "switzerland",
+  "turkey", "ukraine", "united kingdom", "vatican city", "wales", "egypt",
+]);
+
 const COUNTRY_REGION: Record<string, string> = {
   "ghana": "gh",
   "south africa": "za",
@@ -128,6 +141,9 @@ const COUNTRY_REGION: Record<string, string> = {
 
 export function resolveOddsRelayG3Region(country: unknown, allowedRegions: readonly string[]): string | null {
   const key = normalized(country);
+  // GLOBAL must never fall back to the provider's global bucket for Europe
+  // or Egypt: those fixtures belong to the separate EUROPA/excluded scope.
+  if (GLOBAL_EXCLUDED_COUNTRIES.has(key)) return null;
   const preferred = COUNTRY_REGION[key];
   if (preferred && allowedRegions.includes(preferred)) return preferred;
   // Do not silently route a country to an unrelated regional feed. The global
