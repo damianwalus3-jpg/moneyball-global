@@ -507,8 +507,10 @@ async function main(): Promise<void> {
       away_team: String(row.away_team ?? ""),
     }))
     : [];
-  const oddsArchiveQueries = !sourceRowsTruncated
-    ? buildGlobalOwnerOddsArchiveMatchQueries(ownerId)
+  const oddsArchiveQueries = !sourceRowsTruncated && oddsMatchCandidateTargets.length
+    ? buildGlobalOwnerOddsArchiveMatchQueries(ownerId, oddsMatchCandidateTargets.map(target => ({
+        kickoff_at: target.kickoff_at,
+      })))
     : [];
   auditStage = "ODDS_ARCHIVE_MATCHES";
   const oddsArchiveRead = await readGlobalOwnerOddsArchiveMatches(oddsDb, oddsArchiveQueries);
