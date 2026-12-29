@@ -313,12 +313,15 @@ export function oddsRelayGlobalFallbackEventStateMatchesG3Target(
   if (!teamNamesMatch(target.home_team, row["home_team"]) ||
       !teamNamesMatch(target.away_team, row["away_team"])) return false;
 
-  const competitionText = normalized([
-    row["competition_key"], row["sport_key"], row["sport_title"],
-    row["competition"], row["competition_title"], row["league"],
-    row["league_name"], row["country"], row["country_name"],
-    row["title"], row["name"], row["group"],
-  ].filter(value => value != null && String(value).trim()).join(" "));
+  // competition_key is the authoritative league identity in OddsRelay's
+  // event-state register. sport_key may cover multiple competitions; do not
+  // let a broader sport key override a conflicting competition key.
+  const competitionKey = String(row["competition_key"] ?? "").trim();
+  const competitionSource = competitionKey
+    ? competitionKey.replace(/_/g, " ")
+    : String(row["sport_title"] ?? row["competition"] ?? row["competition_title"] ??
+      row["league"] ?? row["league_name"] ?? row["title"] ?? row["name"] ?? "");
+  const competitionText = normalized(competitionSource);
   const tokens = competitionTokens(target.competition);
   if (!tokens.length || !tokens.every(token => competitionText.includes(token))) return false;
 
@@ -326,11 +329,7 @@ export function oddsRelayGlobalFallbackEventStateMatchesG3Target(
   const eventCountry = normalized(row["country"] ?? row["country_name"]);
   if (eventCountry && targetCountry && eventCountry !== targetCountry) {
     const targetCode = COUNTRY_REGION[targetCountry];
-    const countryEvidence = normalized([
-      row["competition_key"], row["sport_key"], row["sport_title"],
-      row["competition"], row["competition_title"], row["league"],
-      row["league_name"], row["group"],
-    ].filter(value => value != null && String(value).trim()).join(" "));
+    const countryEvidence = normalized(competitionSource);
     const targetCountryTokens = competitionTokens(target.country);
     const sameCountryEvidence = targetCountryTokens.some(token => countryEvidence.includes(token)) ||
       Boolean(targetCode && countryEvidence.includes(targetCode));
@@ -961,7 +960,14 @@ export function migrateOddsRelayG3PlanProgressV5<T extends Record<string, unknow
         nextIds.some((id, index) => id !== oldIds[index]) ||
         nextSports.length !== oldSports.length ||
         nextSports.some((sport, index) => sport !== oldSports[index])) continue;
-    if (replayLocalPagesForParserFix) continue;
+    if (replayLocalPagesForParserFix) {
+      // Reset each matching primary job for one safe replay through the
+      // corrected parser; every page remains quote-priced and budget-limited.
+      job["cursor"] = null;
+      job["complete"] = false;
+      job["pages"] = 0;
+      continue;
+    }
     job["cursor"] = typeof old["cursor"] === "string" ? old["cursor"] : null;
     job["complete"] = old["complete"] === true;
     job["pages"] = Math.max(0, Number(old["pages"] ?? 0));
