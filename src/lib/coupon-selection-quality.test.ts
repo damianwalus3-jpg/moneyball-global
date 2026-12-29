@@ -91,6 +91,17 @@ describe("no-vig same-bookmaker market benchmarks", () => {
     expect(result.get("m6|GOALS|OVER_2.5")?.bookmaker_snapshots).toBe(1);
   });
 
+  it("excludes market quotes captured after the chronological forecast cutoff", () => {
+    const rows = [
+      prediction("m8", "1X2", "1", "Bwin Belgium", 2),
+      prediction("m8", "1X2", "X", "Bwin Belgium", 3.5),
+      prediction("m8", "1X2", "2", "Bwin Belgium", 4),
+    ].map(row => ({ ...row, as_of: "2026-12-28T11:57:00.000Z" }));
+    expect(buildNoVigCouponMarketBenchmarks(rows, now).size).toBe(0);
+    const availableAtForecast = rows.map(row => ({ ...row, as_of: "2026-12-28T11:59:00.000Z" }));
+    expect(buildNoVigCouponMarketBenchmarks(availableAtForecast, now).size).toBe(3);
+  });
+
   it("ignores snapshots whose outcome prices were polled more than five minutes apart", () => {
     const first = prediction("m7", "GOALS", "BTTS_YES", "Bwin Belgium", 1.8);
     const second = prediction("m7", "GOALS", "BTTS_NO", "Bwin Belgium", 2.0);
