@@ -7,6 +7,7 @@ import {
   type GlobalG6SettlementCounts,
 } from "./d1-global-g6-gate";
 import { buildD1GlobalCouponSettlementIntegrityQuery } from "./d1-coupon-finance";
+import { runReadinessQueryStage } from "./d1-readiness-diagnostic";
 
 export const GLOBAL_G6_BOOTSTRAP_LOCK_PREFIX = "global_g6_bootstrap_v1:";
 export const GLOBAL_G6_BOOTSTRAP_LOCK_LEASE_MS = 15 * 60 * 1000;
@@ -70,9 +71,9 @@ export async function readD1GlobalGeneratorReadiness(
   ownerId: string,
   now = new Date(),
 ): Promise<D1GlobalGeneratorReadiness> {
-  const g3Snapshot = await buildD1GlobalOwnerG3ValidationSnapshot(db, oddsDb, ownerId, now);
+  const g3Snapshot = await runReadinessQueryStage("GLOBAL_GENERATOR_READINESS_STAGE", "G3_SNAPSHOT", () => buildD1GlobalOwnerG3ValidationSnapshot(db, oddsDb, ownerId, now));
   const g4 = oddsDb
-    ? await readD1GlobalG4Readiness(oddsDb, ownerId, now)
+    ? await runReadinessQueryStage("GLOBAL_GENERATOR_READINESS_STAGE", "G4_ODDS_READINESS", () => readD1GlobalG4Readiness(oddsDb, ownerId, now))
     : {
         gate: "BLOCKED" as const,
         fresh_global_fixtures: 0,
@@ -84,15 +85,23 @@ export async function readD1GlobalGeneratorReadiness(
         generated_at: now.toISOString(),
       };
   const g6Statement = db.prepare(buildD1GlobalCouponSettlementIntegrityQuery(ownerId));
-  const rawG6 = await (ownerId
-    ? g6Statement.bind(ownerId).first<GlobalG6SettlementCounts>()
-    : g6Statement.first<GlobalG6SettlementCounts>());
+  const rawG6 = await runReadinessQueryStage(
+    "GLOBAL_GENERATOR_READINESS_STAGE",
+    "G6_SETTLEMENT_AGGREGATE",
+    () => ownerId
+      ? g6Statement.bind(ownerId).first<GlobalG6SettlementCounts>()
+      : g6Statement.first<GlobalG6SettlementCounts>(),
+  );
   const g6 = evaluateGlobalG6SettlementGate(rawG6, now.toISOString());
 
   const dataset = getD1GlobalG6BootstrapLockDataset(ownerId);
-  const lock = await db.prepare(
-    "SELECT status,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
-  ).bind(dataset).first<{ status: string; updated_at: string }>();
+  const lock = await runReadinessQueryStage(
+    "GLOBAL_GENERATOR_READINESS_STAGE",
+    "G6_BOOTSTRAP_LOCK",
+    () => db.prepare(
+      "SELECT status,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+    ).bind(dataset).first<{ status: string; updated_at: string }>(),
+  );
   const lockStatus = lock?.status ?? null;
   const lockUpdatedAt = lock?.updated_at ?? null;
   const lockReservedFresh = lockStatus === "reserved" && !staleLock(lockUpdatedAt, now.getTime());
