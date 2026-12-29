@@ -1498,7 +1498,7 @@ function baselineProbabilities(
   return counts.map((value) => value / total) as [number, number, number];
 }
 
-function splitChronologically<T>(rows: T[]): { development: T[]; validation: T[]; holdout: T[] } {
+export function splitGlobalOwnerHistoryChronologically<T>(rows: T[]): { development: T[]; validation: T[]; holdout: T[] } {
   const devEnd = Math.floor(rows.length * 0.6);
   const validationEnd = Math.floor(rows.length * 0.8);
   return {
@@ -1832,7 +1832,7 @@ export function buildGlobalOwnerG3Report(
     Date.parse(String(a.kickoff_at)) - Date.parse(String(b.kickoff_at)) ||
     a.id.localeCompare(b.id)
   );
-  const chronological = splitChronologically(ownerHistory);
+  const chronological = splitGlobalOwnerHistoryChronologically(ownerHistory);
   // Only authenticated owner fixtures are forecast targets. Shared archive
   // rows are allowed solely as strictly pre-kickoff model history, matching
   // the production GLOBAL scan's verified + GLOBAL_ARCHIVE input merge.
