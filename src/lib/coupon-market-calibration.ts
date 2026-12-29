@@ -181,7 +181,7 @@ export function buildCouponMarketCalibrationProfiles(
     const probability = finiteProbability(row.probability);
     const status = normalizedKey(row.settlement_status).toLowerCase();
     const createdAt = Date.parse(String(row.created_at ?? ""));
-    const settledAt = Date.parse(String(row.settled_at ?? row.created_at ?? ""));
+    const settledAt = Date.parse(String(row.settled_at ?? ""));
     const market = normalizedKey(row.market);
     const selection = normalizedKey(row.selection);
     const competition = normalizedCompetition(row.competition);
