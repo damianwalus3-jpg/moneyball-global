@@ -8,6 +8,7 @@ import {
 
 const algeria = getOpenMatchdayGlobalManifest().find(league => league.folder === "ALG_1_ligue-1")!;
 const iraq = getOpenMatchdayGlobalManifest().find(league => league.folder === "IRQ_1_stars-league")!;
+const bolivia = getOpenMatchdayGlobalManifest().find(league => league.folder === "BOL_1_division-profesional")!;
 
 describe("Open-Matchday GLOBAL private non-commercial import", () => {
   it("includes a broad non-European senior league set and excludes Egypt and Europe", () => {
@@ -174,4 +175,20 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
     expect(boundCalls.some(values => values.includes("NON_COMMERCIAL_PERSONAL") &&
       values.includes("https://github.com/oladeeayo/open-matchday/blob/master/DISCLAIMER.md"))).toBe(true);
   });
+
+  it("keeps the first 2026 calendar-year league results rather than imposing a July season cutoff", () => {
+    const csv = [
+      "gw,date,time,home,away,ft_home,ft_away,ft_result,ht_home,ht_away,source",
+      "1,2026-04-03,00:30,Blooming,Guabirá,5,0,H,2,0,espn",
+      "2,2026-04-03,20:00,Bolívar,Real Oruro,5,2,H,3,1,espn",
+    ].join("\\n");
+    const rows = parseOpenMatchdayGlobalResults(csv, bolivia, new Date("2026-12-29T08:00:00.000Z"));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      season: 2026,
+      season_label: "2026",
+      kickoff_at: "2026-04-02T23:30:00.000Z",
+    });
+  });
+
 });
