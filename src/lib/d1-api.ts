@@ -577,6 +577,53 @@ export async function runD1GlobalG3ApiFootballOddsHistoryImport(
   );
 }
 
+export interface D1GlobalG3OddsRelayHistoryResponse {
+  ok: boolean;
+  source: "OddsRelay";
+  key_configured: boolean;
+  status: string;
+  phase: string;
+  archive_from?: string;
+  archive_to?: string;
+  owner_history_fixtures?: number;
+  validation_targets_in_archive?: number;
+  holdout_targets_in_archive?: number;
+  targets_total?: number;
+  targets_with_sport_keys?: number;
+  targets_unmapped?: number;
+  jobs_total?: number;
+  jobs_completed?: number;
+  pages_fetched?: number;
+  events_seen?: number;
+  events_matched?: number;
+  unmatched_events?: number;
+  ambiguous_events?: number;
+  quotes_saved_total?: number;
+  complete_bookmaker_triplets?: number;
+  targets_with_quotes?: number;
+  targets_with_complete_triplets?: number;
+  quote_requests?: number;
+  priced_requests?: number;
+  tokens_spent?: number;
+  tokens_remaining?: number | null;
+  last_step_at?: string | null;
+  last_step_reason?: string | null;
+  error?: string;
+}
+
+export async function runD1GlobalG3OddsRelayHistoryImport(
+  action: "status" | "initialize" | "step" = "status",
+): Promise<D1GlobalG3OddsRelayHistoryResponse> {
+  const endpoint = "/api/d1/scan/global-g3-oddsrelay-history";
+  return await d1Request<D1ApiEnvelope & D1GlobalG3OddsRelayHistoryResponse>(
+    endpoint,
+    {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    },
+  );
+}
+
 /** Start, resume or inspect the owner-scoped OddsPapi historical G3 import. */
 export async function runD1GlobalG3HistoricalOddsImport(
   action: "status" | "initialize" | "step",
