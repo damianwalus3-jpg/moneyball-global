@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  calculateGlobalChronologicalEloSnapshot,
   calculatePoissonPicks,
   expectedValuePercent,
   modelCoverage,
@@ -35,6 +36,56 @@ describe("model probability precision", () => {
     expect(roundProbability(0.67050001)).toBe(67.050001);
     expect(roundProbability(1.2)).toBe(100);
     expect(roundProbability(-0.2)).toBe(0);
+  });
+});
+
+describe("GLOBAL chronological Elo snapshot", () => {
+  const target = {
+    country: "Ghana",
+    competition: "Premier League",
+    home_team: "Alpha United",
+    away_team: "Beta Town",
+    kickoff_at: "2026-03-01T18:00:00.000Z",
+  };
+  const prior: HistoricalMatchRow[] = [
+    { id:"a1", country:"Ghana", competition:"Premier League", home_team:"Alpha United", away_team:"Gamma", kickoff_at:"2025-08-01T12:00:00.000Z", home_score:2, away_score:0 },
+    { id:"a2", country:"Ghana", competition:"Premier League", home_team:"Delta", away_team:"Alpha United", kickoff_at:"2025-08-08T12:00:00.000Z", home_score:0, away_score:2 },
+    { id:"a3", country:"Ghana", competition:"Premier League", home_team:"Alpha United", away_team:"Epsilon", kickoff_at:"2025-08-15T12:00:00.000Z", home_score:3, away_score:0 },
+    { id:"a4", country:"Ghana", competition:"Premier League", home_team:"Zeta", away_team:"Alpha United", kickoff_at:"2025-08-22T12:00:00.000Z", home_score:0, away_score:1 },
+    { id:"b1", country:"Ghana", competition:"Premier League", home_team:"Beta Town", away_team:"Eta", kickoff_at:"2025-08-02T12:00:00.000Z", home_score:0, away_score:2 },
+    { id:"b2", country:"Ghana", competition:"Premier League", home_team:"Theta", away_team:"Beta Town", kickoff_at:"2025-08-09T12:00:00.000Z", home_score:2, away_score:0 },
+    { id:"b3", country:"Ghana", competition:"Premier League", home_team:"Beta Town", away_team:"Iota", kickoff_at:"2025-08-16T12:00:00.000Z", home_score:0, away_score:1 },
+    { id:"b4", country:"Ghana", competition:"Premier League", home_team:"Kappa", away_team:"Beta Town", kickoff_at:"2025-08-23T12:00:00.000Z", home_score:3, away_score:0 },
+  ];
+
+  it("uses only prior results from the exact domestic competition", () => {
+    const snapshot = calculateGlobalChronologicalEloSnapshot(target, [
+      ...prior,
+      { id:"future", country:"Ghana", competition:"Premier League", home_team:"Alpha United", away_team:"Beta Town", kickoff_at:"2026-03-02T18:00:00.000Z", home_score:0, away_score:9 },
+      { id:"other-country", country:"Nigeria", competition:"Premier League", home_team:"Alpha United", away_team:"Beta Town", kickoff_at:"2025-09-01T18:00:00.000Z", home_score:0, away_score:9 },
+      { id:"other-league", country:"Ghana", competition:"FA Cup", home_team:"Alpha United", away_team:"Beta Town", kickoff_at:"2025-09-02T18:00:00.000Z", home_score:0, away_score:9 },
+    ]);
+    const priorOnly = calculateGlobalChronologicalEloSnapshot(target, prior);
+    expect(snapshot).not.toBeNull();
+    expect(snapshot).toEqual(priorOnly);
+    expect(snapshot?.home_matches).toBe(4);
+    expect(snapshot?.away_matches).toBe(4);
+    expect(snapshot?.prior_league_matches).toBe(8);
+    expect(snapshot?.home_expectation).toBeGreaterThan(0.5);
+  });
+
+  it("returns null when either club lacks the minimum prior domestic history", () => {
+    expect(calculateGlobalChronologicalEloSnapshot(target, prior.slice(0, 5))).toBeNull();
+  });
+
+  it("rejects malformed, duplicate, and post-kickoff results", () => {
+    const duplicate = { ...prior[0]!, id:"a1" };
+    const malformed = { ...prior[1]!, id:"bad", home_score:1.5 };
+    const future = { ...prior[2]!, id:"future", kickoff_at:"2026-03-02T18:00:00.000Z" };
+    const snapshot = calculateGlobalChronologicalEloSnapshot(target, [
+      ...prior, duplicate, malformed, future,
+    ]);
+    expect(snapshot?.prior_league_matches).toBe(8);
   });
 });
 
