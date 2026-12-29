@@ -87,7 +87,9 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
       expect.objectContaining({ bookmaker: "Talksportbet", home: 2.4, draw: 3.2, away: 3.1 }),
     ]);
     const duhok = rows.find(row => row.home_team === "Duhok")!;
-    expect(JSON.parse(duhok.raw).odds_quotes).toEqual([]);
+    expect(JSON.parse(duhok.raw).odds_quotes).toEqual([
+      expect.objectContaining({ bookmaker: "BetVictor", home: 2, draw: 3, away: 3.5 }),
+    ]);
     const unmatched = rows.find(row => row.home_team === "Future FC")!;
     expect(unmatched.external_id).toContain("OM_IRQ_1_stars-league");
   });
@@ -136,14 +138,14 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
       "gw,date,time,home,away,ft_home,ft_away,ft_result,ht_home,ht_away,source",
       "1,2026-09-10,20:00,ES Setif,USM Alger,2,1,H,1,0,soccerway",
     ].join("\n");
-    const fixturesCsv = ["gw,date,time,home,away", "19,2026-12-30,17:00,Newroz,Erbil"].join("\n");
+    const fixturesCsv = ["gw,date,time,home,away", "19,2026-12-30,17:00,ES Setif,USM Alger"].join("\n");
     const oddsFixturesCsv = [
       "gw,date,time,home,away,match_id,event_id,kickoff_utc,n_books,home_odds,draw_odds,away_odds,btts_yes,over25,over25_book,update_utc",
-      "19,2026-12-30,17:00,Newroz,Erbil,IRQ_20261230T1600_newroz_vs_erbil,l29ZenQq,2026-12-30T16:00:00Z,1,2.3,3.1,3.0,,,,2026-12-29T06:41:38Z",
+      "19,2026-12-30,17:00,ES Setif,USM Alger,ALG_20261230T1600_es-setif_vs_usm-alger,algBook001,2026-12-30T16:00:00Z,1,2.3,3.1,3.0,,,,2026-12-29T06:41:38Z",
     ].join("\n");
     const oddsCsv = [
       "match_id,event_id,bookmaker,home,draw,away,home_open,draw_open,away_open",
-      "IRQ_20261230T1600_newroz_vs_erbil,l29ZenQq,BetVictor,2.3,3.1,3.0,2.3,3.1,3.0",
+      "ALG_20261230T1600_es-setif_vs_usm-alger,algBook001,BetVictor,2.3,3.1,3.0,2.3,3.1,3.0",
     ].join("\n");
     const requested: string[] = [];
     const fetcher: typeof fetch = async input => {
