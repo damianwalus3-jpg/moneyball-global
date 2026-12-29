@@ -1820,6 +1820,20 @@ async function importGlobalG3ManualCsv(){
        <div className="mt-1 text-muted-foreground">{row.bookmaker??"brak bukmachera"} · kurs {fmtOdds(row.odds)} · EV modelu {row.raw_ev_percent.toFixed(2)}% · bukmacherzy {row.market_bookmaker_snapshots} · korekta {row.disagreement_haircut_percentage_points.toFixed(2)} pp</div>
       </div>)}</div>}
    </div>}
+   {scanScope==="global"&&<div className="mt-3 rounded-lg border border-border p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <strong className="text-xs">Ranking świeżego EV · GLOBAL</strong>
+     <Badge variant="outline">{couponGenerationReport.diagnostics.selection_ranking.top_candidates.length} najlepszych typów</Badge>
+    </div>
+    <p className="mt-1 text-[11px] text-muted-foreground">Kolejność opiera się na skalibrowanym P i dokładnym, świeżym kursie bukmachera dla tej samej selekcji. Wyżej trafia typ z większym EV, a przy remisie z wyższym P. Nie dopisujemy brakującego konsensusu rynku ani nie obniżamy progów; zapis nadal wymaga przejścia G3/G4/G6 i serwerowej kontroli kursu.</p>
+    {couponGenerationReport.diagnostics.selection_ranking.top_candidates.length===0
+     ?<p className="mt-2 text-xs text-muted-foreground">Brak kandydatów z potwierdzonym świeżym kursem i EV do rankingu.</p>
+     :<div className="mt-2 grid gap-2">{couponGenerationReport.diagnostics.selection_ranking.top_candidates.map((row,index)=><div key={row.match_id+"|"+row.market+"|"+row.selection} className="rounded-md bg-muted/40 p-2 text-xs">
+       <div className="flex items-start justify-between gap-2"><strong>{index+1}. {row.fixture_label}</strong><span className="num font-semibold">EV {row.conservative_ev_percent.toFixed(2)}%</span></div>
+       <div className="mt-1 text-muted-foreground">{row.competition??"Liga nieznana"} · {row.market} {row.selection} · P modelu {row.model_probability_percent.toFixed(1)}%</div>
+       <div className="mt-1 text-muted-foreground">{row.bookmaker??"brak bukmachera"} · świeży kurs {fmtOdds(row.odds)} · EV z kursu {row.raw_ev_percent.toFixed(2)}%</div>
+      </div>)}</div>}
+   </div>}
    {scanScope==="europe"&&<div className="mt-3 rounded-lg border border-border p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
      <strong className="text-xs">Historia ruchu kursów · EUROPA</strong>
