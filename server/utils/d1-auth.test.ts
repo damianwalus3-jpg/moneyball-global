@@ -82,6 +82,55 @@ describe("D1 authentication rate limiting", () => {
     expect(blocked.batches).toHaveLength(1);
   });
 
+  it("retries only a D1 7429 overload and counts the attempt once", async () => {
+    let calls = 0;
+    const statements: Array<{ sql: string; values: unknown[] }> = [];
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) { return { sql, values }; },
+        };
+      },
+      async batch(batchStatements: Array<{ sql: string; values: unknown[] }>) {
+        calls++;
+        statements.push(...batchStatements);
+        if (calls === 1) throw new Error("D1_ERROR 7429: D1 DB is overloaded");
+        return [
+          { success: true },
+          { success: true, results: [{ attempts: 1 }] },
+        ];
+      },
+    };
+    const request = new Request("https://moneyball.test/api/d1/auth/login", {
+      headers: { "cf-connecting-ip": "203.0.113.42" },
+    });
+
+    await expect(allowAuthAttempt(db as never, request, "test@example.invalid", 8))
+      .resolves.toBe(true);
+    expect(calls).toBe(2);
+    expect(statements).toHaveLength(4);
+  });
+
+  it("does not retry unknown or schema errors from the atomic batch", async () => {
+    let calls = 0;
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) { return { sql, values }; },
+        };
+      },
+      async batch() {
+        calls++;
+        throw new Error("no such table: moneyball_auth_attempts");
+      },
+    };
+    const request = new Request("https://moneyball.test/api/d1/auth/login");
+
+    await expect(allowAuthAttempt(db as never, request, "test@example.invalid", 8))
+      .rejects.toThrow("no such table");
+    expect(calls).toBe(1);
+  });
+
   it("fails closed when the atomic batch reports a failed statement", async () => {
     const failed = rateLimitDatabase(1, false, true);
     const request = new Request("https://moneyball.test/api/d1/auth/login");
