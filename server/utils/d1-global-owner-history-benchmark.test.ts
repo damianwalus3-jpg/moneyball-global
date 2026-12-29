@@ -756,7 +756,8 @@ describe("owner-scoped historical prematch market evidence", () => {
     const queries = buildGlobalOwnerOddsMatchCandidateQueries("owner-a",targets);
     expect(queries).toHaveLength(2);
     expect(queries[0]?.sql).toContain("CROSS JOIN matches m INDEXED BY matches_owner_kickoff_idx");
-    expect(queries[0]?.sql).toContain("m.owner_id=?");
+    expect(queries[0]?.sql).toContain("m.owner_id=? AND m.kickoff_at>=? AND m.kickoff_at<=?");
+    expect(queries[0]?.sql).toContain("ORDER BY m.kickoff_at ASC,m.id ASC LIMIT 20001");
     expect(queries[0]?.sql).toContain("m.kickoff_at>=t.target_kickoff_from");
     expect(queries[0]?.sql).toContain("m.kickoff_at<=t.target_kickoff_to");
     expect(queries[0]?.sql).toContain("EXISTS (SELECT 1 FROM (SELECT LOWER(TRIM(o.provider)) AS provider_key");
@@ -1006,7 +1007,7 @@ describe("owner-scoped historical prematch market evidence", () => {
   });
 
   it("excludes legacy FiveDollar Egypt quotes from the archive-wide owner ODDS lookup", () => {
-    const query = buildGlobalOwnerOddsArchiveMatchQueries("owner-a");
+    const query = buildGlobalOwnerOddsArchiveMatchQueries("owner-a", [{ kickoff_at: "2026-10-10T12:00:00.000Z" }]);
     expect(query).toHaveLength(1);
     expect(query[0]?.sql).toContain("lower(trim(o.provider))<>'5dollarfootballapi'");
     expect(query[0]?.sql).toContain("datetime(m.kickoff_at,'-14 days')");
@@ -1024,9 +1025,13 @@ describe("owner-scoped historical prematch market evidence", () => {
   });
 
   it("reads the full owner ODDS archive by canonical match rows before comparing target kickoff", () => {
-    const queries = buildGlobalOwnerOddsArchiveMatchQueries("owner-a");
+    const queries = buildGlobalOwnerOddsArchiveMatchQueries("owner-a", [{ kickoff_at: "2026-10-10T12:00:00.000Z" }]);
     expect(queries).toHaveLength(1);
-    expect(queries[0]?.bindings).toEqual(["owner-a"]);
+    expect(queries[0]?.bindings).toEqual([
+      "owner-a",
+      "2026-10-10T08:00:00.000Z",
+      "2026-10-10T16:00:00.000Z",
+    ]);
     expect(queries[0]?.sql).toContain("FROM matches m INDEXED BY matches_owner_kickoff_idx");
     expect(queries[0]?.sql).toContain("m.owner_id=?");
     expect(queries[0]?.sql).toContain("FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
@@ -1035,7 +1040,8 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(queries[0]?.sql).toContain("HAVING COUNT(DISTINCT UPPER(TRIM(o.mapped_selection)))=3");
     expect(queries[0]?.sql).toContain("datetime(m.kickoff_at,'-14 days')");
     expect(queries[0]?.sql).toContain("LIMIT 20001");
-    expect(buildGlobalOwnerOddsArchiveMatchQueries("")).toEqual([]);
+    expect(buildGlobalOwnerOddsArchiveMatchQueries("", [{ kickoff_at: "2026-10-10T12:00:00.000Z" }])).toEqual([]);
+    expect(buildGlobalOwnerOddsArchiveMatchQueries("owner-a", [])).toEqual([]);
   });
 
   it("links a real ordered team pair found elsewhere in the archive only after country, competition and kickoff validation", () => {
@@ -1167,7 +1173,7 @@ describe("owner-scoped historical prematch market evidence", () => {
         return statements.map(()=>({success:true,results:Array.from({length:20001},(_,index)=>({odds_match_id:"odds-"+index}))}));
       },
     } as unknown as D1DatabaseBinding;
-    const queries=buildGlobalOwnerOddsArchiveMatchQueries("owner-a");
+    const queries=buildGlobalOwnerOddsArchiveMatchQueries("owner-a", [{ kickoff_at: "2026-10-10T12:00:00.000Z" }]);
     const read=await readGlobalOwnerOddsArchiveMatches(db,queries);
     expect(read.rows).toHaveLength(20001);
     expect(read.truncated).toBe(true);
