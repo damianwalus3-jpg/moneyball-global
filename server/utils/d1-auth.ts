@@ -1,3 +1,5 @@
+import { classifyD1ApiFootballCooldownReadError } from "./d1-api-football-circuit-breaker";
+
 export const OWNER_KEY_AUTH_MARKER = "MONEYBALL_OWNER_KEY_AUTH_V1";
 
 export interface D1Result {
@@ -134,10 +136,12 @@ export async function allowAuthAttempt(
   const now = Date.now();
   const isoNow = new Date(now).toISOString();
 
-  // Cloudflare D1 executes batch statements sequentially in one transaction.
-  // Keep the UPSERT + SELECT atomic without depending on DML RETURNING support
-  // in the Worker binding's .first() path.
-  const [writeResult, stateResult] = await db.batch([
+  // Cloudflare D1 batch runs sequentially in one transaction. If a batch
+  // returns the documented 7429 overloaded error, D1 rolls back the full
+  // transaction, so retrying that specific failure cannot double-increment.
+  // Never retry generic timeouts or unknown errors because a write may have
+  // committed before a transport failure.
+  const statements = [
     db.prepare(
       `INSERT INTO moneyball_auth_attempts (bucket_hash, attempts, window_started_at, updated_at)
        VALUES (?, 1, ?, ?)
@@ -155,8 +159,40 @@ export async function allowAuthAttempt(
     db.prepare(
       "SELECT attempts FROM moneyball_auth_attempts WHERE bucket_hash = ? LIMIT 1",
     ).bind(bucketHash),
-  ]);
+  ];
 
+  let results: D1Result[] | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const current = await db.batch(statements);
+      const failed = current.find(result => result?.success !== true);
+      if (failed) {
+        const error = new Error(String(failed.error ?? "AUTH_RATE_LIMIT_BATCH_FAILED"));
+        if (
+          classifyD1ApiFootballCooldownReadError(error) !== "D1_OVERLOADED" ||
+          attempt === 2
+        ) {
+          throw error;
+        }
+      } else {
+        results = current;
+        break;
+      }
+    } catch (error) {
+      if (
+        classifyD1ApiFootballCooldownReadError(error) !== "D1_OVERLOADED" ||
+        attempt === 2
+      ) {
+        throw error;
+      }
+    }
+
+    const delayMs = 100 * (2 ** attempt) + Math.floor(Math.random() * 50);
+    await new Promise(resolve => setTimeout(resolve, delayMs));
+  }
+
+  if (!results) throw new Error("AUTH_RATE_LIMIT_BATCH_FAILED");
+  const [writeResult, stateResult] = results;
   if (writeResult?.success !== true || stateResult?.success !== true) {
     throw new Error("AUTH_RATE_LIMIT_BATCH_FAILED");
   }
