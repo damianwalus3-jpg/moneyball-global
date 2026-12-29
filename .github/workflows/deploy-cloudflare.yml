@@ -156,8 +156,9 @@ jobs:
                 cat "$output_file"
                 rm -f "$output_file" "$error_file"
                 return 0
+              else
+                status=$?
               fi
-              status=$?
               cat "$output_file"
               cat "$error_file" >&2
 
