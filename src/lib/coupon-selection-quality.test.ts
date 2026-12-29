@@ -86,7 +86,9 @@ describe("no-vig same-bookmaker market benchmarks", () => {
     ];
     const result = buildNoVigCouponMarketBenchmarks(rows, now);
     expect(result.get("m5|GOALS|BTTS_YES")?.fair_probability_percent).toBeGreaterThan(50);
+    expect(result.get("m5|GOALS|BTTS_YES")?.bookmaker_snapshots).toBe(1);
     expect(result.get("m6|GOALS|OVER_2.5")?.fair_probability_percent).toBeGreaterThan(50);
+    expect(result.get("m6|GOALS|OVER_2.5")?.bookmaker_snapshots).toBe(1);
   });
 
   it("ignores snapshots whose outcome prices were polled more than five minutes apart", () => {
