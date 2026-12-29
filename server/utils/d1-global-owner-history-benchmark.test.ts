@@ -1024,16 +1024,19 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query[0]?.sql).not.toContain("source_country_pack");
   });
 
-  it("reads the full owner ODDS archive by canonical match rows before comparing target kickoff", () => {
-    const queries = buildGlobalOwnerOddsArchiveMatchQueries("owner-a", [{ kickoff_at: "2026-10-10T12:00:00.000Z" }]);
+  it("reads the complete G3 target date span team-first before exact kickoff resolution", () => {
+    const queries = buildGlobalOwnerOddsArchiveMatchQueries("owner-a", [
+      { kickoff_at: "2024-01-02T00:00:00.000Z" },
+      { kickoff_at: "2026-10-10T12:00:00.000Z" },
+    ]);
     expect(queries).toHaveLength(1);
     expect(queries[0]?.bindings).toEqual([
       "owner-a",
-      "2026-10-10T08:00:00.000Z",
+      "2024-01-01T20:00:00.000Z",
       "2026-10-10T16:00:00.000Z",
     ]);
     expect(queries[0]?.sql).toContain("FROM matches m INDEXED BY matches_owner_kickoff_idx");
-    expect(queries[0]?.sql).toContain("m.owner_id=?");
+    expect(queries[0]?.sql).toContain("m.owner_id=? AND m.kickoff_at>=? AND m.kickoff_at<=?");
     expect(queries[0]?.sql).toContain("FROM provider_odds o INDEXED BY provider_odds_owner_match_capture_idx");
     expect(queries[0]?.sql).toContain("o.owner_id=m.owner_id AND o.match_id=m.id");
     expect(queries[0]?.sql).toContain("o.mapped_market='1X2'");
