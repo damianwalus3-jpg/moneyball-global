@@ -61,6 +61,7 @@ interface OddsRelayG3Plan {
   targets_with_sport_keys: number;
   targets_unmapped: number;
   global_fallback_targets_total: number;
+  local_pages_replayed_for_parser_fix?: boolean;
   jobs: OddsRelayG3Job[];
   job_cursor: number;
   targets_with_quotes: string[];
@@ -928,6 +929,18 @@ export function migrateOddsRelayG3PlanProgressV5<T extends Record<string, unknow
 
   const nextJobs = array(next["jobs"]).map(object).filter((job): job is JsonRecord => job !== null);
   const oldJobs = array(previous["jobs"]).map(object).filter((job): job is JsonRecord => job !== null);
+  const previousStats = object(previous["stats"]) ?? {};
+  const previousMarketDiagnostics = object(previousStats["closing_market_diagnostics"]) ?? {};
+  const replayLocalPagesForParserFix =
+    Number(previousStats["quotes_saved"] ?? 0) === 0 &&
+    Number(previousStats["events_matched"] ?? 0) === 0 &&
+    Number(previousMarketDiagnostics["h2h_markets_with_complete_timed_triplets"] ?? 0) > 0;
+  if (replayLocalPagesForParserFix) {
+    // v4 observed complete, source-timestamped markets but wrote no rows.
+    // Re-fetch its local pages under the corrected bookmaker identity parser;
+    // quote=true and the existing step cap/reserve still guard every page.
+    next["local_pages_replayed_for_parser_fix"] = true;
+  }
   const oldByKey = new Map<string, JsonRecord>();
   for (const job of oldJobs) {
     const key = String(job["region"] ?? "") + "|" + String(job["date"] ?? "");
@@ -948,6 +961,7 @@ export function migrateOddsRelayG3PlanProgressV5<T extends Record<string, unknow
         nextIds.some((id, index) => id !== oldIds[index]) ||
         nextSports.length !== oldSports.length ||
         nextSports.some((sport, index) => sport !== oldSports[index])) continue;
+    if (replayLocalPagesForParserFix) continue;
     job["cursor"] = typeof old["cursor"] === "string" ? old["cursor"] : null;
     job["complete"] = old["complete"] === true;
     job["pages"] = Math.max(0, Number(old["pages"] ?? 0));
@@ -1391,6 +1405,7 @@ function summary(plan: OddsRelayG3Plan, keyConfigured: boolean): Record<string, 
     targets_with_sport_keys: plan.targets_with_sport_keys,
     targets_unmapped: plan.targets_unmapped,
     global_fallback_targets_total: plan.global_fallback_targets_total,
+    local_pages_replayed_for_parser_fix: plan.local_pages_replayed_for_parser_fix === true,
     global_fallback_targets_mapped: plan.stats.global_fallback_targets_mapped,
     global_fallback_jobs_total: plan.jobs.filter(job => job.is_fallback === true).length,
     global_fallback_jobs_completed: plan.jobs.filter(job => job.is_fallback === true && job.complete).length,
@@ -1612,6 +1627,7 @@ export function summarizeOddsRelayG3PublicHealth(
     targets_with_sport_keys: numeric(plan["targets_with_sport_keys"]),
     targets_unmapped: numeric(plan["targets_unmapped"]),
     global_fallback_targets_total: numeric(plan["global_fallback_targets_total"]),
+    local_pages_replayed_for_parser_fix: plan["local_pages_replayed_for_parser_fix"] === true,
     global_fallback_targets_mapped: numeric(stats["global_fallback_targets_mapped"]),
     global_fallback_jobs_total: jobs.filter(job => object(job)?.["is_fallback"] === true).length,
     global_fallback_jobs_completed: jobs.filter(job =>
