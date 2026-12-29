@@ -733,10 +733,13 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
 
     const result = await readD1EuropeanArchiveHistory(db, [target], "GLOBAL_ARCHIVE", 17);
     expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx");
+    expect(sql).toContain("o.season>=2024");
+    expect(sql).toContain("o.kickoff_at>=? AND o.kickoff_at<?");
     expect(sql).toContain("p.season>=2024");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<?");
     expect(sql).toContain("lower(trim(p.country))<>'egypt'");
-    expect(bindings).toHaveLength(8);
+    expect(bindings).toHaveLength(12);
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       id: "GLOBAL_ARCHIVE:-1000000000001",
@@ -774,6 +777,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
       away_team: "Anderlecht",
     }], "EUROPEAN_ARCHIVE");
     expect(sql).not.toContain("mb_global_public_results");
+    expect(sql).not.toContain("mb_open_matchday_global_results");
   });
 
   it("applies the same GLOBAL pre-kickoff filter in the resource-safe per-target query", async () => {
@@ -802,10 +806,13 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
       fixture_id: 77,
     }], 1, 17, "GLOBAL_ARCHIVE");
     expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at");
-    expect(bindings).toHaveLength(3);
+    expect(sql).toContain("o.kickoff_at>=? AND o.kickoff_at<t.target_kickoff_at");
+    expect(bindings).toHaveLength(4);
     expect(bindings[1]).toBe("2024-01-01T00:00:00.000Z");
     expect(bindings[2]).toBe("2024-01-01T00:00:00.000Z");
+    expect(bindings[3]).toBe("2024-01-01T00:00:00.000Z");
     expect(result.get(77)?.[0]).toMatchObject({
       id: "GLOBAL_ARCHIVE:-1000000000001",
       country: "India",
