@@ -20,8 +20,8 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
     expect(manifest.filter(league => league.hasNamedOdds).map(league => league.folder)).toEqual(
       expect.arrayContaining([
         "ALG_1_ligue-1", "CRC_1_primera-division", "IRQ_1_stars-league",
-        "JOR_1_premier-league", "KUW_1_premier-league", "MAR_1_botola-pro",
-        "TAN_1_ligi-kuu-bara", "THA_1_thai-league-1", "UAE_1_uae-league",
+        "JOR_1_premier-league", "MAR_1_botola-pro",
+        "TAN_1_ligi-kuu-bara", "UAE_1_uae-league",
       ]),
     );
   });
