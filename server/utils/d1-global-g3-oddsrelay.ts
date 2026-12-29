@@ -11,7 +11,7 @@ export const ODDSRELAY_G3_MAX_STEP_TOKEN_SPEND = 1000;
 export const ODDSRELAY_G3_MAX_PAGES_PER_STEP = 6;
 export const ODDSRELAY_G3_PAGE_LIMIT = 50;
 export const ODDSRELAY_G3_DATASET_PREFIX = "oddsrelay_g3_history_v1:";
-export const ODDSRELAY_G3_PLAN_VERSION = 5;
+export const ODDSRELAY_G3_PLAN_VERSION = 6;
 
 export interface OddsRelayG3Target {
   id: string;
@@ -47,7 +47,7 @@ interface OddsRelayG3Job {
 }
 
 interface OddsRelayG3Plan {
-  version: 5;
+  version: 6;
   owner_id: string;
   created_at: string;
   updated_at: string;
@@ -156,6 +156,21 @@ const COUNTRY_REGION: Record<string, string> = {
   "usa": "us",
   "new zealand": "nz",
 };
+
+export function getOddsRelayG3TargetRegionAssignment(
+  country: unknown,
+  allowedRegions: readonly string[],
+): { primary_region: string | null; use_global_fallback: boolean } {
+  const resolved = resolveOddsRelayG3Region(country, allowedRegions);
+  if (!resolved) return { primary_region: null, use_global_fallback: false };
+  if (resolved === "global") {
+    return { primary_region: null, use_global_fallback: allowedRegions.includes("global") };
+  }
+  return {
+    primary_region: resolved,
+    use_global_fallback: allowedRegions.includes("global"),
+  };
+}
 
 export function resolveOddsRelayG3Region(country: unknown, allowedRegions: readonly string[]): string | null {
   const key = normalized(country);
@@ -912,17 +927,17 @@ async function readPreviousOddsRelayPlan(
 }
 
 /**
- * Carry forward already-paid local closing pages when rebuilding a v4 plan
- * with the extra Global pass. A job is resumed only when its target IDs and
- * actual sport keys are byte-for-byte the same, so a cursor can never be
- * applied to a different provider query.
+ * Carry forward compatible paid closing pages when rebuilding a v5 plan
+ * with the expanded Global pass. A job is resumed only when its target IDs
+ * and actual sport keys are identical; the region and date remain part of
+ * the job key so a cursor cannot be applied to a different provider query.
  */
-export function migrateOddsRelayG3PlanProgressV5(
+export function migrateOddsRelayG3PlanProgressV6(
   next: Record<string, unknown>,
   previousValue: unknown,
 ): Record<string, unknown> {
   const previous = object(previousValue);
-  if (!previous || previous["version"] !== 4 || previous["owner_id"] !== next["owner_id"]) {
+  if (!previous || previous["version"] !== 5 || previous["owner_id"] !== next["owner_id"]) {
     return next;
   }
 
@@ -1091,8 +1106,8 @@ async function buildPlan(
   const globalFallbackTargets: OddsRelayG3Target[] = [];
 
   for (const row of archiveTargets) {
-    const region = resolveOddsRelayG3Region(row.country, regions);
-    if (!region) continue;
+    const assignment = getOddsRelayG3TargetRegionAssignment(row.country, regions);
+    if (!assignment.primary_region && !assignment.use_global_fallback) continue;
     const target: OddsRelayG3Target = {
       id: String(row.id),
       owner_id: ownerId,
@@ -1108,14 +1123,20 @@ async function buildPlan(
       sport_keys: [],
       provider_event_ids: [],
     };
-    const list = primaryTargetsByRegion.get(region) ?? [];
-    list.push(target);
-    primaryTargetsByRegion.set(region, list);
 
-    // Every non-Global country archive gets a second, independent match pass
-    // against the bookmakers that exist only on the Global board. Keep the
-    // fallback target separate so country event IDs cannot leak into Global.
-    if (region !== "global" && regions.includes("global")) {
+    // If a supported country-region exists, query that precise region first.
+    // Countries without a provider region go directly to the explicit Global
+    // board instead of being dropped or requiring a country-specific catalogue.
+    if (assignment.primary_region) {
+      const list = primaryTargetsByRegion.get(assignment.primary_region) ?? [];
+      list.push(target);
+      primaryTargetsByRegion.set(assignment.primary_region, list);
+    }
+
+    // Every eligible non-EUROPA target gets an independent exact-identity
+    // pass against the Global bookmaker board, including countries whose
+    // primary region resolves to Global because their own region is absent.
+    if (assignment.use_global_fallback) {
       globalFallbackTargets.push({
         ...target,
         competition_keys: ["*"],
@@ -1766,7 +1787,7 @@ export async function initializeOddsRelayG3Import(
   const previousPlan = await readPreviousOddsRelayPlan(db, ownerId);
   const previousTokenSpend = await readPreviousOddsRelayTokenSpend(db, ownerId);
   const builtPlan = await buildPlan(db, ownerId, apiKey, now);
-  const plan = migrateOddsRelayG3PlanProgressV5(
+  const plan = migrateOddsRelayG3PlanProgressV6(
     builtPlan as unknown as Record<string, unknown>,
     previousPlan,
   ) as unknown as OddsRelayG3Plan;
