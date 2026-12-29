@@ -343,6 +343,7 @@ export default defineHandler(async (event) => {
       predictionsB,
       user.id,
       nowMs,
+      input.options.scanScope,
     );
     // MAIN, MEGA, JACKPOT and TADZIA are written in separate requests. Check against
     // previously saved active coupons and all same-day automatic coupon legs.
