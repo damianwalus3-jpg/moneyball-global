@@ -1,0 +1,842 @@
+import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
+import { getD1Environment, type D1Result } from "./d1-auth";
+import { mirrorD1MatchesToOdds, type D1OddsMirrorMatch } from "./d1-odds-match-mirror";
+import { stableOddsQuoteId } from "./d1-odds-identity";
+import { runD1StatementBatches } from "./d1-write-batches";
+import { readGlobalOwnerHistoryRows, deduplicateGlobalOwnerG3Targets, splitGlobalOwnerHistoryChronologically, isEligibleGlobalOwnerHistoryRow, type GlobalOwnerHistoryInput } from "./d1-global-owner-history-benchmark";
+import { normalizeTeamName, teamNamesMatch } from "./api-football-team-matching";
+import { ODDSRELAY_BASE_URL, fetchOddsRelayJson, oddsRelayNextCursor, oddsRelayRows, summarizeOddsRelayRegions, summarizeOddsRelaySports } from "./d1-oddsrelay";
+
+export const ODDSRELAY_G3_HISTORY_START_DAY = "2026-11-16";
+export const ODDSRELAY_G3_TOKEN_RESERVE = 2500;
+export const ODDSRELAY_G3_MAX_STEP_TOKEN_SPEND = 1000;
+export const ODDSRELAY_G3_MAX_PAGES_PER_STEP = 6;
+export const ODDSRELAY_G3_PAGE_LIMIT = 50;
+export const ODDSRELAY_G3_DATASET_PREFIX = "oddsrelay_g3_history_v1:";
+
+export interface OddsRelayG3Target {
+  id: string;
+  owner_id: string;
+  external_id: string;
+  source: string;
+  country: string;
+  competition: string;
+  gender: string;
+  home_team: string;
+  away_team: string;
+  kickoff_at: string;
+  sport_keys: string[];
+}
+
+interface OddsRelayG3Job {
+  region: string;
+  date: string;
+  sport_keys: string[];
+  targets: OddsRelayG3Target[];
+  cursor: string | null;
+  complete: boolean;
+  pages: number;
+}
+
+interface OddsRelayG3Plan {
+  version: 1;
+  owner_id: string;
+  created_at: string;
+  updated_at: string;
+  phase: "import" | "complete";
+  archive_from: string;
+  archive_to: string;
+  history_rows_total: number;
+  validation_targets_total: number;
+  holdout_targets_total: number;
+  eligible_targets_total: number;
+  targets_with_sport_keys: number;
+  targets_unmapped: number;
+  jobs: OddsRelayG3Job[];
+  job_cursor: number;
+  targets_with_quotes: string[];
+  targets_with_complete_triplets: string[];
+  stats: {
+    quote_requests: number;
+    priced_requests: number;
+    tokens_spent: number;
+    tokens_remaining: number | null;
+    pages_fetched: number;
+    events_seen: number;
+    events_matched: number;
+    unmatched_events: number;
+    ambiguous_events: number;
+    quotes_saved: number;
+    complete_bookmaker_triplets: number;
+    invalid_closing_markets: number;
+    provider_errors: number;
+  };
+  last_step_at: string | null;
+  last_step_reason: string | null;
+}
+
+type JsonRecord = Record<string, unknown>;
+
+function object(value: unknown): JsonRecord | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
+}
+
+function array(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function normalized(value: unknown): string {
+  return normalizeTeamName(value).replace(/\s+/g, " ").trim();
+}
+
+function regionSlug(value: unknown): string {
+  return normalized(value).replace(/\s+/g, "_");
+}
+
+const COUNTRY_REGION: Record<string, string> = {
+  "ghana": "gh",
+  "south africa": "za",
+  "nigeria": "ng",
+  "kenya": "ke",
+  "tanzania": "tz",
+  "united republic of tanzania": "tz",
+  "uganda": "ug",
+  "zambia": "zm",
+  "mozambique": "mz",
+  "cameroon": "cm",
+  "rwanda": "rw",
+  "senegal": "sn",
+  "democratic republic of the congo": "cd",
+  "dr congo": "cd",
+  "congo dr": "cd",
+  "ivory coast": "ci",
+  "cote d ivoire": "ci",
+  "cote divoire": "ci",
+  "malawi": "mw",
+  "australia": "au",
+  "canada": "ca",
+  "united states": "us",
+  "usa": "us",
+  "new zealand": "nz",
+};
+
+export function resolveOddsRelayG3Region(country: unknown, allowedRegions: readonly string[]): string | null {
+  const key = normalized(country);
+  const preferred = COUNTRY_REGION[key];
+  if (preferred && allowedRegions.includes(preferred)) return preferred;
+  // Do not silently route a country to an unrelated regional feed. The global
+  // region is an explicit fallback and the event still needs exact team/time/sport-key matching.
+  return allowedRegions.includes("global") ? "global" : null;
+}
+
+function competitionTokens(value: unknown): string[] {
+  return normalized(value).split(" ").filter(token =>
+    token.length > 1 && !["the", "of", "and", "football", "soccer"].includes(token),
+  );
+}
+
+export function matchOddsRelayG3SportKeys(
+  target: Pick<OddsRelayG3Target, "country" | "competition">,
+  catalog: Array<{ key: string; title: string; group: string }>,
+  region: string,
+): string[] {
+  const competition = competitionTokens(target.competition);
+  if (!competition.length) return [];
+  const countryTokens = competitionTokens(target.country);
+  const matches = catalog.filter(item => {
+    if (!item.key.startsWith("soccer")) return false;
+    const searchable = normalized(item.key.replace(/_/g, " ") + " " + item.title + " " + item.group);
+    const allCompetitionTokensPresent = competition.every(token => searchable.includes(token));
+    if (!allCompetitionTokensPresent) return false;
+    if (region !== "global") return true;
+    // In the global catalogue require the country or its official code to occur
+    // in the sport key/title/group; competition-name-only matching is too broad.
+    const countryInRecord = countryTokens.some(token => searchable.includes(token));
+    const code = COUNTRY_REGION[normalized(target.country)];
+    return countryInRecord || Boolean(code && item.key.includes("_" + code + "_"));
+  });
+  return [...new Set(matches.map(item => item.key))].sort().slice(0, 8);
+}
+
+export function oddsRelayEventMatchesG3Target(
+  event: unknown,
+  target: OddsRelayG3Target,
+  allowedSportKeys: readonly string[],
+  toleranceMs = 4 * 60 * 60 * 1000,
+): boolean {
+  const row = object(event);
+  if (!row) return false;
+  const sportKey = String(row["sport_key"] ?? "").trim();
+  if (!allowedSportKeys.includes(sportKey)) return false;
+  if (!teamNamesMatch(target.home_team, row["home_team"]) ||
+      !teamNamesMatch(target.away_team, row["away_team"])) return false;
+  const eventKickoff = Date.parse(String(row["commence_time"] ?? ""));
+  const targetKickoff = Date.parse(target.kickoff_at);
+  return Number.isFinite(eventKickoff) && Number.isFinite(targetKickoff) &&
+    Math.abs(eventKickoff - targetKickoff) <= toleranceMs;
+}
+
+export interface OddsRelayG3ClosingQuote {
+  target_id: string;
+  event_id: string;
+  sport_key: string;
+  bookmaker: string;
+  bookmaker_key: string;
+  market_key: string;
+  selection: "1" | "X" | "2";
+  selection_label: string;
+  odds: number;
+  close_at: string;
+  first_seen: string;
+  closing_batch_id: string;
+}
+
+export interface OddsRelayG3ClosingParseResult {
+  matched_targets: string[];
+  ambiguous_events: number;
+  unmatched_events: number;
+  invalid_markets: number;
+  complete_triplets: number;
+  quotes: OddsRelayG3ClosingQuote[];
+}
+
+function selectionForOddsRelayOutcome(name: unknown, target: OddsRelayG3Target): "1" | "X" | "2" | null {
+  const label = normalized(name);
+  if (!label) return null;
+  if (["draw", "the draw", "tie", "x"].includes(label)) return "X";
+  if (["home", "home win", "1"].includes(label) || teamNamesMatch(name, target.home_team)) return "1";
+  if (["away", "away win", "2"].includes(label) || teamNamesMatch(name, target.away_team)) return "2";
+  return null;
+}
+
+function minIso(values: string[]): string | null {
+  const timestamps = values.map(value => Date.parse(value)).filter(Number.isFinite);
+  return timestamps.length ? new Date(Math.min(...timestamps)).toISOString() : null;
+}
+
+/** Parse only a complete, source-timestamped bookmaker closing 1X2 triplet. */
+export function parseOddsRelayG3ClosingEvents(
+  events: unknown[],
+  targets: OddsRelayG3Target[],
+): OddsRelayG3ClosingParseResult {
+  const result: OddsRelayG3ClosingParseResult = {
+    matched_targets: [],
+    ambiguous_events: 0,
+    unmatched_events: 0,
+    invalid_markets: 0,
+    complete_triplets: 0,
+    quotes: [],
+  };
+  const matchedIds = new Set<string>();
+  for (const rawEvent of events) {
+    const event = object(rawEvent);
+    if (!event) continue;
+    const candidates = targets.filter(target =>
+      oddsRelayEventMatchesG3Target(event, target, target.sport_keys),
+    );
+    const distinctCandidates = [...new Map(candidates.map(target => [target.id, target])).values()];
+    if (distinctCandidates.length !== 1) {
+      if (distinctCandidates.length > 1) result.ambiguous_events++;
+      else result.unmatched_events++;
+      continue;
+    }
+    const target = distinctCandidates[0]!;
+    const eventId = String(event["id"] ?? "").trim();
+    const sportKey = String(event["sport_key"] ?? "").trim();
+    const kickoff = Date.parse(target.kickoff_at);
+    if (!eventId || !sportKey || !Number.isFinite(kickoff)) {
+      result.unmatched_events++;
+      continue;
+    }
+
+    let eventHasTriplet = false;
+    for (const bookmakerRaw of array(event["bookmakers"])) {
+      const bookmaker = object(bookmakerRaw);
+      if (!bookmaker) continue;
+      const bookmakerKey = String(bookmaker["key"] ?? bookmaker["id"] ?? "").trim();
+      const bookmakerTitle = String(bookmaker["title"] ?? bookmaker["name"] ?? "").trim();
+      if (!bookmakerKey || !bookmakerTitle) continue;
+      for (const marketRaw of array(bookmaker["markets"])) {
+        const market = object(marketRaw);
+        if (!market || String(market["key"] ?? "").trim().toLowerCase() !== "h2h") continue;
+        const mapped = new Map<string, { label: string; odds: number; closeAt: string; firstSeen: string }>();
+        let ambiguousSelection = false;
+        for (const outcomeRaw of array(market["outcomes"])) {
+          const outcome = object(outcomeRaw);
+          if (!outcome) continue;
+          const selection = selectionForOddsRelayOutcome(outcome["name"], target);
+          if (!selection) continue;
+          if (mapped.has(selection)) {
+            ambiguousSelection = true;
+            break;
+          }
+          const odds = Number(outcome["close_price"]);
+          const closeAt = String(outcome["close_at"] ?? "").trim();
+          const firstSeen = String(outcome["first_seen"] ?? "").trim();
+          const closeMs = Date.parse(closeAt);
+          const firstSeenMs = Date.parse(firstSeen);
+          if (!Number.isFinite(odds) || odds <= 1 || odds > 1000 ||
+              !Number.isFinite(closeMs) || closeMs > kickoff ||
+              !Number.isFinite(firstSeenMs) || firstSeenMs > kickoff) {
+            ambiguousSelection = true;
+            break;
+          }
+          mapped.set(selection, {
+            label: String(outcome["name"] ?? selection),
+            odds,
+            closeAt: new Date(closeMs).toISOString(),
+            firstSeen: new Date(firstSeenMs).toISOString(),
+          });
+        }
+        const one = mapped.get("1");
+        const draw = mapped.get("X");
+        const two = mapped.get("2");
+        if (ambiguousSelection || mapped.size !== 3 || !one || !draw || !two) {
+          result.invalid_markets++;
+          continue;
+        }
+        const closeTimes = [one, draw, two].map(item => Date.parse(item.closeAt));
+        if (Math.max(...closeTimes) - Math.min(...closeTimes) > 60 * 60 * 1000) {
+          result.invalid_markets++;
+          continue;
+        }
+        const firstSeen = minIso([one.firstSeen, draw.firstSeen, two.firstSeen]);
+        if (!firstSeen) {
+          result.invalid_markets++;
+          continue;
+        }
+        const batchId = [
+          eventId,
+          firstSeen,
+          bookmakerKey,
+          String(market["key"] ?? "h2h"),
+        ].join("|");
+        for (const [selection, quote] of [["1", one], ["X", draw], ["2", two]] as const) {
+          result.quotes.push({
+            target_id: target.id,
+            event_id: eventId,
+            sport_key: sportKey,
+            bookmaker: bookmakerTitle,
+            bookmaker_key: bookmakerKey,
+            market_key: String(market["key"] ?? "h2h"),
+            selection,
+            selection_label: quote.label,
+            odds: quote.odds,
+            close_at: quote.closeAt,
+            first_seen: firstSeen,
+            closing_batch_id: batchId,
+          });
+        }
+        eventHasTriplet = true;
+        result.complete_triplets++;
+      }
+    }
+    if (eventHasTriplet) matchedIds.add(target.id);
+    else result.invalid_markets++;
+  }
+  result.matched_targets = [...matchedIds];
+  return result;
+}
+
+function utcDayBefore(now: Date): string {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1)).toISOString().slice(0, 10);
+}
+
+function dataset(ownerId: string): string {
+  return ODDSRELAY_G3_DATASET_PREFIX + ownerId;
+}
+
+async function readPlan(db: D1DatabaseBinding, ownerId: string): Promise<OddsRelayG3Plan | null> {
+  const row = await db.prepare(
+    "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+  ).bind(dataset(ownerId)).first<{ last_id: string | null }>();
+  try {
+    const parsed: unknown = JSON.parse(String(row?.last_id ?? "null"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const plan = parsed as OddsRelayG3Plan;
+    return plan.version === 1 && plan.owner_id === ownerId ? plan : null;
+  } catch {
+    return null;
+  }
+}
+
+async function savePlan(db: D1DatabaseBinding, plan: OddsRelayG3Plan): Promise<void> {
+  plan.updated_at = new Date().toISOString();
+  const status = plan.phase === "complete" ? "complete" : "running";
+  const result = await db.prepare(
+    "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
+    "VALUES (?,?,?,?,?,?) ON CONFLICT(dataset) DO UPDATE SET last_id=excluded.last_id," +
+    "imported_rows=excluded.imported_rows,expected_rows=excluded.expected_rows,status=excluded.status,updated_at=excluded.updated_at",
+  ).bind(
+    dataset(plan.owner_id),
+    JSON.stringify(plan),
+    plan.stats.quotes_saved,
+    plan.eligible_targets_total,
+    status,
+    plan.updated_at,
+  ).run();
+  if (!result.success) throw new Error("ODDSRELAY_G3_PLAN_SAVE_FAILED");
+}
+
+async function buildPlan(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  apiKey: string,
+  now = new Date(),
+): Promise<OddsRelayG3Plan> {
+  const [regionsResponse, history] = await Promise.all([
+    fetchOddsRelayJson(apiKey, "/v2/regions"),
+    readGlobalOwnerHistoryRows(db, ownerId, "2024-01-01T00:00:00.000Z", now.toISOString()),
+  ]);
+  if (!regionsResponse.ok) throw new Error("ODDSRELAY_REGIONS_" + (regionsResponse.error_code ?? "FAILED"));
+  if (history.source_rows_truncated) throw new Error("ODDSRELAY_G3_OWNER_HISTORY_TRUNCATED");
+  const regions = summarizeOddsRelayRegions(regionsResponse.payload).map(item => item.code);
+  const canonical = deduplicateGlobalOwnerG3Targets(
+    history.rows.filter(isEligibleGlobalOwnerHistoryRow),
+  ).sort((a, b) =>
+    Date.parse(String(a.kickoff_at ?? "")) - Date.parse(String(b.kickoff_at ?? "")) ||
+    String(a.id ?? "").localeCompare(String(b.id ?? "")),
+  );
+  const split = splitGlobalOwnerHistoryChronologically(canonical);
+  const validation = split.validation;
+  const holdout = split.holdout;
+  const endDay = utcDayBefore(now);
+  const archiveTargets = [...validation, ...holdout].filter(row => {
+    const kickoff = Date.parse(String(row.kickoff_at ?? ""));
+    if (!Number.isFinite(kickoff)) return false;
+    const day = new Date(kickoff).toISOString().slice(0, 10);
+    return day >= ODDSRELAY_G3_HISTORY_START_DAY && day <= endDay;
+  });
+  const targetsWithoutRegion = archiveTargets.filter(row =>
+    !resolveOddsRelayG3Region(row.country, regions),
+  ).length;
+  const targetsByRegion = new Map<string, OddsRelayG3Target[]>();
+  for (const row of archiveTargets) {
+    const region = resolveOddsRelayG3Region(row.country, regions);
+    if (!region) continue;
+    const target: OddsRelayG3Target = {
+      id: String(row.id),
+      owner_id: ownerId,
+      external_id: String(row.external_id ?? ""),
+      source: String(row.source ?? ""),
+      country: String(row.country ?? ""),
+      competition: String(row.competition ?? ""),
+      gender: String(row.gender ?? "men"),
+      home_team: String(row.home_team ?? ""),
+      away_team: String(row.away_team ?? ""),
+      kickoff_at: new Date(String(row.kickoff_at)).toISOString(),
+      sport_keys: [],
+    };
+    const list = targetsByRegion.get(region) ?? [];
+    list.push(target);
+    targetsByRegion.set(region, list);
+  }
+
+  const catalogs = new Map<string, ReturnType<typeof summarizeOddsRelaySports>>();
+  for (const region of [...targetsByRegion.keys()].sort()) {
+    const competitionRows: ReturnType<typeof summarizeOddsRelaySports> = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const query = new URLSearchParams({ region });
+      if (cursor) query.set("cursor", cursor);
+      const response = await fetchOddsRelayJson(apiKey, "/v2/sports?" + query.toString());
+      if (!response.ok) throw new Error("ODDSRELAY_SPORTS_" + region + "_" + (response.error_code ?? "FAILED"));
+      competitionRows.push(...summarizeOddsRelaySports(response.payload));
+      cursor = oddsRelayNextCursor(response.payload);
+      pages++;
+    } while (cursor && pages < 12);
+    if (cursor) throw new Error("ODDSRELAY_SPORTS_PAGINATION_INCOMPLETE_" + region);
+    catalogs.set(region, competitionRows);
+  }
+
+  let mappedTargets = 0;
+  let unmappedTargets = targetsWithoutRegion;
+  const groupedJobs = new Map<string, OddsRelayG3Job>();
+  for (const [region, targets] of targetsByRegion) {
+    const catalog = catalogs.get(region) ?? [];
+    for (const target of targets) {
+      target.sport_keys = matchOddsRelayG3SportKeys(target, catalog, region);
+      if (!target.sport_keys.length) {
+        unmappedTargets++;
+        continue;
+      }
+      mappedTargets++;
+      const date = target.kickoff_at.slice(0, 10);
+      const key = region + "|" + date;
+      const job = groupedJobs.get(key) ?? {
+        region,
+        date,
+        sport_keys: [],
+        targets: [],
+        cursor: null,
+        complete: false,
+        pages: 0,
+      };
+      job.sport_keys = [...new Set([...job.sport_keys, ...target.sport_keys])].sort();
+      job.targets.push(target);
+      groupedJobs.set(key, job);
+    }
+  }
+
+  const jobs = [...groupedJobs.values()].sort((a, b) =>
+    a.date.localeCompare(b.date) || a.region.localeCompare(b.region),
+  );
+  const validationTargets = archiveTargets.filter(row =>
+    Date.parse(String(row.kickoff_at ?? "")) < Date.parse(String(holdout[0]?.kickoff_at ?? "9999-12-31")),
+  );
+  const holdoutStart = Date.parse(String(holdout[0]?.kickoff_at ?? "9999-12-31"));
+  const validationInArchive = validationTargets.filter(row => {
+    const day = new Date(String(row.kickoff_at)).toISOString().slice(0, 10);
+    return day >= ODDSRELAY_G3_HISTORY_START_DAY && day <= endDay;
+  }).length;
+  const holdoutInArchive = archiveTargets.length - validationInArchive;
+
+  return {
+    version: 1,
+    owner_id: ownerId,
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+    phase: jobs.length ? "import" : "complete",
+    archive_from: ODDSRELAY_G3_HISTORY_START_DAY,
+    archive_to: endDay,
+    history_rows_total: canonical.length,
+    validation_targets_total: validationInArchive,
+    holdout_targets_total: holdoutInArchive,
+    eligible_targets_total: archiveTargets.length,
+    targets_with_sport_keys: mappedTargets,
+    targets_unmapped: unmappedTargets,
+    jobs,
+    job_cursor: 0,
+    targets_with_quotes: [],
+    targets_with_complete_triplets: [],
+    stats: {
+      quote_requests: 0,
+      priced_requests: 0,
+      tokens_spent: 0,
+      tokens_remaining: null,
+      pages_fetched: 0,
+      events_seen: 0,
+      events_matched: 0,
+      unmatched_events: 0,
+      ambiguous_events: 0,
+      quotes_saved: 0,
+      complete_bookmaker_triplets: 0,
+      invalid_closing_markets: 0,
+      provider_errors: 0,
+    },
+    last_step_at: null,
+    last_step_reason: null,
+  };
+}
+
+function summary(plan: OddsRelayG3Plan, keyConfigured: boolean): Record<string, unknown> {
+  return {
+    ok: true,
+    source: "OddsRelay",
+    key_configured: keyConfigured,
+    status: plan.phase === "complete" ? "complete" : "running",
+    phase: plan.phase,
+    archive_from: plan.archive_from,
+    archive_to: plan.archive_to,
+    owner_history_fixtures: plan.history_rows_total,
+    validation_targets_in_archive: plan.validation_targets_total,
+    holdout_targets_in_archive: plan.holdout_targets_total,
+    targets_total: plan.eligible_targets_total,
+    targets_with_sport_keys: plan.targets_with_sport_keys,
+    targets_unmapped: plan.targets_unmapped,
+    jobs_total: plan.jobs.length,
+    jobs_completed: plan.jobs.filter(job => job.complete).length,
+    pages_fetched: plan.stats.pages_fetched,
+    events_seen: plan.stats.events_seen,
+    events_matched: plan.stats.events_matched,
+    unmatched_events: plan.stats.unmatched_events,
+    ambiguous_events: plan.stats.ambiguous_events,
+    quotes_saved_total: plan.stats.quotes_saved,
+    complete_bookmaker_triplets: plan.stats.complete_bookmaker_triplets,
+    targets_with_quotes: plan.targets_with_quotes.length,
+    targets_with_complete_triplets: plan.targets_with_complete_triplets.length,
+    quote_requests: plan.stats.quote_requests,
+    priced_requests: plan.stats.priced_requests,
+    tokens_spent: plan.stats.tokens_spent,
+    tokens_remaining: plan.stats.tokens_remaining,
+    last_step_at: plan.last_step_at,
+    last_step_reason: plan.last_step_reason,
+  };
+}
+
+function extractClosingEvents(payload: unknown): JsonRecord[] {
+  const root = object(payload);
+  const nested = object(root?.["data"]);
+  const rows = oddsRelayRows(payload, ["events", "data", "results", "response", "items"]);
+  if (rows.length) return rows;
+  if (Array.isArray(nested?.["events"])) {
+    return (nested["events"] as unknown[]).map(object).filter((row): row is JsonRecord => row !== null);
+  }
+  return [];
+}
+
+function buildOddsRelayQuoteRows(
+  parsed: OddsRelayG3ClosingParseResult,
+  targetsById: Map<string, OddsRelayG3Target>,
+  now: string,
+): Array<{ sql: string; values: Array<string | number | null> }> {
+  return parsed.quotes.map(quote => {
+    const target = targetsById.get(quote.target_id);
+    if (!target) throw new Error("ODDSRELAY_G3_TARGET_MISSING_AFTER_MATCH");
+    const providerFixtureIdentity = quote.event_id + "|" + quote.closing_batch_id;
+    const rawQuote = {
+      import_method: "oddsrelay_historical_closing_api",
+      source_endpoint: "GET /v2/historical/closing",
+      source_url: "https://oddsrelay.io/docs/guides/historical-odds",
+      source_region: quote.sport_key,
+      provider_region: "",
+      provider_event_id: quote.event_id,
+      provider_sport_key: quote.sport_key,
+      provider_commence_time: target.kickoff_at,
+      bookmaker_key: quote.bookmaker_key,
+      market_key: quote.market_key,
+      price_time_kind: "closing_before_kickoff",
+      closing_before_kickoff_verified: true,
+      source_cutoff: "scheduled_kickoff",
+      odds_stage: "closing",
+      closing_batch_id: quote.closing_batch_id,
+      first_seen: quote.first_seen,
+      close_at: quote.close_at,
+      close_price: quote.odds,
+      target_result_verified: true,
+      target_match_id: target.id,
+      target_country: target.country,
+      target_competition: target.competition,
+    };
+    return {
+      sql: "INSERT OR IGNORE INTO provider_odds (" +
+        "id,owner_id,match_id,provider,provider_fixture_id,bookmaker,sport,market_group_id,market_id,market_name," +
+        "selection_id,selection_label,selection_side,selection_line,selection_handicap,odds,suspended,phase," +
+        "price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection" +
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      values: [
+        "",
+        target.owner_id,
+        target.id,
+        "oddsrelay-historical",
+        providerFixtureIdentity,
+        quote.bookmaker,
+        "soccer",
+        "h2h",
+        quote.market_key,
+        "Match Winner",
+        quote.selection_label,
+        quote.selection_label,
+        quote.selection,
+        null,
+        null,
+        quote.odds,
+        0,
+        "prematch",
+        quote.close_at,
+        now,
+        now,
+        JSON.stringify(rawQuote),
+        "1X2",
+        quote.selection,
+      ],
+    };
+  });
+}
+
+async function persistOddsRelayQuotes(
+  oddsDb: D1DatabaseBinding,
+  mainTargets: OddsRelayG3Target[],
+  parsed: OddsRelayG3ClosingParseResult,
+  now: string,
+): Promise<number> {
+  const distinctTargetIds = [...new Set(parsed.quotes.map(quote => quote.target_id))];
+  const targetsById = new Map(mainTargets.map(target => [target.id, target]));
+  const mirrorRows: D1OddsMirrorMatch[] = distinctTargetIds.map(id => {
+    const target = targetsById.get(id);
+    if (!target) throw new Error("ODDSRELAY_G3_TARGET_MISSING_BEFORE_MIRROR");
+    return {
+      id: target.id,
+      owner_id: target.owner_id,
+      external_id: target.external_id || target.id,
+      source: target.source || "API-Football-Global-History",
+      competition: target.competition || null,
+      country: target.country,
+      gender: target.gender || "men",
+      home_team: target.home_team,
+      away_team: target.away_team,
+      kickoff_at: target.kickoff_at,
+      kickoff_date: target.kickoff_at.slice(0, 10),
+      status: "finished",
+    };
+  });
+  if (mirrorRows.length) await mirrorD1MatchesToOdds(oddsDb, mirrorRows, now);
+
+  const rawRows = buildOddsRelayQuoteRows(parsed, targetsById, now);
+  const statements: Array<ReturnType<D1DatabaseBinding["prepare"]>> = [];
+  for (const item of rawRows) {
+    const quoteId = await stableOddsQuoteId({
+      provider: "oddsrelay-historical",
+      fixtureId: String(item.values[4] ?? ""),
+      bookmaker: String(item.values[5] ?? ""),
+      marketGroupId: "h2h",
+      marketId: "h2h",
+      mappedMarket: "1X2",
+      mappedSelection: String(item.values[23] ?? ""),
+    });
+    item.values[0] = quoteId;
+    statements.push(oddsDb.prepare(item.sql).bind(...item.values));
+  }
+  if (statements.length) {
+    await runD1StatementBatches(oddsDb, statements, {
+      batchSize: 40,
+      pauseMs: 75,
+      operationName: "oddsrelay_g3_closing",
+    });
+  }
+  return statements.length;
+}
+
+export function summarizeOddsRelayG3ImportState(plan: OddsRelayG3Plan, keyConfigured: boolean): Record<string, unknown> {
+  return summary(plan, keyConfigured);
+}
+
+export async function readOddsRelayG3ImportState(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  keyConfigured: boolean,
+): Promise<Record<string, unknown>> {
+  const plan = await readPlan(db, ownerId);
+  return plan ? summary(plan, keyConfigured) : {
+    ok: true,
+    source: "OddsRelay",
+    key_configured: keyConfigured,
+    status: "not_started",
+    phase: "not_started",
+    note: "OddsRelay G3 importer has not been initialized.",
+  };
+}
+
+export async function initializeOddsRelayG3Import(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  apiKey: string,
+  now = new Date(),
+): Promise<Record<string, unknown>> {
+  const plan = await buildPlan(db, ownerId, apiKey, now);
+  await savePlan(db, plan);
+  return summary(plan, true);
+}
+
+export async function runOddsRelayG3ImportStep(
+  db: D1DatabaseBinding,
+  oddsDb: D1DatabaseBinding,
+  ownerId: string,
+  apiKey: string,
+  options: { now?: Date; maxPages?: number; maxTokenSpend?: number } = {},
+): Promise<Record<string, unknown>> {
+  const plan = await readPlan(db, ownerId);
+  if (!plan) return { ok: false, status: "not_started", error: "ODDSRELAY_G3_NOT_INITIALIZED" };
+  if (plan.phase === "complete") return summary(plan, true);
+  const now = options.now ?? new Date();
+  const capturedAt = now.toISOString();
+  const maxPages = Math.max(1, Math.min(ODDSRELAY_G3_MAX_PAGES_PER_STEP, options.maxPages ?? ODDSRELAY_G3_MAX_PAGES_PER_STEP));
+  const maxTokenSpend = Math.max(50, Math.min(ODDSRELAY_G3_MAX_STEP_TOKEN_SPEND, options.maxTokenSpend ?? ODDSRELAY_G3_MAX_STEP_TOKEN_SPEND));
+  let pagesThisStep = 0;
+  let spendThisStep = 0;
+  plan.last_step_reason = null;
+
+  while (pagesThisStep < maxPages && spendThisStep < maxTokenSpend && plan.job_cursor < plan.jobs.length) {
+    const job = plan.jobs[plan.job_cursor];
+    if (!job) break;
+    if (job.complete) {
+      plan.job_cursor++;
+      continue;
+    }
+    const params = new URLSearchParams({
+      region: job.region,
+      sports: job.sport_keys.join(","),
+      date: job.date,
+      markets: "h2h",
+      bookmakersOnly: "true",
+      limit: String(ODDSRELAY_G3_PAGE_LIMIT),
+    });
+    if (job.cursor) params.set("cursor", job.cursor);
+    const path = "/v2/historical/closing?" + params.toString();
+    const quote = await fetchOddsRelayJson(apiKey, path + "&quote=true");
+    plan.stats.quote_requests++;
+    if (!quote.ok) {
+      plan.stats.provider_errors++;
+      plan.last_step_reason = "QUOTE_" + (quote.error_code ?? "FAILED");
+      break;
+    }
+    const quoteRoot = object(quote.payload) ?? {};
+    const cost = Number(quoteRoot["cost"]);
+    const remaining = Number(quoteRoot["remaining"]);
+    if (!Number.isFinite(cost) || cost < 0 || !Number.isFinite(remaining)) {
+      plan.last_step_reason = "QUOTE_PRICE_OR_BALANCE_UNAVAILABLE";
+      break;
+    }
+    plan.stats.tokens_remaining = remaining;
+    if (remaining - cost < ODDSRELAY_G3_TOKEN_RESERVE) {
+      plan.last_step_reason = "TOKEN_RESERVE_PROTECTED";
+      break;
+    }
+    if (cost > maxTokenSpend - spendThisStep) {
+      plan.last_step_reason = "STEP_TOKEN_BUDGET_REACHED";
+      break;
+    }
+    const response = await fetchOddsRelayJson(apiKey, path);
+    if (!response.ok) {
+      plan.stats.provider_errors++;
+      plan.last_step_reason = response.error_code === "RATE_LIMITED"
+        ? "RATE_LIMITED_RETRY_NEXT_STEP"
+        : "CLOSING_" + (response.error_code ?? "FAILED");
+      break;
+    }
+    const events = extractClosingEvents(response.payload);
+    plan.stats.events_seen += events.length;
+    const parsed = parseOddsRelayG3ClosingEvents(events, job.targets);
+    const targetsById = new Map(job.targets.map(target => [target.id, target]));
+    const inserted = await persistOddsRelayQuotes(oddsDb, job.targets, parsed, capturedAt);
+    plan.stats.quotes_saved += inserted;
+    plan.stats.complete_bookmaker_triplets += parsed.complete_triplets;
+    plan.stats.ambiguous_events += parsed.ambiguous_events;
+    plan.stats.unmatched_events += parsed.unmatched_events;
+    plan.stats.invalid_closing_markets += parsed.invalid_markets;
+    plan.stats.events_matched += parsed.matched_targets.length;
+    for (const targetId of parsed.matched_targets) {
+      if (!plan.targets_with_quotes.includes(targetId)) plan.targets_with_quotes.push(targetId);
+      if (!plan.targets_with_complete_triplets.includes(targetId)) plan.targets_with_complete_triplets.push(targetId);
+    }
+    job.pages++;
+    plan.stats.pages_fetched++;
+    plan.stats.priced_requests++;
+    plan.stats.tokens_spent += cost;
+    spendThisStep += cost;
+    pagesThisStep++;
+    plan.stats.tokens_remaining = remaining - cost;
+    const nextCursor = oddsRelayNextCursor(response.payload);
+    job.cursor = nextCursor;
+    if (!nextCursor) {
+      job.complete = true;
+      plan.job_cursor++;
+    }
+    plan.last_step_at = capturedAt;
+    plan.last_step_reason = null;
+    // Persist each page as its own durable unit. A later timeout resumes at the
+    // next provider cursor and never replays already-accepted writes.
+    await savePlan(db, plan);
+  }
+
+  if (plan.job_cursor >= plan.jobs.length) plan.phase = "complete";
+  if (plan.phase === "complete") {
+    plan.last_step_reason = "ALL_TARGET_DAY_REGION_JOBS_COMPLETE";
+  } else if (!plan.last_step_reason) {
+    plan.last_step_reason = pagesThisStep ? "BOUNDED_STEP_COMPLETE" : "NO_PAGE_PROCESSED";
+  }
+  plan.last_step_at = capturedAt;
+  await savePlan(db, plan);
+  return summary(plan, true);
+}
