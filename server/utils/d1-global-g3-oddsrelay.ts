@@ -908,7 +908,14 @@ async function buildPlan(
     return day >= ODDSRELAY_G3_HISTORY_START_DAY && day <= endDay;
   });
 
-  const targetsByRegion = new Map<string, OddsRelayG3Target[]>();
+  const targetGroups: Array<{
+    region: string;
+    is_fallback: boolean;
+    targets: OddsRelayG3Target[];
+  }> = [];
+  const primaryTargetsByRegion = new Map<string, OddsRelayG3Target[]>();
+  const globalFallbackTargets: OddsRelayG3Target[] = [];
+
   for (const row of archiveTargets) {
     const region = resolveOddsRelayG3Region(row.country, regions);
     if (!region) continue;
@@ -927,15 +934,39 @@ async function buildPlan(
       sport_keys: [],
       provider_event_ids: [],
     };
-    const list = targetsByRegion.get(region) ?? [];
+    const list = primaryTargetsByRegion.get(region) ?? [];
     list.push(target);
-    targetsByRegion.set(region, list);
+    primaryTargetsByRegion.set(region, list);
+
+    // Every non-Global country archive gets a second, independent match pass
+    // against the bookmakers that exist only on the Global board. Keep the
+    // fallback target separate so country event IDs cannot leak into Global.
+    if (region !== "global" && regions.includes("global")) {
+      globalFallbackTargets.push({
+        ...target,
+        competition_keys: ["*"],
+        sport_keys: [],
+        provider_event_ids: [],
+      });
+    }
   }
 
-  // /v2/sports lists competition keys. Historical closing filters by sport_key,
-  // so first resolve each target through the free /v2/events/state feed.
+  for (const [region, targets] of primaryTargetsByRegion) {
+    targetGroups.push({ region, is_fallback: false, targets });
+  }
+  if (globalFallbackTargets.length) {
+    targetGroups.push({
+      region: "global",
+      is_fallback: true,
+      targets: globalFallbackTargets,
+    });
+  }
+
+  // Local catalog matching remains strict. The Global fallback uses the
+  // soccer event-state feed directly and narrows in memory by exact team
+  // order, kickoff, and competition identity.
   const catalogs = new Map<string, ReturnType<typeof summarizeOddsRelaySports>>();
-  for (const region of [...targetsByRegion.keys()].sort()) {
+  for (const region of [...new Set(targetGroups.filter(group => !group.is_fallback).map(group => group.region))].sort()) {
     const competitionRows: ReturnType<typeof summarizeOddsRelaySports> = [];
     let cursor: string | null = null;
     let pages = 0;
@@ -953,22 +984,28 @@ async function buildPlan(
   }
 
   const jobsByRegionDay = new Map<string, OddsRelayG3Job>();
-  for (const [region, targets] of targetsByRegion) {
-    const catalog = catalogs.get(region) ?? [];
-    for (const target of targets) {
-      target.competition_keys = matchOddsRelayG3SportKeys(target, catalog, region);
+  for (const group of targetGroups) {
+    const catalog = catalogs.get(group.region) ?? [];
+    for (const target of group.targets) {
+      if (!group.is_fallback) {
+        target.competition_keys = matchOddsRelayG3SportKeys(target, catalog, group.region);
+      }
       const date = target.kickoff_at.slice(0, 10);
-      const key = region + "|" + date;
+      const key = group.region + "|" + date + "|" + (group.is_fallback ? "fallback" : "primary");
       const job = jobsByRegionDay.get(key) ?? {
-        region,
+        region: group.region,
         date,
+        is_fallback: group.is_fallback,
+        fallback_targets_filtered: false,
         sport_keys: [],
         targets: [],
         cursor: null,
         complete: false,
         pages: 0,
       };
-      if (target.competition_keys.length) job.targets.push(target);
+      // Global fallback targets are identified by their exact target identity
+      // below; "*" is an internal sentinel, never sent to the provider.
+      if (group.is_fallback || target.competition_keys.length) job.targets.push(target);
       jobsByRegionDay.set(key, job);
     }
   }
@@ -977,6 +1014,7 @@ async function buildPlan(
   let discoveryEventsSeen = 0;
   let discoveryTargetLinks = 0;
   let discoveryWindowSplits = 0;
+  let globalFallbackEventsSeen = 0;
   const MAX_EVENT_STATE_PAGES = 12;
 
   // OddsRelay documents a maximum seven-day event-state listing window.
@@ -1029,16 +1067,27 @@ async function buildPlan(
     return rows;
   };
 
-  const regionJobs = new Map<string, OddsRelayG3Job[]>();
+  const groupsByRegionStage = new Map<string, {
+    region: string;
+    is_fallback: boolean;
+    jobs: OddsRelayG3Job[];
+  }>();
   for (const job of jobsByRegionDay.values()) {
-    const list = regionJobs.get(job.region) ?? [];
-    list.push(job);
-    regionJobs.set(job.region, list);
+    const region = job.region;
+    const isFallback = job.is_fallback === true;
+    const key = region + "|" + (isFallback ? "fallback" : "primary");
+    const entry = groupsByRegionStage.get(key) ?? {
+      region,
+      is_fallback: isFallback,
+      jobs: [],
+    };
+    entry.jobs.push(job);
+    groupsByRegionStage.set(key, entry);
   }
 
-  for (const [region, jobsForRegion] of regionJobs) {
+  for (const group of groupsByRegionStage.values()) {
     const jobsByWindow = new Map<string, { from: string; to: string; jobs: OddsRelayG3Job[] }>();
-    for (const job of jobsForRegion) {
+    for (const job of group.jobs) {
       const window = getOddsRelayG3EventStateWindow(job.date, ODDSRELAY_G3_HISTORY_START_DAY, endDay);
       const key = window.from + "|" + window.to;
       const current = jobsByWindow.get(key) ?? { ...window, jobs: [] };
@@ -1050,10 +1099,13 @@ async function buildPlan(
       const targets = [...new Map(
         window.jobs.flatMap(job => job.targets).map(target => [target.id, target]),
       ).values()];
-      const events = await readEventStateWindow(region, window.from, window.to);
+      const events = await readEventStateWindow(group.region, window.from, window.to);
+      if (group.is_fallback) globalFallbackEventsSeen += events.length;
+
       for (const event of events) {
-        const candidates = targets.filter(target =>
-          oddsRelayEventStateMatchesG3Target(event, target, target.competition_keys ?? []),
+        const candidates = targets.filter(target => group.is_fallback
+          ? oddsRelayGlobalFallbackEventStateMatchesG3Target(event, target)
+          : oddsRelayEventStateMatchesG3Target(event, target, target.competition_keys ?? []),
         );
         const uniqueCandidates = [...new Map(candidates.map(target => [target.id, target])).values()];
         if (uniqueCandidates.length !== 1) continue;
@@ -1075,9 +1127,9 @@ async function buildPlan(
       }
     }
 
-    // Only after every (possibly adaptively split) window in this region has
-    // completed do we prepare paid per-UTC-day closing jobs.
-    for (const job of jobsForRegion) {
+    // Only after every (possibly adaptively split) window in this region/stage
+    // has completed do we prepare paid per-UTC-day closing jobs.
+    for (const job of group.jobs) {
       job.targets = job.targets.filter(target => target.sport_keys.length > 0);
       job.sport_keys = [...new Set(job.targets.flatMap(target => target.sport_keys))].sort();
     }
@@ -1085,14 +1137,22 @@ async function buildPlan(
 
   const jobs = [...jobsByRegionDay.values()]
     .filter(job => job.targets.length > 0 && job.sport_keys.length > 0)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.region.localeCompare(b.region));
+    .sort((a, b) =>
+      Number(a.is_fallback === true) - Number(b.is_fallback === true) ||
+      a.date.localeCompare(b.date) ||
+      a.region.localeCompare(b.region),
+    );
+  const mappedTargetIds = new Set(jobs.flatMap(job => job.targets.map(target => target.id)));
+  const globalFallbackTargetIds = new Set(
+    jobs.filter(job => job.is_fallback === true).flatMap(job => job.targets.map(target => target.id)),
+  );
 
   const validationStart = Date.parse(String(holdout[0]?.kickoff_at ?? "9999-12-31"));
   const validationInArchive = archiveTargets.filter(row =>
     Date.parse(String(row.kickoff_at ?? "")) < validationStart,
   ).length;
   const holdoutInArchive = archiveTargets.length - validationInArchive;
-  const targetsWithSportKeys = jobs.reduce((sum, job) => sum + job.targets.length, 0);
+  const targetsWithSportKeys = mappedTargetIds.size;
   const targetsUnmapped = Math.max(0, archiveTargets.length - targetsWithSportKeys);
 
   return {
@@ -1109,6 +1169,7 @@ async function buildPlan(
     eligible_targets_total: archiveTargets.length,
     targets_with_sport_keys: targetsWithSportKeys,
     targets_unmapped: Math.max(0, targetsUnmapped),
+    global_fallback_targets_total: globalFallbackTargets.length,
     jobs,
     job_cursor: 0,
     targets_with_quotes: [],
@@ -1149,6 +1210,8 @@ async function buildPlan(
       discovery_events_seen: discoveryEventsSeen,
       discovery_target_links: discoveryTargetLinks,
       discovery_window_splits: discoveryWindowSplits,
+      global_fallback_targets_mapped: globalFallbackTargetIds.size,
+      global_fallback_events_seen: globalFallbackEventsSeen,
     },
     last_step_at: null,
     last_step_reason: jobs.length ? null : "NO_VERIFIED_EVENT_STATE_SPORT_KEY_MATCHES",
