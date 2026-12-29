@@ -70,7 +70,7 @@ function statusLabel(value: string) {
 
 function couponTypeLabel(value: unknown, targetLegs?: number) {
   const type = String(value ?? "").trim().toUpperCase();
-  if (type === "MEGA" && Number(targetLegs) === 1) return "MEGA · częściowy 1/3";
+  if (type === "MEGA" && Number(targetLegs) === 1) return "MEGA MINI · pojedynczy";
   return type === "TADZIA" ? "Kupony Tadzia" : type === "JACKPOT" ? "JACKPOT PRIME" : ["MAIN", "MEGA", "TEST"].includes(type) ? type : "—";
 }
 
