@@ -365,13 +365,14 @@ describe("OddsRelay GLOBAL historical importer", () => {
     });
 
     const replayNext = structuredClone(next);
-    const replayPrevious = structuredClone(previous);
-    replayPrevious.stats.closing_market_diagnostics = {
+    const replayPrevious = structuredClone(previous) as Record<string, unknown>;
+    const replayStats = replayPrevious["stats"] as Record<string, unknown>;
+    replayStats["closing_market_diagnostics"] = {
       events_with_bookmakers: 4,
       h2h_markets_with_complete_timed_triplets: 31,
     };
     const replayed = migrateOddsRelayG3PlanProgressV5(replayNext, replayPrevious);
-    const replayJobs = replayed.jobs as Array<Record<string, unknown>>;
+    const replayJobs = replayed["jobs"] as Array<Record<string, unknown>>;
     expect(replayed).toMatchObject({
       local_pages_replayed_for_parser_fix: true,
       job_cursor: 0,
