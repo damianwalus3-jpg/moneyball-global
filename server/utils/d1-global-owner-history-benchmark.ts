@@ -954,20 +954,29 @@ export function buildGlobalOwnerMarketQuoteQueries(
  * Read the bounded owner quote query list through D1 batches instead of
  * issuing one network round-trip per 40 fixture IDs.
  */
+export const GLOBAL_OWNER_MARKET_QUOTE_D1_BATCH_SIZE = 5;
+export const GLOBAL_OWNER_MARKET_QUOTE_D1_BATCH_DELAY_MS = 200;
+
 export async function readGlobalOwnerMarketQuoteRows(
   db: D1DatabaseBinding,
   queries: Array<{ sql: string; bindings: string[] }>,
 ): Promise<GlobalOwnerMarketQuoteRow[]> {
   const output: GlobalOwnerMarketQuoteRow[] = [];
   const statements = queries.map((query) => db.prepare(query.sql).bind(...query.bindings));
-  for (let offset = 0; offset < statements.length; offset += 20) {
-    const batch = statements.slice(offset, offset + 20);
+  for (let offset = 0; offset < statements.length; offset += GLOBAL_OWNER_MARKET_QUOTE_D1_BATCH_SIZE) {
+    const batch = statements.slice(offset, offset + GLOBAL_OWNER_MARKET_QUOTE_D1_BATCH_SIZE);
     const results = await db.batch(batch);
     if (results.length !== batch.length || results.some((result) => result.success !== true)) {
       throw new Error("GLOBAL_G3_MARKET_QUOTE_BATCH_FAILED");
     }
     for (const result of results) {
       output.push(...((result.results ?? []) as unknown as GlobalOwnerMarketQuoteRow[]));
+    }
+    if (offset + batch.length < statements.length) {
+      // G3 is read-only and can span thousands of historical targets. Pace
+      // small ODDS batches to stay below D1's rolling resource window without
+      // changing a single target, quote predicate or cutoff.
+      await new Promise<void>((resolve) => setTimeout(resolve, GLOBAL_OWNER_MARKET_QUOTE_D1_BATCH_DELAY_MS));
     }
   }
   return output;
