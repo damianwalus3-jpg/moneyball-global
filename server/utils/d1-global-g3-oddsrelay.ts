@@ -446,9 +446,6 @@ async function buildPlan(
     return day >= ODDSRELAY_G3_HISTORY_START_DAY && day <= endDay;
   });
 
-  const targetsWithoutRegion = archiveTargets.filter(row =>
-    !resolveOddsRelayG3Region(row.country, regions),
-  ).length;
   const targetsByRegion = new Map<string, OddsRelayG3Target[]>();
   for (const row of archiveTargets) {
     const region = resolveOddsRelayG3Region(row.country, regions);
