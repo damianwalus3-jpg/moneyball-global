@@ -116,6 +116,14 @@ Goalserve is now the primary vendor candidate for a no-cost historical-odds tria
 
 **Trial acceptance test requested before any integration:** provide Goalserve a 60-match sample list (30 chronological validation + 30 untouched holdout), with the target match IDs/competition/country/kickoff. Require one exact same-bookmaker pre-kickoff 1/X/2 triplet per target where available, timestamp semantics for opening and closing odds, historical lookback covering the required match dates, and written confirmation that the app's intended use is licensed. Run a read-only exact-fixture audit first; import only after source, timestamp, bookmaker, competition and match identity pass. Do not treat the mere presence of current-odds league coverage as proof of historical G3 coverage.
 
+
+### Goalserve technical-reference review (late 2026-12-29)
+
+- The public sample feed is a 2019 football match XML example. It includes canonical event ID, local/visitor team IDs and names, match date/time, a numeric odds timestamp (for example bookmaker-level `ts`) and a Match Winner market with separate Home/Draw/Away values per named bookmaker, including Bet365, Bwin, Betfair, Pinnacle and Unibet. This confirms a workable parsing structure but it is a sample response, not a proof of historical endpoint access for 2024–2026 matches.
+- The public Goalserve API reference at https://documentation.goalserve.com/ is a reference for the in-play REST module and uses an account-specific `{REQUEST_URL_FROM_ADMIN}` placeholder. It describes current feed fields such as event update timestamps and current event odds; it does not publicly document the historical pregame odds request URL, date parameters, retention depth or open/close semantics. Support must provide these details for the trial account.
+- The football odds sales page states historical odds with open/close values and a 14-day trial; the main website FAQ separately advertises 30 days full access. Request confirmation that the free trial includes historical odds, not only live odds, and confirm the exact duration for the Soccer Pregame Odds plan.
+- Do not use the 2019 sample timestamp as a historical price for any G3 target unless the sample is explicitly linked to the exact target fixture and returned by an approved historical endpoint. Do not invent a URL, query parameter or archive date range.
+
 ## Next safe steps
 
 1. Obtain a licensed source with exact coverage for both the chronological validation and untouched holdout target IDs (preferably through 2026-11-30), with per-bookmaker 1X2 opening/closing timestamps.
