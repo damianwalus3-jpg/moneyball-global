@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   advanceOddsRelayG3Import,
   buildOddsRelayEventStateParams,
+  diagnoseOddsRelayG3ClosingMarkets,
   diagnoseOddsRelayG3ClosingEventMatches,
   getOddsRelayG3EventStateWindow,
   isCurrentOddsRelayG3Plan,
@@ -63,6 +64,28 @@ describe("OddsRelay GLOBAL historical importer", () => {
           closing_events_matching_id_and_sport_key: 7,
           closing_events_matching_id_sport_and_teams: 5,
           closing_events_matching_full_identity: 4,
+          closing_market_diagnostics: {
+            events_with_bookmakers: 4,
+            bookmakers_seen: 5,
+            bookmakers_with_h2h: 4,
+            h2h_markets_seen: 4,
+            outcomes_seen: 12,
+            outcomes_with_recognized_selection: 12,
+            outcomes_with_valid_price: 12,
+            outcomes_with_valid_close_at: 12,
+            outcomes_with_valid_first_seen: 12,
+            outcomes_with_all_valid_fields: 12,
+            h2h_markets_with_all_1x2_selections: 4,
+            h2h_markets_with_complete_timed_triplets: 4,
+            h2h_markets_missing_selection: 0,
+            h2h_markets_duplicate_selection: 0,
+            h2h_markets_invalid_price: 0,
+            h2h_markets_invalid_close_at: 0,
+            h2h_markets_invalid_first_seen: 0,
+            h2h_markets_close_after_kickoff: 0,
+            h2h_markets_first_seen_after_kickoff: 0,
+            h2h_markets_timestamp_spread: 0,
+          },
           pages_fetched: 2,
           events_seen: 80,
           events_matched: 21,
@@ -96,6 +119,11 @@ describe("OddsRelay GLOBAL historical importer", () => {
       closing_events_matching_full_identity: 4,
       quotes_saved_total: 12,
       complete_bookmaker_triplets: 4,
+      closing_market_diagnostics: {
+        events_with_bookmakers: 4,
+        bookmakers_seen: 5,
+        h2h_markets_with_complete_timed_triplets: 4,
+      },
       tokens_spent: 150,
       tokens_remaining: 4850,
     });
@@ -328,6 +356,51 @@ describe("OddsRelay GLOBAL historical importer", () => {
     );
     expect(aliasOnly.events_with_event_id_alias).toBe(1);
     expect(aliasOnly.matching_provider_event_id).toBe(0);
+  });
+
+  it("diagnoses complete H2H closing markets and invalid close-time evidence", () => {
+    const event = {
+      id: "closing-event-1",
+      sport_key: "soccer_ghana_premier_league",
+      home_team: "Asante Kotoko FC",
+      away_team: "Hearts of Oak",
+      commence_time: target.kickoff_at,
+      bookmakers: [{
+        key: "book",
+        title: "Book",
+        markets: [{
+          key: "h2h",
+          outcomes: [
+            { name: "Asante Kotoko", close_price: 2.2, close_at: "2026-12-12T14:00:00Z", first_seen: "2026-12-12T00:00:00Z" },
+            { name: "Draw", close_price: 3.0, close_at: "2026-12-12T14:01:00Z", first_seen: "2026-12-12T00:00:00Z" },
+            { name: "Hearts of Oak", close_price: 3.3, close_at: "2026-12-12T14:00:30Z", first_seen: "2026-12-12T00:00:00Z" },
+          ],
+        }],
+      }],
+    };
+    expect(diagnoseOddsRelayG3ClosingMarkets([event], [target])).toMatchObject({
+      events_with_bookmakers: 1,
+      bookmakers_seen: 1,
+      bookmakers_with_h2h: 1,
+      h2h_markets_seen: 1,
+      outcomes_seen: 3,
+      outcomes_with_recognized_selection: 3,
+      outcomes_with_valid_price: 3,
+      outcomes_with_valid_close_at: 3,
+      outcomes_with_valid_first_seen: 3,
+      outcomes_with_all_valid_fields: 3,
+      h2h_markets_with_all_1x2_selections: 1,
+      h2h_markets_with_complete_timed_triplets: 1,
+    });
+
+    const lateClose = structuredClone(event);
+    const outcomes = lateClose.bookmakers[0]?.markets[0]?.outcomes;
+    if (!outcomes) throw new Error("Missing test closing outcomes");
+    outcomes[0]!.close_at = "2026-12-12T15:01:00Z";
+    expect(diagnoseOddsRelayG3ClosingMarkets([lateClose], [target])).toMatchObject({
+      h2h_markets_close_after_kickoff: 1,
+      h2h_markets_with_complete_timed_triplets: 0,
+    });
   });
 
   it("accepts only a complete source-timestamped pre-kickoff H2H bookmaker triplet", () => {

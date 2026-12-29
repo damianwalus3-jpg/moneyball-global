@@ -77,6 +77,7 @@ interface OddsRelayG3Plan {
     closing_events_matching_id_and_sport_key: number;
     closing_events_matching_id_sport_and_teams: number;
     closing_events_matching_full_identity: number;
+    closing_market_diagnostics: OddsRelayG3ClosingMarketDiagnostics;
     quotes_saved: number;
     complete_bookmaker_triplets: number;
     invalid_closing_markets: number;
@@ -413,6 +414,162 @@ function selectionForOddsRelayOutcome(name: unknown, target: OddsRelayG3Target):
   if (["home", "home win", "1"].includes(label) || teamNamesMatch(name, target.home_team)) return "1";
   if (["away", "away win", "2"].includes(label) || teamNamesMatch(name, target.away_team)) return "2";
   return null;
+}
+
+export interface OddsRelayG3ClosingMarketDiagnostics {
+  events_with_bookmakers: number;
+  bookmakers_seen: number;
+  bookmakers_with_h2h: number;
+  h2h_markets_seen: number;
+  outcomes_seen: number;
+  outcomes_with_recognized_selection: number;
+  outcomes_with_valid_price: number;
+  outcomes_with_valid_close_at: number;
+  outcomes_with_valid_first_seen: number;
+  outcomes_with_all_valid_fields: number;
+  h2h_markets_with_all_1x2_selections: number;
+  h2h_markets_with_complete_timed_triplets: number;
+  h2h_markets_missing_selection: number;
+  h2h_markets_duplicate_selection: number;
+  h2h_markets_invalid_price: number;
+  h2h_markets_invalid_close_at: number;
+  h2h_markets_invalid_first_seen: number;
+  h2h_markets_close_after_kickoff: number;
+  h2h_markets_first_seen_after_kickoff: number;
+  h2h_markets_timestamp_spread: number;
+}
+
+/**
+ * Aggregate-only diagnosis for events that already pass the exact provider
+ * event id, sport key, ordered team pair and kickoff identity checks.
+ * No bookmaker names, event IDs, prices or raw payloads are returned.
+ */
+export function diagnoseOddsRelayG3ClosingMarkets(
+  events: unknown[],
+  targets: OddsRelayG3Target[],
+): OddsRelayG3ClosingMarketDiagnostics {
+  const d: OddsRelayG3ClosingMarketDiagnostics = {
+    events_with_bookmakers: 0,
+    bookmakers_seen: 0,
+    bookmakers_with_h2h: 0,
+    h2h_markets_seen: 0,
+    outcomes_seen: 0,
+    outcomes_with_recognized_selection: 0,
+    outcomes_with_valid_price: 0,
+    outcomes_with_valid_close_at: 0,
+    outcomes_with_valid_first_seen: 0,
+    outcomes_with_all_valid_fields: 0,
+    h2h_markets_with_all_1x2_selections: 0,
+    h2h_markets_with_complete_timed_triplets: 0,
+    h2h_markets_missing_selection: 0,
+    h2h_markets_duplicate_selection: 0,
+    h2h_markets_invalid_price: 0,
+    h2h_markets_invalid_close_at: 0,
+    h2h_markets_invalid_first_seen: 0,
+    h2h_markets_close_after_kickoff: 0,
+    h2h_markets_first_seen_after_kickoff: 0,
+    h2h_markets_timestamp_spread: 0,
+  };
+
+  for (const rawEvent of events) {
+    const event = object(rawEvent);
+    if (!event) continue;
+    const candidates = targets.filter(target =>
+      oddsRelayEventMatchesG3Target(event, target, target.sport_keys),
+    );
+    const distinct = [...new Map(candidates.map(target => [target.id, target])).values()];
+    if (distinct.length !== 1) continue;
+
+    const target = distinct[0]!;
+    const bookmakers = array(event["bookmakers"]);
+    if (bookmakers.length) d.events_with_bookmakers++;
+    for (const rawBookmaker of bookmakers) {
+      const bookmaker = object(rawBookmaker);
+      if (!bookmaker) continue;
+      d.bookmakers_seen++;
+      const h2hMarkets = array(bookmaker["markets"]).filter(rawMarket => {
+        const market = object(rawMarket);
+        return market && String(market["key"] ?? "").trim().toLowerCase() === "h2h";
+      });
+      if (h2hMarkets.length) d.bookmakers_with_h2h++;
+      for (const rawMarket of h2hMarkets) {
+        const market = object(rawMarket);
+        if (!market) continue;
+        d.h2h_markets_seen++;
+        const outcomes = array(market["outcomes"]);
+        d.outcomes_seen += outcomes.length;
+        const mapped = new Map<string, { closeAt: number }>();
+        let duplicate = false;
+        let invalidPrice = false;
+        let invalidCloseAt = false;
+        let invalidFirstSeen = false;
+        let closeAfterKickoff = false;
+        let firstSeenAfterKickoff = false;
+        const targetKickoff = Date.parse(target.kickoff_at);
+        const providerKickoff = Date.parse(String(event["commence_time"] ?? ""));
+        const evidenceKickoff = Math.min(targetKickoff, providerKickoff);
+
+        for (const rawOutcome of outcomes) {
+          const outcome = object(rawOutcome);
+          if (!outcome) continue;
+          const selection = selectionForOddsRelayOutcome(outcome["name"], target);
+          if (!selection) continue;
+          d.outcomes_with_recognized_selection++;
+          if (mapped.has(selection)) duplicate = true;
+
+          const odds = Number(outcome["close_price"]);
+          const priceValid = Number.isFinite(odds) && odds > 1 && odds <= 1000;
+          if (priceValid) d.outcomes_with_valid_price++;
+          else invalidPrice = true;
+
+          const closeMs = Date.parse(String(outcome["close_at"] ?? ""));
+          const closeValid = Number.isFinite(closeMs);
+          if (closeValid) d.outcomes_with_valid_close_at++;
+          else invalidCloseAt = true;
+
+          const firstSeenMs = Date.parse(String(outcome["first_seen"] ?? ""));
+          const firstSeenValid = Number.isFinite(firstSeenMs);
+          if (firstSeenValid) d.outcomes_with_valid_first_seen++;
+          else invalidFirstSeen = true;
+
+          if (Number.isFinite(evidenceKickoff) && closeValid && closeMs >= evidenceKickoff) {
+            closeAfterKickoff = true;
+          }
+          if (Number.isFinite(evidenceKickoff) && firstSeenValid && firstSeenMs > evidenceKickoff) {
+            firstSeenAfterKickoff = true;
+          }
+
+          if (priceValid && closeValid && firstSeenValid &&
+              Number.isFinite(evidenceKickoff) && closeMs < evidenceKickoff &&
+              firstSeenMs <= evidenceKickoff) {
+            d.outcomes_with_all_valid_fields++;
+            if (!mapped.has(selection)) mapped.set(selection, { closeAt: closeMs });
+          }
+        }
+
+        const completeSelections = ["1", "X", "2"].every(selection => mapped.has(selection));
+        if (completeSelections) d.h2h_markets_with_all_1x2_selections++;
+        else d.h2h_markets_missing_selection++;
+        if (duplicate) d.h2h_markets_duplicate_selection++;
+        if (invalidPrice) d.h2h_markets_invalid_price++;
+        if (invalidCloseAt) d.h2h_markets_invalid_close_at++;
+        if (invalidFirstSeen) d.h2h_markets_invalid_first_seen++;
+        if (closeAfterKickoff) d.h2h_markets_close_after_kickoff++;
+        if (firstSeenAfterKickoff) d.h2h_markets_first_seen_after_kickoff++;
+
+        if (completeSelections && !duplicate && !invalidPrice && !invalidCloseAt &&
+            !invalidFirstSeen && !closeAfterKickoff && !firstSeenAfterKickoff) {
+          const closeTimes = [...mapped.values()].map(item => item.closeAt);
+          if (Math.max(...closeTimes) - Math.min(...closeTimes) > 60 * 60 * 1000) {
+            d.h2h_markets_timestamp_spread++;
+          } else {
+            d.h2h_markets_with_complete_timed_triplets++;
+          }
+        }
+      }
+    }
+  }
+  return d;
 }
 
 function minIso(values: string[]): string | null {
@@ -918,6 +1075,17 @@ async function buildPlan(
       closing_events_matching_id_and_sport_key: 0,
       closing_events_matching_id_sport_and_teams: 0,
       closing_events_matching_full_identity: 0,
+      closing_market_diagnostics: {
+        events_with_bookmakers: 0, bookmakers_seen: 0, bookmakers_with_h2h: 0,
+        h2h_markets_seen: 0, outcomes_seen: 0, outcomes_with_recognized_selection: 0,
+        outcomes_with_valid_price: 0, outcomes_with_valid_close_at: 0,
+        outcomes_with_valid_first_seen: 0, outcomes_with_all_valid_fields: 0,
+        h2h_markets_with_all_1x2_selections: 0, h2h_markets_with_complete_timed_triplets: 0,
+        h2h_markets_missing_selection: 0, h2h_markets_duplicate_selection: 0,
+        h2h_markets_invalid_price: 0, h2h_markets_invalid_close_at: 0,
+        h2h_markets_invalid_first_seen: 0, h2h_markets_close_after_kickoff: 0,
+        h2h_markets_first_seen_after_kickoff: 0, h2h_markets_timestamp_spread: 0,
+      },
       quotes_saved: 0,
       complete_bookmaker_triplets: 0,
       invalid_closing_markets: 0,
@@ -965,6 +1133,7 @@ function summary(plan: OddsRelayG3Plan, keyConfigured: boolean): Record<string, 
     closing_events_matching_id_and_sport_key: Number(plan.stats.closing_events_matching_id_and_sport_key ?? 0),
     closing_events_matching_id_sport_and_teams: Number(plan.stats.closing_events_matching_id_sport_and_teams ?? 0),
     closing_events_matching_full_identity: Number(plan.stats.closing_events_matching_full_identity ?? 0),
+    closing_market_diagnostics: plan.stats.closing_market_diagnostics ?? null,
     quotes_saved_total: plan.stats.quotes_saved,
     complete_bookmaker_triplets: plan.stats.complete_bookmaker_triplets,
     targets_with_quotes: plan.targets_with_quotes.length,
@@ -1180,6 +1349,31 @@ export function summarizeOddsRelayG3PublicHealth(
     closing_events_matching_id_and_sport_key: numeric(stats["closing_events_matching_id_and_sport_key"]),
     closing_events_matching_id_sport_and_teams: numeric(stats["closing_events_matching_id_sport_and_teams"]),
     closing_events_matching_full_identity: numeric(stats["closing_events_matching_full_identity"]),
+    closing_market_diagnostics: (() => {
+      const market = object(stats["closing_market_diagnostics"]) ?? {};
+      return {
+        events_with_bookmakers: numeric(market["events_with_bookmakers"]),
+        bookmakers_seen: numeric(market["bookmakers_seen"]),
+        bookmakers_with_h2h: numeric(market["bookmakers_with_h2h"]),
+        h2h_markets_seen: numeric(market["h2h_markets_seen"]),
+        outcomes_seen: numeric(market["outcomes_seen"]),
+        outcomes_with_recognized_selection: numeric(market["outcomes_with_recognized_selection"]),
+        outcomes_with_valid_price: numeric(market["outcomes_with_valid_price"]),
+        outcomes_with_valid_close_at: numeric(market["outcomes_with_valid_close_at"]),
+        outcomes_with_valid_first_seen: numeric(market["outcomes_with_valid_first_seen"]),
+        outcomes_with_all_valid_fields: numeric(market["outcomes_with_all_valid_fields"]),
+        h2h_markets_with_all_1x2_selections: numeric(market["h2h_markets_with_all_1x2_selections"]),
+        h2h_markets_with_complete_timed_triplets: numeric(market["h2h_markets_with_complete_timed_triplets"]),
+        h2h_markets_missing_selection: numeric(market["h2h_markets_missing_selection"]),
+        h2h_markets_duplicate_selection: numeric(market["h2h_markets_duplicate_selection"]),
+        h2h_markets_invalid_price: numeric(market["h2h_markets_invalid_price"]),
+        h2h_markets_invalid_close_at: numeric(market["h2h_markets_invalid_close_at"]),
+        h2h_markets_invalid_first_seen: numeric(market["h2h_markets_invalid_first_seen"]),
+        h2h_markets_close_after_kickoff: numeric(market["h2h_markets_close_after_kickoff"]),
+        h2h_markets_first_seen_after_kickoff: numeric(market["h2h_markets_first_seen_after_kickoff"]),
+        h2h_markets_timestamp_spread: numeric(market["h2h_markets_timestamp_spread"]),
+      };
+    })(),
     quotes_saved_total: numeric(stats["quotes_saved"] ?? row?.imported_rows),
     complete_bookmaker_triplets: numeric(stats["complete_bookmaker_triplets"]),
     tokens_spent: numeric(stats["tokens_spent"]),
@@ -1340,6 +1534,13 @@ export async function runOddsRelayG3ImportStep(
     plan.stats.closing_events_matching_id_and_sport_key = Number(plan.stats.closing_events_matching_id_and_sport_key ?? 0) + identity.matching_id_and_sport_key;
     plan.stats.closing_events_matching_id_sport_and_teams = Number(plan.stats.closing_events_matching_id_sport_and_teams ?? 0) + identity.matching_id_sport_and_teams;
     plan.stats.closing_events_matching_full_identity = Number(plan.stats.closing_events_matching_full_identity ?? 0) + identity.matching_full_identity;
+    const marketDiagnostics = diagnoseOddsRelayG3ClosingMarkets(events, job.targets);
+    const previousMarketDiagnostics = plan.stats.closing_market_diagnostics ??
+      diagnoseOddsRelayG3ClosingMarkets([], []);
+    plan.stats.closing_market_diagnostics = previousMarketDiagnostics;
+    for (const [key, value] of Object.entries(marketDiagnostics)) {
+      previousMarketDiagnostics[key as keyof OddsRelayG3ClosingMarketDiagnostics] += value;
+    }
     const parsed = parseOddsRelayG3ClosingEvents(events, job.targets);
     const targetsById = new Map(job.targets.map(target => [target.id, target]));
     const inserted = await persistOddsRelayQuotes(oddsDb, job.targets, parsed, capturedAt, job.region, job.date);
