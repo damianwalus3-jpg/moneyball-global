@@ -52,6 +52,8 @@ describe("coupon market calibration", () => {
     expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, away_history_matches: 9 })).toBe(false);
     expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, model_coverage: 54.99 })).toBe(false);
     expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, fixture_scope: "global" })).toBe(false);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, fixture_scope: "" })).toBe(false);
+    expect(hasCouponEligibleEuropeanCalibrationEvidence({ home_history_matches: 12, away_history_matches: 12, model_coverage: 75 })).toBe(false);
     expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, global_analysis_only: true })).toBe(false);
     expect(hasCouponEligibleEuropeanCalibrationEvidence({ ...valid, fixture_scope: "europe", global_analysis_only: false })).toBe(true);
     expect(hasCouponEligibleEuropeanCalibrationEvidence(null)).toBe(false);
