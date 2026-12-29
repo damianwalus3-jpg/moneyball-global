@@ -336,7 +336,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
       },
     };
     const migrated = migrateOddsRelayG3PlanProgressV5(next, previous);
-    const jobs = migrated.jobs as Array<Record<string, unknown>>;
+    const jobs = migrated["jobs"] as Array<Record<string, unknown>>;
     expect(jobs[0]).toMatchObject({
       cursor: "saved-cursor",
       complete: true,
@@ -353,7 +353,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
       targets_with_quotes: ["target-1"],
       targets_with_complete_triplets: ["target-1"],
     });
-    expect(migrated.stats).toMatchObject({
+    expect(migrated["stats"]).toMatchObject({
       tokens_spent: 2000,
       tokens_remaining: 48050,
       pages_fetched: 3,
