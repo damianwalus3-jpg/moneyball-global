@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  advanceOddsRelayG3Import,
   matchOddsRelayG3SportKeys,
   oddsRelayEventMatchesG3Target,
+  withOddsRelayG3ImportLease,
   oddsRelayEventStateMatchesG3Target,
   parseOddsRelayG3ClosingEvents,
   resolveOddsRelayG3Region,
@@ -186,3 +188,70 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(ODDSRELAY_G3_TOKEN_RESERVE).toBe(2500);
   });
 });
+
+describe("OddsRelay GLOBAL scheduled/manual import lease", () => {
+  function leaseDatabase(acquireChanges: number) {
+    const calls: Array<{ sql: string; values: unknown[] }> = [];
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            return {
+              async run() {
+                calls.push({ sql, values });
+                return { success: true, meta: { changes: sql.startsWith("INSERT") ? acquireChanges : 1 } };
+              },
+            };
+          },
+        };
+      },
+    };
+    return { db: db as never, calls };
+  }
+
+  it("serializes the lease acquisition and releases it after one operation", async () => {
+    const { db, calls } = leaseDatabase(1);
+    let operationCalls = 0;
+    const result = await withOddsRelayG3ImportLease(db, "owner-1", async () => {
+      operationCalls++;
+      return "advanced";
+    }, new Date("2026-12-29T12:00:00.000Z"));
+
+    expect(result).toEqual({ acquired: true, value: "advanced" });
+    expect(operationCalls).toBe(1);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.sql).toContain("ON CONFLICT(dataset) DO UPDATE");
+    expect(calls[0]?.sql).toContain("json_extract(moneyball_import_state.last_id,'$.lease_until')");
+    expect(calls[1]?.sql).toContain("json_extract(last_id,'$.lease_token')");
+  });
+
+  it("does not execute provider work while another process owns the lease", async () => {
+    const { db, calls } = leaseDatabase(0);
+    let operationCalls = 0;
+    const result = await withOddsRelayG3ImportLease(db, "owner-1", async () => {
+      operationCalls++;
+      return "must-not-run";
+    });
+    expect(result.acquired).toBe(false);
+    expect(operationCalls).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("returns a busy response before any OddsRelay state or provider request when the lease is held", async () => {
+    const { db, calls } = leaseDatabase(0);
+    const progress = await advanceOddsRelayG3Import(
+      db,
+      db,
+      "owner-1",
+      "test-key-not-used",
+    );
+    expect(progress).toMatchObject({
+      ok: true,
+      source: "OddsRelay",
+      status: "busy",
+      last_step_reason: "IMPORT_ALREADY_RUNNING",
+    });
+    expect(calls).toHaveLength(1);
+  });
+});
+
