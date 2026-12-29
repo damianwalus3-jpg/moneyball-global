@@ -66,6 +66,7 @@ const REQUIRED_MIGRATIONS = [
   "0030_global_public_results_archive.sql",
   "0031_auth_rate_limit_table_readiness.sql",
   "0032_provider_odds_observation_history.sql",
+  "0033_global_open_matchday_archive.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -143,7 +144,7 @@ export default defineHandler(async (event) => {
       "moneyball_device_pairing_codes", "moneyball_auth_attempts", "mb_european_archive_catalog",
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
       "mb_european_archive_standings", "api_football_forecasts", "mb_european_archive_fixture_stats",
-      "mb_global_public_results",
+      "mb_global_public_results", "mb_global_open_matchday_results", "mb_global_open_matchday_odds_reference",
     ]),
     inspectDatabase(env.PREDICTIONS_A, databaseNames.predictionsA, [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
@@ -632,6 +633,75 @@ export default defineHandler(async (event) => {
     };
   }
 
+  // Open-Matchday is a separate, non-commercial attributed GLOBAL feed.
+  // Its current bookmaker prices are reference-only because update_utc is a
+  // dataset-row update time, not an independently verified price capture time.
+  let openMatchdayGlobalArchive: Record<string, unknown> = {
+    enabled: true,
+    status: "unavailable",
+    odds_timestamp_policy: "FEED_ROW_UPDATE_NOT_PRICE_CAPTURE",
+  };
+  try {
+    const [cursor, totals, fixtures, odds, completed] = await Promise.all([
+      env.DB?.prepare(
+        "SELECT last_id,imported_rows,expected_rows,status,updated_at FROM moneyball_import_state " +
+        "WHERE dataset='open_matchday_global_archive_v1' LIMIT 1",
+      ).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS results,COUNT(DISTINCT league_key) AS leagues,COUNT(DISTINCT country) AS countries," +
+        "COUNT(DISTINCT league_key||'|'||season_label) AS league_seasons,MAX(imported_at) AS last_import_at " +
+        "FROM mb_global_open_matchday_results",
+      ).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS fixtures,COUNT(DISTINCT country) AS countries,COUNT(DISTINCT competition) AS competitions " +
+        "FROM moneyball_global_fixture_feed WHERE source='Open-Matchday'",
+      ).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS rows,COUNT(DISTINCT league_key) AS leagues,COUNT(DISTINCT bookmaker) AS bookmakers " +
+        "FROM mb_global_open_matchday_odds_reference",
+      ).first<Record<string, unknown>>(),
+      env.DB?.prepare(
+        "SELECT COUNT(*) AS complete FROM moneyball_import_state " +
+        "WHERE dataset LIKE 'open_matchday_global_archive_v1:%' AND status='complete'",
+      ).first<Record<string, unknown>>(),
+    ]);
+    const manifestSize = Number(cursor?.["expected_rows"] ?? 0);
+    openMatchdayGlobalArchive = {
+      enabled: true,
+      status: String(cursor?.["status"] ?? "not_started"),
+      dataset: "open-matchday",
+      source_name: "open-matchday contributors",
+      source_url: "https://github.com/oladeeayo/open-matchday",
+      source_terms_url: "https://github.com/oladeeayo/open-matchday/blob/master/DISCLAIMER.md",
+      source_terms: "NON_COMMERCIAL_ATTRIBUTION",
+      attribution_required: true,
+      imported_results: Number(totals?.["results"] ?? 0),
+      leagues_with_history: Number(totals?.["leagues"] ?? 0),
+      countries_with_history: Number(totals?.["countries"] ?? 0),
+      league_seasons: Number(totals?.["league_seasons"] ?? 0),
+      upcoming_fixtures_cached: Number(fixtures?.["fixtures"] ?? 0),
+      fixture_countries: Number(fixtures?.["countries"] ?? 0),
+      fixture_competitions: Number(fixtures?.["competitions"] ?? 0),
+      reference_odds_rows: Number(odds?.["rows"] ?? 0),
+      reference_odds_leagues: Number(odds?.["leagues"] ?? 0),
+      reference_bookmakers: Number(odds?.["bookmakers"] ?? 0),
+      reference_odds_are_not_provider_quotes: true,
+      odds_timestamp_policy: "FEED_ROW_UPDATE_NOT_PRICE_CAPTURE",
+      expected_leagues: manifestSize,
+      completed_leagues: Number(completed?.["complete"] ?? 0),
+      last_processed_league: cursor?.["last_id"] ?? null,
+      last_import_at: totals?.["last_import_at"] ?? null,
+      updated_at: cursor?.["updated_at"] ?? null,
+    };
+  } catch {
+    openMatchdayGlobalArchive = {
+      enabled: true,
+      status: "unavailable",
+      dataset: "open-matchday",
+      odds_timestamp_policy: "FEED_ROW_UPDATE_NOT_PRICE_CAPTURE",
+    };
+  }
+
   // This separately attributed CC BY 4.0 dataset is supplemental GLOBAL
   // match-result history; its records never enter bookmaker odds or G3 tables.
   let globalPublicResultsDataset: Record<string, unknown> = {
@@ -755,7 +825,7 @@ export default defineHandler(async (event) => {
     ...(env.API_FOOTBALL_PROXY_TOKEN ? { API_FOOTBALL_EGRESS_TOKEN: env.API_FOOTBALL_PROXY_TOKEN } : {}),
   };
   return jsonResponse({
-    release_marker: "GLOBAL_CC_BY4_RESULTS_ARCHIVE_2026-12-28_R1",
+    release_marker: "GLOBAL_OPEN_MATCHDAY_ARCHIVE_2026-12-29_R1",
     history_fk_batch_isolation: true,
     history_partial_row_recovery: true,
     ok: ready,
@@ -779,6 +849,7 @@ export default defineHandler(async (event) => {
     databases,
     openfootball_archive: openFootballArchive,
     global_public_results_dataset: globalPublicResultsDataset,
+    global_open_matchday_archive: openMatchdayGlobalArchive,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
     global_g3_apifootball_recent_history: globalG3ApiFootballRecentHistory,
     global_g3_fivedollar_community_history_import: globalG3FiveDollarHistoryImport,
