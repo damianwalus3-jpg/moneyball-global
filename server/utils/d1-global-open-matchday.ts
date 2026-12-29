@@ -71,7 +71,7 @@ export interface OpenMatchdayGlobalBatchSummary {
   errors: string[];
   source: "open-matchday";
   attribution_required: true;
-  reference_odds_timestamp_policy: "FEED_ROW_UPDATE_IS_NOT_PRICE_CAPTURE";
+  reference_odds_timestamp_policy: "FEED_ROW_UPDATE_NOT_PRICE_CAPTURE";
 }
 
 const SOURCE_KEY = "open-matchday";
