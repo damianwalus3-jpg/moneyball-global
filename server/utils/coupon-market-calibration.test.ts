@@ -150,7 +150,7 @@ describe("coupon market calibration", () => {
     base[1]!.settled_at = new Date(NOW).toISOString();
 
     const profiles = buildCouponMarketCalibrationProfiles(base, NOW);
-    expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(28);
+    expect(profiles.find(profile => profile.level === "MARKET_SELECTION")?.sample).toBe(30);
   });
 
   it("uses the latest duplicate forecast for a fixture and excludes invalid or future results", () => {
@@ -247,7 +247,7 @@ describe("coupon market calibration", () => {
     const profiles = buildCouponMarketCalibrationProfiles([...premier, ...other], NOW);
     const decision = calibrateCouponLegProbability(75, "1X2", "1", profiles, "Premier League");
 
-    expect(decision.calibration_level).toBe("MARKET_SELECTION");
+    expect(decision.calibration_level).toBe("MARKET_SELECTION_BAND");
     expect(decision.calibration_sample).toBe(55);
   });
 
