@@ -1852,15 +1852,15 @@ async function importGlobalG3ManualCsv(){
   </section>}
   {analysisDayMode==="today"&&couponGenerationReport&&couponGenerationReport.scope===scanScope&&couponGenerationReport.date===today&&<section className="surface-card mb-4 p-3 sm:p-4" aria-live="polite">
    <div className="flex flex-wrap items-start justify-between gap-2">
-    <div><div className="eyebrow text-primary">Raport generatora · {scanScope==="europe"?"EUROPA":"GLOBAL"}</div><h2 className="mt-1 font-bold">Kontrola tworzenia i zapisu kuponów</h2><p className="mt-1 text-xs text-muted-foreground">Ostatnia próba: {when(couponGenerationReport.generated_at)} · skan: {couponGenerationReport.scan_run_id??"brak ID"}</p></div>
-    <Badge variant={couponGenerationReport.error?"warning":couponGenerationReport.diagnostics.persisted_coupons>0?"success":"warning"}>{couponGenerationReport.error?"BŁĄD PRÓBY":couponGenerationReport.diagnostics.persisted_coupons>0?"ZAPIS POTWIERDZONY W D1":"BRAK NOWEGO ZAPISU"}</Badge>
+    <div><div className="eyebrow text-primary">Raport generatora · {scanScope==="europe"?"EUROPA":"GLOBAL"}</div><h2 className="mt-1 font-bold">{couponGenerationReport.preview_only?"Podgląd selekcji GLOBAL — bez zapisu":"Kontrola tworzenia i zapisu kuponów"}</h2><p className="mt-1 text-xs text-muted-foreground">Ostatnia próba: {when(couponGenerationReport.generated_at)} · skan: {couponGenerationReport.scan_run_id??"brak ID"}</p></div>
+    <Badge variant={couponGenerationReport.error?"warning":couponGenerationReport.preview_only?"outline":couponGenerationReport.diagnostics.persisted_coupons>0?"success":"warning"}>{couponGenerationReport.error?"BŁĄD PRÓBY":couponGenerationReport.preview_only?"PODGLĄD — BEZ ZAPISU":couponGenerationReport.diagnostics.persisted_coupons>0?"ZAPIS POTWIERDZONY W D1":"BRAK NOWEGO ZAPISU"}</Badge>
    </div>
    {couponGenerationReport.error&&<p className="mt-2 text-xs text-destructive">{couponGenerationReport.error}</p>}
    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
     <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">Kandydaci po bramkach</div><div className="num text-lg font-bold">{couponGenerationReport.candidates}</div></div>
     <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">Różne mecze</div><div className="num text-lg font-bold">{couponGenerationReport.uniqueMatches}</div></div>
-    <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">Kupony potwierdzone</div><div className="num text-lg font-bold">{couponGenerationReport.diagnostics.persisted_coupons}</div></div>
-    <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">Nogi potwierdzone</div><div className="num text-lg font-bold">{couponGenerationReport.diagnostics.persisted_legs}</div></div>
+    <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">{couponGenerationReport.preview_only?"Zestawy w podglądzie":"Kupony potwierdzone"}</div><div className="num text-lg font-bold">{couponGenerationReport.preview_only?couponGenerationReport.diagnostics.preview_groups.length:couponGenerationReport.diagnostics.persisted_coupons}</div></div>
+    <div className="rounded-lg border border-border p-2"><div className="text-[11px] text-muted-foreground">{couponGenerationReport.preview_only?"Typy w podglądzie":"Nogi potwierdzone"}</div><div className="num text-lg font-bold">{couponGenerationReport.preview_only?couponGenerationReport.diagnostics.preview_groups.reduce((total,group)=>total+group.legs.length,0):couponGenerationReport.diagnostics.persisted_legs}</div></div>
    </div>
    {couponGenerationReport.evidence_refresh&&<p className="mt-3 rounded-lg border border-border p-2 text-xs leading-5 text-muted-foreground">Odświeżenie dowodów D1 bez ponownego skanu: {couponGenerationReport.evidence_refresh.matches_checked} meczów · {couponGenerationReport.evidence_refresh.predictions_refreshed} prognoz odświeżonych · {couponGenerationReport.evidence_refresh.predictions_created} nowych prognoz · {couponGenerationReport.evidence_refresh.retry_quotes_available} prognoz z nowym świeżym kursem · historia gotowa: {couponGenerationReport.evidence_refresh.history_ready_matches}, zablokowana: {couponGenerationReport.evidence_refresh.history_blocked_matches} · pominięto prognozy połączone z kuponami: {couponGenerationReport.evidence_refresh.predictions_linked_to_coupons_skipped}.</p>}
    {scanScope==="europe"&&<div className="mt-3 rounded-lg border border-border p-3">
@@ -1876,6 +1876,23 @@ async function importGlobalG3ManualCsv(){
        <div className="mt-1 text-muted-foreground">{row.competition??"Liga nieznana"} · {row.market} {row.selection} · P modelu {row.model_probability_percent.toFixed(1)}% · P rynku {row.market_fair_probability_percent==null?"brak":row.market_fair_probability_percent.toFixed(1)+"%"} · przewaga {row.market_edge_percentage_points==null?"—":row.market_edge_percentage_points.toFixed(1)+" pp"}</div>
        <div className="mt-1 text-muted-foreground">{row.bookmaker??"brak bukmachera"} · kurs {fmtOdds(row.odds)} · EV modelu {row.raw_ev_percent.toFixed(2)}% · bukmacherzy {row.market_bookmaker_snapshots} · korekta {row.disagreement_haircut_percentage_points.toFixed(2)} pp</div>
       </div>)}</div>}
+   </div>}
+   {scanScope==="global"&&couponGenerationReport.preview_only&&<div className="mt-3 rounded-lg border border-border p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+     <strong className="text-xs">Wybrane zestawy · podgląd przed zapisem</strong>
+     <Badge variant="outline">BEZ ZAPISU</Badge>
+    </div>
+    <p className="mt-1 text-[11px] text-muted-foreground">To symulacja na tych samych filtrach selekcji i kursach bieżącego skanu. Nie utworzono kuponu, nogi, transakcji ani wpisu portfela. Ostateczny zapis pozostaje zablokowany przez bramki G3/G4/G6.</p>
+    {couponGenerationReport.diagnostics.preview_groups.length===0
+     ?<p className="mt-2 text-xs text-muted-foreground">Brak kompletnego zestawu. Szczegóły odrzuceń znajdują się poniżej.</p>
+     :<div className="mt-2 grid gap-2">{couponGenerationReport.diagnostics.preview_groups.map((group,index)=><div key={group.coupon_type+"-"+index} className="rounded-md bg-muted/40 p-2 text-xs">
+      <strong>{group.coupon_type} · zestaw {index+1}</strong>
+      {group.legs.map((leg,legIndex)=><div key={leg.match_id+"|"+leg.market+"|"+leg.selection} className="mt-2 border-t border-border/60 pt-2">
+       <div className="flex items-start justify-between gap-2"><span className="font-semibold">{legIndex+1}. {leg.fixture_label}</span><span className="num font-semibold">EV {leg.ev_percent.toFixed(2)}%</span></div>
+       <div className="mt-1 text-muted-foreground">{leg.competition??"Liga nieznana"} · {leg.market} {leg.selection} · P modelu {leg.model_probability_percent.toFixed(1)}% · P po kalibracji {leg.calibrated_probability_percent.toFixed(1)}%</div>
+       <div className="mt-1 text-muted-foreground">{leg.bookmaker??"brak bukmachera"} · świeży kurs {fmtOdds(leg.odds)}</div>
+      </div>)}
+     </div>)}</div>}
    </div>}
    {scanScope==="global"&&<div className="mt-3 rounded-lg border border-border p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
