@@ -859,6 +859,124 @@ async function readPreviousOddsRelayTokenSpend(
   }
 }
 
+async function readPreviousOddsRelayPlan(
+  db: D1DatabaseBinding,
+  ownerId: string,
+): Promise<JsonRecord | null> {
+  const row = await db.prepare(
+    "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+  ).bind(dataset(ownerId)).first<{ last_id: string | null }>();
+  try {
+    const parsed: unknown = JSON.parse(String(row?.last_id ?? "null"));
+    const plan = object(parsed);
+    return plan?.["owner_id"] === ownerId ? plan : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Carry forward already-paid local closing pages when rebuilding a v4 plan
+ * with the extra Global pass. A job is resumed only when its target IDs and
+ * actual sport keys are byte-for-byte the same, so a cursor can never be
+ * applied to a different provider query.
+ */
+export function migrateOddsRelayG3PlanProgressV5<T extends Record<string, unknown>>(
+  next: T,
+  previousValue: unknown,
+): T {
+  const previous = object(previousValue);
+  if (!previous || previous["version"] !== 4 || previous["owner_id"] !== next["owner_id"]) {
+    return next;
+  }
+
+  const nextJobs = array(next["jobs"]).map(object).filter((job): job is JsonRecord => job !== null);
+  const oldJobs = array(previous["jobs"]).map(object).filter((job): job is JsonRecord => job !== null);
+  const oldByKey = new Map<string, JsonRecord>();
+  for (const job of oldJobs) {
+    const key = String(job["region"] ?? "") + "|" + String(job["date"] ?? "");
+    oldByKey.set(key, job);
+  }
+
+  for (const job of nextJobs) {
+    if (job["is_fallback"] === true) continue;
+    const key = String(job["region"] ?? "") + "|" + String(job["date"] ?? "");
+    const old = oldByKey.get(key);
+    if (!old || old["is_fallback"] === true) continue;
+    const ids = (value: unknown) => array(value).map(item => String(object(item)?.["id"] ?? ""));
+    const nextIds = ids(job["targets"]).sort();
+    const oldIds = ids(old["targets"]).sort();
+    const nextSports = array(job["sport_keys"]).map(String).sort();
+    const oldSports = array(old["sport_keys"]).map(String).sort();
+    if (nextIds.length !== oldIds.length ||
+        nextIds.some((id, index) => id !== oldIds[index]) ||
+        nextSports.length !== oldSports.length ||
+        nextSports.some((sport, index) => sport !== oldSports[index])) continue;
+    job["cursor"] = typeof old["cursor"] === "string" ? old["cursor"] : null;
+    job["complete"] = old["complete"] === true;
+    job["pages"] = Math.max(0, Number(old["pages"] ?? 0));
+  }
+
+  const oldStats = object(previous["stats"]) ?? {};
+  const nextStats = object(next["stats"]) ?? {};
+  const numeric = (value: unknown) => {
+    const n = Number(value ?? 0);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  const additiveKeys = [
+    "quote_requests", "priced_requests", "pages_fetched", "events_seen",
+    "events_matched", "unmatched_events", "ambiguous_events",
+    "closing_events_with_id", "closing_events_with_event_id_alias",
+    "closing_events_with_sport_key", "closing_events_matching_provider_event_id",
+    "closing_events_matching_id_and_sport_key",
+    "closing_events_matching_id_sport_and_teams",
+    "closing_events_matching_full_identity", "quotes_saved",
+    "complete_bookmaker_triplets", "invalid_closing_markets", "provider_errors",
+  ];
+  for (const key of additiveKeys) nextStats[key] = numeric(oldStats[key]) + numeric(nextStats[key]);
+  for (const key of ["tokens_spent", "tokens_remaining"] as const) {
+    if (oldStats[key] != null) {
+      nextStats[key] = key === "tokens_spent"
+        ? Math.max(numeric(oldStats[key]), numeric(nextStats[key]))
+        : numeric(oldStats[key]);
+    }
+  }
+
+  // Free discovery is rerun to build the new Global fallback; retain the
+  // historical counters and add this new pass rather than hiding its work.
+  for (const key of [
+    "discovery_requests", "discovery_events_seen",
+    "discovery_target_links", "discovery_window_splits",
+  ]) {
+    nextStats[key] = numeric(oldStats[key]) + numeric(nextStats[key]);
+  }
+  for (const key of ["global_fallback_targets_mapped", "global_fallback_events_seen"]) {
+    nextStats[key] = numeric(nextStats[key]);
+  }
+
+  const oldMarket = object(oldStats["closing_market_diagnostics"]) ?? {};
+  const nextMarket = object(nextStats["closing_market_diagnostics"]) ?? {};
+  const market: JsonRecord = {};
+  for (const key of new Set([...Object.keys(oldMarket), ...Object.keys(nextMarket)])) {
+    market[key] = numeric(oldMarket[key]) + numeric(nextMarket[key]);
+  }
+  nextStats["closing_market_diagnostics"] = market;
+  next["stats"] = nextStats;
+
+  const oldQuotes = array(previous["targets_with_quotes"]).filter((value): value is string => typeof value === "string");
+  const oldTriplets = array(previous["targets_with_complete_triplets"]).filter((value): value is string => typeof value === "string");
+  next["targets_with_quotes"] = [...new Set([...oldQuotes, ...array(next["targets_with_quotes"]).filter((value): value is string => typeof value === "string")])];
+  next["targets_with_complete_triplets"] = [...new Set([...oldTriplets, ...array(next["targets_with_complete_triplets"]).filter((value): value is string => typeof value === "string")])];
+
+  const firstIncomplete = nextJobs.findIndex(job => job["complete"] !== true);
+  const nextCursor = firstIncomplete < 0 ? nextJobs.length : firstIncomplete;
+  next["job_cursor"] = nextCursor;
+  next["phase"] = nextCursor >= nextJobs.length ? "complete" : "import";
+  if (typeof previous["last_step_at"] === "string") next["last_step_at"] = previous["last_step_at"];
+  if (typeof previous["last_step_reason"] === "string") next["last_step_reason"] = previous["last_step_reason"];
+  return next;
+}
+
 async function savePlan(db: D1DatabaseBinding, plan: OddsRelayG3Plan): Promise<void> {
   plan.updated_at = new Date().toISOString();
   const status = plan.phase === "complete" ? "complete" : "running";
@@ -1233,6 +1351,11 @@ function summary(plan: OddsRelayG3Plan, keyConfigured: boolean): Record<string, 
     targets_total: plan.eligible_targets_total,
     targets_with_sport_keys: plan.targets_with_sport_keys,
     targets_unmapped: plan.targets_unmapped,
+    global_fallback_targets_total: plan.global_fallback_targets_total,
+    global_fallback_targets_mapped: plan.stats.global_fallback_targets_mapped,
+    global_fallback_jobs_total: plan.jobs.filter(job => job.is_fallback === true).length,
+    global_fallback_jobs_completed: plan.jobs.filter(job => job.is_fallback === true && job.complete).length,
+    global_fallback_events_seen: plan.stats.global_fallback_events_seen,
     jobs_total: plan.jobs.length,
     jobs_completed: plan.jobs.filter(job => job.complete).length,
     discovery_requests: plan.stats.discovery_requests,
@@ -1449,6 +1572,13 @@ export function summarizeOddsRelayG3PublicHealth(
     holdout_targets_in_archive: numeric(plan["holdout_targets_total"]),
     targets_with_sport_keys: numeric(plan["targets_with_sport_keys"]),
     targets_unmapped: numeric(plan["targets_unmapped"]),
+    global_fallback_targets_total: numeric(plan["global_fallback_targets_total"]),
+    global_fallback_targets_mapped: numeric(stats["global_fallback_targets_mapped"]),
+    global_fallback_jobs_total: jobs.filter(job => object(job)?.["is_fallback"] === true).length,
+    global_fallback_jobs_completed: jobs.filter(job =>
+      object(job)?.["is_fallback"] === true && object(job)?.["complete"] === true,
+    ).length,
+    global_fallback_events_seen: numeric(stats["global_fallback_events_seen"]),
     jobs_total: jobs.length,
     jobs_completed: jobs.filter(job => object(job)?.["complete"] === true).length,
     discovery_requests: numeric(stats["discovery_requests"]),
@@ -1568,9 +1698,14 @@ export async function initializeOddsRelayG3Import(
   apiKey: string,
   now = new Date(),
 ): Promise<Record<string, unknown>> {
+  const previousPlan = await readPreviousOddsRelayPlan(db, ownerId);
   const previousTokenSpend = await readPreviousOddsRelayTokenSpend(db, ownerId);
-  const plan = await buildPlan(db, ownerId, apiKey, now);
-  // Preserve already charged pages when upgrading an earlier importer plan.
+  const builtPlan = await buildPlan(db, ownerId, apiKey, now);
+  const plan = migrateOddsRelayG3PlanProgressV5(
+    builtPlan as unknown as Record<string, unknown>,
+    previousPlan,
+  ) as unknown as OddsRelayG3Plan;
+  // Preserve already charged pages even when the previous plan predates v5.
   plan.stats.tokens_spent = Math.max(plan.stats.tokens_spent, previousTokenSpend);
   await savePlan(db, plan);
   return summary(plan, true);
