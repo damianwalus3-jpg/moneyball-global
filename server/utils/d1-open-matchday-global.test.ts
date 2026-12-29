@@ -192,7 +192,7 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
       values.includes("https://github.com/oladeeayo/open-matchday/blob/master/DISCLAIMER.md"))).toBe(true);
   });
 
-  it("advances the durable queue cursor to the last league imported in a batch", async () => {
+  it("advances the durable queue cursor to the last league visited in a batch, including failed feeds", async () => {
     const boundCalls: unknown[][] = [];
     const db = {
       prepare(_sql: string) {
@@ -211,35 +211,18 @@ describe("Open-Matchday GLOBAL private non-commercial import", () => {
         return statements.map(() => ({ success: true }));
       },
     };
-    const resultsCsv = [
-      "gw,date,time,home,away,ft_home,ft_away,ft_result,ht_home,ht_away,source",
-      "4,2026-09-10,20:00,Club A,Club B,2,1,H,1,0,soccerway",
-    ].join("\n");
-    const fixturesCsv = [
-      "gw,date,time,home,away",
-      "19,2026-12-30,17:00,Club A,Club B",
-    ].join("\n");
-    const emptyOddsCsv = [
-      "match_id,event_id,bookmaker,home,draw,away,home_open,draw_open,away_open",
-    ].join("\n");
-    const fetcher: typeof fetch = async input => {
-      const url = String(input);
-      if (url.endsWith("/results_2627.csv")) return new Response(resultsCsv, { status: 200 });
-      if (url.endsWith("/fixtures_2627.csv")) return new Response(fixturesCsv, { status: 200 });
-      if (url.endsWith("/odds_fixtures_2627.csv")) {
-        return new Response("gw,date,time,home,away,match_id,event_id,kickoff_utc,n_books,home_odds,draw_odds,away_odds,btts_yes,over25,over25_book,update_utc", { status: 200 });
-      }
-      if (url.endsWith("/odds_1x2_2627.csv")) return new Response(emptyOddsCsv, { status: 200 });
-      return new Response("", { status: 404 });
-    };
-
+    // Empty source payloads intentionally fail the league import. The queue
+    // must still record the second folder it visited, so the next scheduled
+    // batch does not replay the already-attempted prefix.
+    const fetcher: typeof fetch = async () => new Response("", { status: 200 });
     const result = await runD1OpenMatchdayGlobalBatch(
       { DB: db } as never,
       new Date("2026-12-29T08:00:00.000Z"),
       fetcher,
       2,
     );
-    expect(result.leagues_imported).toBe(2);
+    expect(result.leagues_checked).toBe(2);
+    expect(result.errors).toHaveLength(2);
     const aggregateCursor = boundCalls.filter(values =>
       values[0] === "openmatchday_global_2026_27_v1",
     ).at(-1);
