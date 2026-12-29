@@ -380,6 +380,7 @@ export function parseOpenMatchdayGlobalFixtures(
       odds_fixtures_source_url: exactOddsFixture ? oddsFixturesUrl : null,
       odds_source_url: namedQuotes.length ? oddsUrl : null,
       odds_update_utc: updateFresh ? new Date(updateMs).toISOString() : null,
+      odds_event_id: exactOddsFixture?.event_id ?? null,
       odds_status: namedQuotes.length ? "FRESH_NAMED_BOOKMAKER_1X2" : "NO_FRESH_NAMED_BOOKMAKER_ODDS",
       odds_quotes: namedQuotes,
     });
