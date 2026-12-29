@@ -291,7 +291,28 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender FROM matches WHERE source='API-Football' AND external_id GLOB '[0-9]*' AND kickoff_at <= '2026-12-24T12:00:00.000Z' AND kickoff_at >= '2026-12-17T00:00:00.000Z' AND lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (SELECT 1 FROM match_results mr WHERE mr.owner_id=matches.owner_id AND mr.match_id=matches.id AND mr.verified=1) ORDER BY kickoff_at ASC,id ASC LIMIT 120 OFFSET 0" --json)"
+          plan_file="$(mktemp)"
+          error_file="$(mktemp)"
+          plan=""
+          for attempt in 1 2 3; do
+            if bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT id, owner_id, external_id, source, home_team, away_team, kickoff_at, status, country, competition, league, gender FROM matches WHERE source='API-Football' AND external_id GLOB '[0-9]*' AND kickoff_at <= '2026-12-24T12:00:00.000Z' AND kickoff_at >= '2026-12-17T00:00:00.000Z' AND lower(status) NOT IN ('postponed','cancelled','abandoned') AND NOT EXISTS (SELECT 1 FROM match_results mr WHERE mr.owner_id=matches.owner_id AND mr.match_id=matches.id AND mr.verified=1) ORDER BY kickoff_at ASC,id ASC LIMIT 120 OFFSET 0" --json >"$plan_file" 2>"$error_file"; then
+              plan="$(cat "$plan_file")"
+              break
+            fi
+            status=$?
+            echo "D1 scheduled-result EXPLAIN attempt $attempt failed (exit $status)."
+            if [[ -s "$error_file" ]]; then cat "$error_file"; fi
+            if [[ -s "$plan_file" ]]; then cat "$plan_file"; fi
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "D1 scheduled-result EXPLAIN failed after three bounded read-only attempts."
+              exit "$status"
+            fi
+            sleep $((attempt * 3))
+          done
+          if [[ -z "$plan" ]]; then
+            echo "D1 scheduled-result EXPLAIN returned an empty response."
+            exit 1
+          fi
           printf '%s\n' "$plan"
           D1_DUE_QUEUE_INDEX_PLAN="$plan" python - <<'PY'
           import json, os
@@ -331,7 +352,28 @@ jobs:
                 global) scope_predicate="AND json_valid(data_coverage)=1 AND lower(COALESCE(json_extract(data_coverage, '$.global_analysis_only'),'false'))='true' AND lower(COALESCE(json_extract(data_coverage, '$.fixture_scope'),''))='global'" ;;
               esac
               sql="EXPLAIN QUERY PLAN SELECT COUNT(DISTINCT match_id) AS count FROM predictions WHERE lower(COALESCE(settlement_status,'pending')) IN ('pending','open','in_play') AND match_id IS NOT NULL $scope_predicate"
-              plan="$(bunx wrangler d1 execute "$database" --remote --command "$sql" --json)"
+              plan_file="$(mktemp)"
+              error_file="$(mktemp)"
+              plan=""
+              for attempt in 1 2 3; do
+                if bunx wrangler d1 execute "$database" --remote --command "$sql" --json >"$plan_file" 2>"$error_file"; then
+                  plan="$(cat "$plan_file")"
+                  break
+                fi
+                status=$?
+                echo "D1 pending-prediction EXPLAIN $database/$scope attempt $attempt failed (exit $status)."
+                if [[ -s "$error_file" ]]; then cat "$error_file"; fi
+                if [[ -s "$plan_file" ]]; then cat "$plan_file"; fi
+                if [[ "$attempt" -eq 3 ]]; then
+                  echo "D1 pending-prediction EXPLAIN failed after three bounded read-only attempts."
+                  exit "$status"
+                fi
+                sleep $((attempt * 3))
+              done
+              if [[ -z "$plan" ]]; then
+                echo "D1 pending-prediction EXPLAIN returned an empty response for $database/$scope."
+                exit 1
+              fi
               printf '%s\n' "$plan"
               D1_PENDING_PREDICTION_PLAN="$plan" python - "$database" "$scope" <<'PY'
           import json, os, re, sys
