@@ -5,11 +5,12 @@ import {
   diagnoseOddsRelayG3ClosingMarkets,
   diagnoseOddsRelayG3ClosingEventMatches,
   filterOddsRelayGlobalFallbackTargets,
+  getOddsRelayG3TargetRegionAssignment,
   getOddsRelayG3EventStateWindow,
   isCurrentOddsRelayG3Plan,
   splitOddsRelayG3EventStateWindow,
   matchOddsRelayG3SportKeys,
-  migrateOddsRelayG3PlanProgressV5,
+  migrateOddsRelayG3PlanProgressV6,
   ODDSRELAY_G3_PLAN_VERSION,
   oddsRelayEventMatchesG3Target,
   oddsRelayGlobalFallbackEventStateMatchesG3Target,
@@ -43,7 +44,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
       imported_rows: 12,
       updated_at: "2026-12-29T16:30:00.000Z",
       last_id: JSON.stringify({
-        version: 5,
+        version: 6,
         owner_id: "owner-secret",
         phase: "import",
         archive_from: "2026-11-16",
@@ -110,7 +111,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(current).toMatchObject({
       status: "running",
       phase: "import",
-      plan_version: 5,
+      plan_version: 6,
       plan_current: true,
       targets_total: 525,
       jobs_total: 2,
@@ -162,7 +163,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
   });
 
   it("rebuilds plans created before the corrected OddsRelay event-state mapping", () => {
-    expect(ODDSRELAY_G3_PLAN_VERSION).toBe(5);
+    expect(ODDSRELAY_G3_PLAN_VERSION).toBe(6);
     expect(isCurrentOddsRelayG3Plan({
       version: 2,
       owner_id: "owner-1",
@@ -182,12 +183,36 @@ describe("OddsRelay GLOBAL historical importer", () => {
       version: 5,
       owner_id: "owner-1",
       phase: "import",
+    }, "owner-1")).toBe(false);
+    expect(isCurrentOddsRelayG3Plan({
+      version: 6,
+      owner_id: "owner-1",
+      phase: "import",
     }, "owner-1")).toBe(true);
     expect(isCurrentOddsRelayG3Plan({
-      version: 5,
+      version: 6,
       owner_id: "another-owner",
       phase: "import",
     }, "owner-1")).toBe(false);
+  });
+
+  it("routes countries without a supported local OddsRelay region to the Global fallback", () => {
+    expect(getOddsRelayG3TargetRegionAssignment("Libya", ["global", "gh"])).toEqual({
+      primary_region: null,
+      use_global_fallback: true,
+    });
+    expect(getOddsRelayG3TargetRegionAssignment("Ghana", ["global", "gh"])).toEqual({
+      primary_region: "gh",
+      use_global_fallback: true,
+    });
+    expect(getOddsRelayG3TargetRegionAssignment("France", ["global", "gh"])).toEqual({
+      primary_region: null,
+      use_global_fallback: false,
+    });
+    expect(getOddsRelayG3TargetRegionAssignment("Egypt", ["global", "gh"])).toEqual({
+      primary_region: null,
+      use_global_fallback: false,
+    });
   });
 
   it("matches the separate Global event-state feed only by exact teams, competition and kickoff", () => {
@@ -230,9 +255,9 @@ describe("OddsRelay GLOBAL historical importer", () => {
     )).toEqual([]);
   });
 
-  it("migrates completed v4 local jobs and paid token totals into the v5 Global fallback plan", () => {
+  it("migrates v5 paid progress into v6 and safely resumes identical Global fallback jobs", () => {
     const next = {
-      version: 5,
+      version: 6,
       owner_id: "owner-1",
       phase: "import",
       job_cursor: 0,
@@ -292,7 +317,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
       },
     };
     const previous = {
-      version: 4,
+      version: 5,
       owner_id: "owner-1",
       phase: "import",
       job_cursor: 1,
@@ -335,7 +360,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
         discovery_window_splits: 1,
       },
     };
-    const migrated = migrateOddsRelayG3PlanProgressV5(next, previous);
+    const migrated = migrateOddsRelayG3PlanProgressV6(next, previous);
     const jobs = migrated["jobs"] as Array<Record<string, unknown>>;
     expect(jobs[0]).toMatchObject({
       cursor: "saved-cursor",
@@ -371,7 +396,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
       events_with_bookmakers: 4,
       h2h_markets_with_complete_timed_triplets: 31,
     };
-    const replayed = migrateOddsRelayG3PlanProgressV5(replayNext, replayPrevious);
+    const replayed = migrateOddsRelayG3PlanProgressV6(replayNext, replayPrevious);
     const replayJobs = replayed["jobs"] as Array<Record<string, unknown>>;
     expect(replayed).toMatchObject({
       local_pages_replayed_for_parser_fix: true,
