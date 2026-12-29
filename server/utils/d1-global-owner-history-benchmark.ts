@@ -197,6 +197,21 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
     "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
     "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
     "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND json_extract(o.raw_quote,'$.target_result_verified')=1 " +
+    "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_region'),''))<>'' " +
+    "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_event_id'),''))<>'' " +
+    "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_sport_key'),'')) LIKE 'soccer%' " +
+    "AND trim(coalesce(json_extract(o.raw_quote,'$.close_at'),''))<>'' " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
+  const verifiedOddsRelayClosing =
+    "lower(trim(o.provider))='oddsrelay-historical' " +
+    "AND json_extract(o.raw_quote,'$.import_method')='oddsrelay_historical_closing_api' " +
+    "AND json_extract(o.raw_quote,'$.source_endpoint')='GET /v2/historical/closing' " +
+    "AND json_extract(o.raw_quote,'$.source_url')='https://oddsrelay.io/docs/guides/historical-odds' " +
+    "AND json_extract(o.raw_quote,'$.odds_stage')='closing' " +
+    "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   const queries: Array<{ sql: string; bindings: string[] }> = [];
   for (let offset = 0; offset < rows.length; offset += 40) {
@@ -568,6 +583,21 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
     "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
     "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
     "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
+  const verifiedOddsRelayClosing =
+    "lower(trim(o.provider))='oddsrelay-historical' " +
+    "AND json_extract(o.raw_quote,'$.import_method')='oddsrelay_historical_closing_api' " +
+    "AND json_extract(o.raw_quote,'$.source_endpoint')='GET /v2/historical/closing' " +
+    "AND json_extract(o.raw_quote,'$.source_url')='https://oddsrelay.io/docs/guides/historical-odds' " +
+    "AND json_extract(o.raw_quote,'$.odds_stage')='closing' " +
+    "AND json_extract(o.raw_quote,'$.source_cutoff')='scheduled_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.price_time_kind')='closing_before_kickoff' " +
+    "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
+    "AND json_extract(o.raw_quote,'$.target_result_verified')=1 " +
+    "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_region'),''))<>'' " +
+    "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_event_id'),''))<>'' " +
+    "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_sport_key'),'')) LIKE 'soccer%' " +
+    "AND trim(coalesce(json_extract(o.raw_quote,'$.close_at'),''))<>'' " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
   const verifiedOddsRelayClosing =
     "lower(trim(o.provider))='oddsrelay-historical' " +
