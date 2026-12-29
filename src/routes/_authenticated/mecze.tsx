@@ -26,6 +26,7 @@ import { getCouponEffectiveBrusselsDay } from "@/lib/coupon-date-filter";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
 import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
+import { readBrowserBsdSportsKey, saveBrowserBsdSportsKey, clearBrowserBsdSportsKey } from "@/lib/bsd-sports-browser";
 
 export const Route=createFileRoute("/_authenticated/mecze")({
  head:()=>({meta:[{title:"Mecze i prognozy — MONEYBALL GLOBAL 2.0"}]}),
@@ -842,7 +843,10 @@ function Mecze(){
  const autoGlobalG3ApiFootballAttemptedSlot=useRef<string|null>(null);
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
+ const [bsdSportsTokenInput,setBsdSportsTokenInput]=useState("");
+ const [bsdSportsTokenSaved,setBsdSportsTokenSaved]=useState(false);
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
+ useEffect(()=>{setBsdSportsTokenSaved(Boolean(readBrowserBsdSportsKey()));},[]);
  const [europeHistoryEnabled,setEuropeHistoryEnabled]=useState(true);
  const [globalValidationRequested,setGlobalValidationRequested]=useState(false);
  const [globalG3HistoryImportProgress,setGlobalG3HistoryImportProgress]=useState<D1GlobalG3HistoricalOddsImportResponse|null>(null);
@@ -1188,6 +1192,8 @@ async function importGlobalG3ManualCsv(){
  },[runAutomaticCouponGeneration,today]);
  const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
+ const saveBsdSportsKey=()=>{try{saveBrowserBsdSportsKey(bsdSportsTokenInput);setBsdSportsTokenSaved(true);setBsdSportsTokenInput("");toast.success("Darmowy token BSD Sports zapisany tylko na tym urządzeniu.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać tokenu BSD Sports.");}};
+ const removeBsdSportsKey=()=>{clearBrowserBsdSportsKey();setBsdSportsTokenInput("");setBsdSportsTokenSaved(false);toast.success("Lokalny token BSD Sports został usunięty.");};
  const scan=useMutation({
   mutationFn:(args:{scope:"europe"|"global";includeTeamHistory:boolean;forceIndependentGlobal?:boolean;targetDate?:string})=>runD1DailyScan(args.scope,args.includeTeamHistory,args.forceIndependentGlobal??false,args.targetDate),
   onSuccess:(result:D1ScanResult)=>{
@@ -1830,6 +1836,25 @@ async function importGlobalG3ManualCsv(){
     </div>
    </div>
   </details>
+  {scanScope==="global"&&<details className="settings-disclosure mb-4" open={!bsdSportsTokenSaved}>
+   <summary>
+    <span className="min-w-0">
+     <span className="block text-sm">BSD Sports · darmowy terminarz GLOBAL · 110+ rozgrywek</span>
+     <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{bsdSportsTokenSaved?"Token zapisany lokalnie na tym urządzeniu":"Jednorazowo dodaj bezpłatny token, aby używać szerszego terminarza poza Europą"}</span>
+    </span>
+    <Badge variant={bsdSportsTokenSaved?"success":"warning"}>{bsdSportsTokenSaved?"ZAPISANY":"TOKEN WYMAGANY"}</Badge>
+   </summary>
+   <div className="space-y-3 border-t border-border p-3 sm:p-4">
+    <p className="text-xs leading-5 text-muted-foreground">BSD Sports udostępnia bezpłatny terminarz, wyniki i dane dla ponad 110 rozgrywek. Darmowy plan ma limit 7 500 zapytań dziennie. Jego kursy są wyłącznie konsensusem rynku (średnią), bez identyfikacji konkretnego bukmachera. Konsensus służy do analizy porównawczej i nigdy nie zastępuje wymaganego świeżego kursu wskazanego bukmachera ani nie odblokowuje G4.</p>
+    <a className="text-xs text-primary underline underline-offset-2" href="https://sports.bzzoiro.com/register/" target="_blank" rel="noreferrer">Załóż bezpłatne konto BSD Sports i potwierdź e-mail</a>
+    <input type="password" value={bsdSportsTokenInput} onChange={event=>setBsdSportsTokenInput(event.target.value)} placeholder="Wklej token BSD Sports z panelu konta" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
+    <div className="flex flex-wrap items-center gap-2">
+     <Button size="sm" onClick={saveBsdSportsKey} disabled={!bsdSportsTokenInput.trim()}>Zapisz token na tym urządzeniu</Button>
+     <Button size="sm" variant="outline" onClick={removeBsdSportsKey} disabled={!bsdSportsTokenSaved&&!bsdSportsTokenInput}>Usuń token</Button>
+     <span className="text-xs text-muted-foreground">{bsdSportsTokenSaved?"Token pozostaje lokalny; nie zapisujemy go w D1.":"Token nie jest jeszcze zapisany."}</span>
+    </div>
+   </div>
+  </details>}
   {scanScope==="europe"&&<section className="surface-card mb-4 p-3 sm:p-4" aria-live="polite">
    <div className="flex flex-wrap items-center justify-between gap-2">
     <div><div className="eyebrow text-primary">Audyt modelu · EUROPA</div><h2 className="mt-1 font-bold">Test chronologiczny selekcji 60/20/20</h2><p className="mt-1 text-xs text-muted-foreground">Rozdziela development, walidację i nietknięty holdout według dat meczów. Nie tworzy kuponów ani nie zmienia produkcyjnego modelu.</p></div>
