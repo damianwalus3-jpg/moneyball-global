@@ -47,11 +47,12 @@ import {
 import { brusselsDayKey } from "../../../../../src/lib/time";
 import { classifyD1ApiFootballCooldownReadError, getSafeD1ApiFootballCooldownErrorDetail } from "../../../../utils/d1-api-football-circuit-breaker";
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
+import { withD1OverloadReadRetry } from "../../../../utils/d1-safe-read";
 
 const MODEL_VERSION = "MONEYBALL D1 POISSON 1.0";
 const MODEL_RECENCY_HALF_LIFE_DAYS = 730;
 const STAKE_EUR = 5;
-const MAX_MATCH_IDS_PER_QUERY = 70;
+const MAX_MATCH_IDS_PER_QUERY = 25;
 const MAX_QUOTES_PER_MATCH_QUERY = 2000;
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
@@ -235,71 +236,60 @@ async function readPredictionRows(
   matchIds: string[],
 ): Promise<Array<PredictionRow & { storage: PredictionStore["name"] }>> {
   const output: Array<PredictionRow & { storage: PredictionStore["name"] }> = [];
-  for (let offset = 0; offset < matchIds.length; offset += MAX_MATCH_IDS_PER_QUERY) {
-    const chunk = matchIds.slice(offset, offset + MAX_MATCH_IDS_PER_QUERY);
-    if (!chunk.length) continue;
-    const placeholders = chunk.map(() => "?").join(",");
-    const results = await Promise.all(stores.map(async store => {
-      const rows = await store.db.prepare(
+  // The main DB and two prediction shards have independent resource windows,
+  // but a three-way fan-out during a recent scan can still coincide with other
+  // operational reads. Process one small chunk/store at a time; each read is
+  // idempotent and can be retried if D1 reports temporary resource pressure.
+  for (const store of stores) {
+    for (let offset = 0; offset < matchIds.length; offset += MAX_MATCH_IDS_PER_QUERY) {
+      const chunk = matchIds.slice(offset, offset + MAX_MATCH_IDS_PER_QUERY);
+      if (!chunk.length) continue;
+      const placeholders = chunk.map(() => "?").join(",");
+      const rows = await withD1OverloadReadRetry(() => store.db.prepare(
         "SELECT id,owner_id,match_id,model_version,market,selection,probability,confidence,verdict," +
           "rationale,created_at,odds,settlement_status,verified,data_source,data_coverage,rejection_reason," +
           "decision_status,source_class,prediction_type,pick,selection_status,stake,potential_return,scan_run_id " +
           "FROM predictions WHERE owner_id=? AND match_id IN (" + placeholders + ") " +
           "AND settlement_status='pending' AND verified=0 ORDER BY created_at ASC,id ASC",
-      ).bind(ownerId, ...chunk).all<Record<string, unknown>>();
-      return (rows.results ?? []).map(row => ({
-        ...row,
-        id: String(row["id"]),
-        owner_id: String(row["owner_id"]),
-        match_id: String(row["match_id"]),
-        model_version: String(row["model_version"] ?? ""),
-        market: String(row["market"] ?? ""),
-        selection: String(row["selection"] ?? "—"),
-        probability: row["probability"] == null ? null : Number(row["probability"]),
-        confidence: row["confidence"] == null ? null : String(row["confidence"]),
-        verdict: String(row["verdict"] ?? "ODRZUCONY"),
-        rejection_reason: row["rejection_reason"] == null ? null : String(row["rejection_reason"]),
-        rationale: row["rationale"] == null ? null : String(row["rationale"]),
-        created_at: String(row["created_at"] ?? ""),
-        odds: row["odds"] == null ? null : Number(row["odds"]),
-        settlement_status: String(row["settlement_status"] ?? "pending"),
-        verified: row["verified"] === true || Number(row["verified"]) === 1,
-        data_coverage: row["data_coverage"] as Record<string, unknown> | string | null,
-        data_source: row["data_source"] == null ? null : String(row["data_source"]),
-        decision_status: row["decision_status"] == null ? null : String(row["decision_status"]),
-        source_class: row["source_class"] == null ? null : String(row["source_class"]),
-        prediction_type: row["prediction_type"] == null ? null : String(row["prediction_type"]),
-        pick: row["pick"] == null ? null : String(row["pick"]),
-        selection_status: row["selection_status"] == null ? null : String(row["selection_status"]),
-        stake: row["stake"] == null ? null : Number(row["stake"]),
-        potential_return: row["potential_return"] == null ? null : Number(row["potential_return"]),
-        scan_run_id: row["scan_run_id"] == null ? null : String(row["scan_run_id"]),
-        storage: store.name,
-      })) as Array<PredictionRow & { storage: PredictionStore["name"] }>;
-    }));
-    for (const rows of results) output.push(...rows);
+      ).bind(ownerId, ...chunk).all<Record<string, unknown>>());
+      for (const row of rows.results ?? []) {
+        output.push({
+          ...row,
+          id: String(row["id"]),
+          owner_id: String(row["owner_id"]),
+          match_id: String(row["match_id"]),
+          model_version: String(row["model_version"] ?? ""),
+          market: String(row["market"] ?? ""),
+          selection: String(row["selection"] ?? "—"),
+          probability: row["probability"] == null ? null : Number(row["probability"]),
+          confidence: row["confidence"] == null ? null : String(row["confidence"]),
+          verdict: String(row["verdict"] ?? "ODRZUCONY"),
+          rejection_reason: row["rejection_reason"] == null ? null : String(row["rejection_reason"]),
+          rationale: row["rationale"] == null ? null : String(row["rationale"]),
+          created_at: String(row["created_at"] ?? ""),
+          odds: row["odds"] == null ? null : Number(row["odds"]),
+          settlement_status: String(row["settlement_status"] ?? "pending"),
+          verified: row["verified"] === true || Number(row["verified"]) === 1,
+          data_coverage: row["data_coverage"] as Record<string, unknown> | string | null,
+          data_source: row["data_source"] == null ? null : String(row["data_source"]),
+          decision_status: row["decision_status"] == null ? null : String(row["decision_status"]),
+          source_class: row["source_class"] == null ? null : String(row["source_class"]),
+          prediction_type: row["prediction_type"] == null ? null : String(row["prediction_type"]),
+          pick: row["pick"] == null ? null : String(row["pick"]),
+          selection_status: row["selection_status"] == null ? null : String(row["selection_status"]),
+          stake: row["stake"] == null ? null : Number(row["stake"]),
+          potential_return: row["potential_return"] == null ? null : Number(row["potential_return"]),
+          scan_run_id: row["scan_run_id"] == null ? null : String(row["scan_run_id"]),
+          storage: store.name,
+        } as PredictionRow & { storage: PredictionStore["name"] });
+      }
+      if (offset + chunk.length < matchIds.length) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 75));
+      }
+    }
   }
   return output;
 }
-
-async function readCouponLinkedPredictionIds(
-  db: D1DatabaseBinding,
-  ownerId: string,
-  predictionIds: string[],
-): Promise<Set<string>> {
-  const linked = new Set<string>();
-  for (let offset = 0; offset < predictionIds.length; offset += 80) {
-    const chunk = predictionIds.slice(offset, offset + 80);
-    if (!chunk.length) continue;
-    const placeholders = chunk.map(() => "?").join(",");
-    const result = await db.prepare(
-      "SELECT DISTINCT prediction_id FROM coupon_legs WHERE owner_id=? AND prediction_id IN (" + placeholders + ")",
-    ).bind(ownerId, ...chunk).all<{ prediction_id: string }>();
-    for (const row of result.results ?? []) linked.add(String(row.prediction_id));
-  }
-  return linked;
-}
-
 function predictionMarketType(market: string): string {
   return market === "DOUBLE_CHANCE" ? "DC" : market;
 }
@@ -439,7 +429,7 @@ export default defineHandler(async event => {
 
   let diagnosticStage = "SESSION_LOOKUP";
   try {
-    const user = await getSessionUser(db, request);
+    const user = await withD1OverloadReadRetry(() => getSessionUser(db, request));
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
     const body = await parseJson<Record<string, unknown>>(request);
     const scanRunId = String(body?.["scan_run_id"] ?? "").trim();
