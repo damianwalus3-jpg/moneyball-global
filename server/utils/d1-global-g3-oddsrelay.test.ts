@@ -83,6 +83,7 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(parsed.quotes).toHaveLength(3);
     expect(parsed.quotes.map(row => row.selection)).toEqual(["1", "X", "2"]);
     expect(parsed.quotes[0]?.closing_batch_id).toContain("event-1");
+    expect(parsed.quotes[0]?.provider_commence_time).toBe(target.kickoff_at);
     expect(parsed.invalid_markets).toBe(0);
   });
 
@@ -107,6 +108,23 @@ describe("OddsRelay GLOBAL historical importer", () => {
       }],
     };
     expect(parseOddsRelayG3ClosingEvents([base], [target]).quotes).toHaveLength(0);
+    const afterProviderKickoff = {
+      ...base,
+      commence_time: "2026-12-12T14:30:00Z",
+      bookmakers: [{
+        key: "book",
+        title: "Book",
+        markets: [{
+          key: "h2h",
+          outcomes: [
+            { name: target.home_team, close_price: 2.2, close_at: "2026-12-12T14:45:00Z", first_seen: "2026-12-12T12:00:00Z" },
+            { name: "Draw", close_price: 3.0, close_at: "2026-12-12T14:44:00Z", first_seen: "2026-12-12T12:00:00Z" },
+            { name: target.away_team, close_price: 3.3, close_at: "2026-12-12T14:43:00Z", first_seen: "2026-12-12T12:00:00Z" },
+          ],
+        }],
+      }],
+    };
+    expect(parseOddsRelayG3ClosingEvents([afterProviderKickoff], [target]).quotes).toHaveLength(0);
     const incomplete = structuredClone(base);
     (incomplete.bookmakers[0].markets[0].outcomes as unknown[]).pop();
     expect(parseOddsRelayG3ClosingEvents([incomplete], [target]).quotes).toHaveLength(0);
