@@ -2345,6 +2345,14 @@ export default defineHandler(async(event)=>{
           ?"SCAN_MODE=GLOBAL_WITH_INDEPENDENT_COUPON_GATES; Mecze światowe: "+matches.length+"; mecze przedmeczowe: "+fixturesAnalyzed+"; rozpoczęte/zakończone/pominięte przedmeczowo: "+globalAnalysisFixturesNotPreMatch+"; prognozy modelu: "+modelMarketsEvaluated+"; wpisy utworzone: "+globalAnalysisForecastsCreated+"; wpisy zaktualizowane: "+globalAnalysisForecastsUpdated+"; mecze z historią: "+fixturesWithModelPicks+"; bez wystarczającej historii: "+fixturesWithoutHistory+"; świeże kursy: "+quoteCount+"; kursy stron: "+oddsPagesFetched+"/"+oddsPagesTotal+"; generator GLOBAL: zamknięty do zaliczenia G3/G4/G6; API-Football: "+apiStatus
           :"Mecze: "+matches.length+"; prognozy: "+statements.length+"; zatwierdzone: "+approved+"; odrzucone: "+rejected+"; świeże kursy: "+quoteCount+"; API-Football: "+apiStatus)+
         (apiDiagnostic?"; diagnoza: "+apiDiagnostic.code+" — "+apiDiagnostic.message:"")+
+         (globalAnalysisOnly
+           ?"; Open-Matchday: fixture z nazwanymi kursami="+openMatchdayOddsStats.fixtures_with_quotes
+             +"; świeże kursy 1X2 zapisane="+openMatchdayOddsStats.quotes_saved
+             +"; snapshoty G3="+openMatchdayOddsStats.immutable_g3_snapshots_saved
+             +"; nieświeże/brak czasu="+openMatchdayOddsStats.stale_or_missing_quotes
+             +"; odrzucone ceny="+openMatchdayOddsStats.rejected_quotes
+             +(openMatchdayOddsStats.error?"; błąd importu="+openMatchdayOddsStats.error:"")
+           :"")+
         (apiAccount?"; pakiet: "+String(apiAccount.plan??"nieznany")
           +"; subskrypcja aktywna: "+String(apiAccount.subscription_active)
           +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
