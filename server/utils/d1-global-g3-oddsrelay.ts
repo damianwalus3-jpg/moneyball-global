@@ -70,6 +70,13 @@ interface OddsRelayG3Plan {
     events_matched: number;
     unmatched_events: number;
     ambiguous_events: number;
+    closing_events_with_id: number;
+    closing_events_with_event_id_alias: number;
+    closing_events_with_sport_key: number;
+    closing_events_matching_provider_event_id: number;
+    closing_events_matching_id_and_sport_key: number;
+    closing_events_matching_id_sport_and_teams: number;
+    closing_events_matching_full_identity: number;
     quotes_saved: number;
     complete_bookmaker_triplets: number;
     invalid_closing_markets: number;
@@ -301,6 +308,77 @@ export function oddsRelayEventMatchesG3Target(
   const targetKickoff = Date.parse(target.kickoff_at);
   return Number.isFinite(eventKickoff) && Number.isFinite(targetKickoff) &&
     Math.abs(eventKickoff - targetKickoff) <= toleranceMs;
+}
+
+export interface OddsRelayG3ClosingIdentityDiagnostics {
+  events_with_id: number;
+  events_with_event_id_alias: number;
+  events_with_sport_key: number;
+  matching_provider_event_id: number;
+  matching_id_and_sport_key: number;
+  matching_id_sport_and_teams: number;
+  matching_full_identity: number;
+}
+
+/**
+ * Explain which exact identity predicate prevents a historical closing row
+ * from linking to an owner target. This emits aggregate counts only.
+ */
+export function diagnoseOddsRelayG3ClosingEventMatches(
+  events: unknown[],
+  targets: OddsRelayG3Target[],
+  toleranceMs = 4 * 60 * 60 * 1000,
+): OddsRelayG3ClosingIdentityDiagnostics {
+  const result: OddsRelayG3ClosingIdentityDiagnostics = {
+    events_with_id: 0,
+    events_with_event_id_alias: 0,
+    events_with_sport_key: 0,
+    matching_provider_event_id: 0,
+    matching_id_and_sport_key: 0,
+    matching_id_sport_and_teams: 0,
+    matching_full_identity: 0,
+  };
+  for (const raw of events) {
+    const event = object(raw);
+    if (!event) continue;
+    const eventId = String(event["id"] ?? "").trim();
+    const eventIdAlias = String(event["event_id"] ?? "").trim();
+    const sportKey = String(event["sport_key"] ?? "").trim();
+    if (eventId) result.events_with_id++;
+    else if (eventIdAlias) result.events_with_event_id_alias++;
+    if (sportKey) result.events_with_sport_key++;
+
+    const ids = new Set([
+      eventId,
+      ...array(event["previous_ids"]).map(value => String(value ?? "").trim()),
+    ].filter(Boolean));
+    const idTargets = targets.filter(target =>
+      (target.provider_event_ids ?? []).some(id => ids.has(id)),
+    );
+    if (!idTargets.length) continue;
+    result.matching_provider_event_id++;
+
+    const sportTargets = idTargets.filter(target => target.sport_keys.includes(sportKey));
+    if (!sportTargets.length) continue;
+    result.matching_id_and_sport_key++;
+
+    const teamTargets = sportTargets.filter(target =>
+      teamNamesMatch(target.home_team, event["home_team"]) &&
+      teamNamesMatch(target.away_team, event["away_team"]),
+    );
+    if (!teamTargets.length) continue;
+    result.matching_id_sport_and_teams++;
+
+    const eventKickoff = Date.parse(String(event["commence_time"] ?? ""));
+    if (!Number.isFinite(eventKickoff)) continue;
+    const timeTargets = teamTargets.filter(target => {
+      const targetKickoff = Date.parse(target.kickoff_at);
+      return Number.isFinite(targetKickoff) &&
+        Math.abs(targetKickoff - eventKickoff) <= toleranceMs;
+    });
+    if (timeTargets.length) result.matching_full_identity++;
+  }
+  return result;
 }
 
 export interface OddsRelayG3ClosingQuote {
@@ -833,6 +911,13 @@ async function buildPlan(
       events_matched: 0,
       unmatched_events: 0,
       ambiguous_events: 0,
+      closing_events_with_id: 0,
+      closing_events_with_event_id_alias: 0,
+      closing_events_with_sport_key: 0,
+      closing_events_matching_provider_event_id: 0,
+      closing_events_matching_id_and_sport_key: 0,
+      closing_events_matching_id_sport_and_teams: 0,
+      closing_events_matching_full_identity: 0,
       quotes_saved: 0,
       complete_bookmaker_triplets: 0,
       invalid_closing_markets: 0,
@@ -873,6 +958,13 @@ function summary(plan: OddsRelayG3Plan, keyConfigured: boolean): Record<string, 
     events_matched: plan.stats.events_matched,
     unmatched_events: plan.stats.unmatched_events,
     ambiguous_events: plan.stats.ambiguous_events,
+    closing_events_with_id: Number(plan.stats.closing_events_with_id ?? 0),
+    closing_events_with_event_id_alias: Number(plan.stats.closing_events_with_event_id_alias ?? 0),
+    closing_events_with_sport_key: Number(plan.stats.closing_events_with_sport_key ?? 0),
+    closing_events_matching_provider_event_id: Number(plan.stats.closing_events_matching_provider_event_id ?? 0),
+    closing_events_matching_id_and_sport_key: Number(plan.stats.closing_events_matching_id_and_sport_key ?? 0),
+    closing_events_matching_id_sport_and_teams: Number(plan.stats.closing_events_matching_id_sport_and_teams ?? 0),
+    closing_events_matching_full_identity: Number(plan.stats.closing_events_matching_full_identity ?? 0),
     quotes_saved_total: plan.stats.quotes_saved,
     complete_bookmaker_triplets: plan.stats.complete_bookmaker_triplets,
     targets_with_quotes: plan.targets_with_quotes.length,
@@ -1233,6 +1325,14 @@ export async function runOddsRelayG3ImportStep(
     }
     const events = extractClosingEvents(response.payload);
     plan.stats.events_seen += events.length;
+    const identity = diagnoseOddsRelayG3ClosingEventMatches(events, job.targets);
+    plan.stats.closing_events_with_id = Number(plan.stats.closing_events_with_id ?? 0) + identity.events_with_id;
+    plan.stats.closing_events_with_event_id_alias = Number(plan.stats.closing_events_with_event_id_alias ?? 0) + identity.events_with_event_id_alias;
+    plan.stats.closing_events_with_sport_key = Number(plan.stats.closing_events_with_sport_key ?? 0) + identity.events_with_sport_key;
+    plan.stats.closing_events_matching_provider_event_id = Number(plan.stats.closing_events_matching_provider_event_id ?? 0) + identity.matching_provider_event_id;
+    plan.stats.closing_events_matching_id_and_sport_key = Number(plan.stats.closing_events_matching_id_and_sport_key ?? 0) + identity.matching_id_and_sport_key;
+    plan.stats.closing_events_matching_id_sport_and_teams = Number(plan.stats.closing_events_matching_id_sport_and_teams ?? 0) + identity.matching_id_sport_and_teams;
+    plan.stats.closing_events_matching_full_identity = Number(plan.stats.closing_events_matching_full_identity ?? 0) + identity.matching_full_identity;
     const parsed = parseOddsRelayG3ClosingEvents(events, job.targets);
     const targetsById = new Map(job.targets.map(target => [target.id, target]));
     const inserted = await persistOddsRelayQuotes(oddsDb, job.targets, parsed, capturedAt, job.region, job.date);
