@@ -320,6 +320,7 @@ export function parseOddsRelayG3ClosingEvents(
             target_id: target.id,
             event_id: eventId,
             sport_key: sportKey,
+            provider_commence_time: new Date(providerKickoff).toISOString(),
             bookmaker: bookmakerTitle,
             bookmaker_key: bookmakerKey,
             market_key: String(market["key"] ?? "h2h"),
