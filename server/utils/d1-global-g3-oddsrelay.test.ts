@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   advanceOddsRelayG3Import,
   buildOddsRelayEventStateParams,
+  diagnoseOddsRelayG3ClosingEventMatches,
   getOddsRelayG3EventStateWindow,
   isCurrentOddsRelayG3Plan,
   splitOddsRelayG3EventStateWindow,
@@ -55,6 +56,13 @@ describe("OddsRelay GLOBAL historical importer", () => {
           discovery_events_seen: 340,
           discovery_target_links: 95,
           discovery_window_splits: 3,
+          closing_events_with_id: 10,
+          closing_events_with_event_id_alias: 2,
+          closing_events_with_sport_key: 9,
+          closing_events_matching_provider_event_id: 8,
+          closing_events_matching_id_and_sport_key: 7,
+          closing_events_matching_id_sport_and_teams: 5,
+          closing_events_matching_full_identity: 4,
           pages_fetched: 2,
           events_seen: 80,
           events_matched: 21,
@@ -79,6 +87,13 @@ describe("OddsRelay GLOBAL historical importer", () => {
       jobs_completed: 1,
       discovery_target_links: 95,
       discovery_window_splits: 3,
+      closing_events_with_id: 10,
+      closing_events_with_event_id_alias: 2,
+      closing_events_with_sport_key: 9,
+      closing_events_matching_provider_event_id: 8,
+      closing_events_matching_id_and_sport_key: 7,
+      closing_events_matching_id_sport_and_teams: 5,
+      closing_events_matching_full_identity: 4,
       quotes_saved_total: 12,
       complete_bookmaker_triplets: 4,
       tokens_spent: 150,
@@ -256,6 +271,63 @@ describe("OddsRelay GLOBAL historical importer", () => {
     expect(oddsRelayEventMatchesG3Target({ ...event, sport_key: "soccer_nigeria_premier_league" }, target, target.sport_keys)).toBe(false);
     expect(oddsRelayEventMatchesG3Target({ ...event, away_team: "Accra Lions" }, target, target.sport_keys)).toBe(false);
     expect(oddsRelayEventMatchesG3Target({ ...event, commence_time: "2026-12-13T21:00:00Z" }, target, target.sport_keys)).toBe(false);
+  });
+
+  it("shows which closing identity stage fails without exposing provider IDs", () => {
+    const targetWithIds = {
+      ...target,
+      provider_event_ids: ["stable-id-1", "previous-id-1"],
+    };
+    const exact = {
+      id: "stable-id-1",
+      previous_ids: ["previous-id-1"],
+      sport_key: "soccer_ghana_premier_league",
+      home_team: "Asante Kotoko FC",
+      away_team: "Hearts of Oak",
+      commence_time: target.kickoff_at,
+    };
+    expect(diagnoseOddsRelayG3ClosingEventMatches([exact], [targetWithIds])).toEqual({
+      events_with_id: 1,
+      events_with_event_id_alias: 0,
+      events_with_sport_key: 1,
+      matching_provider_event_id: 1,
+      matching_id_and_sport_key: 1,
+      matching_id_sport_and_teams: 1,
+      matching_full_identity: 1,
+    });
+    const wrongSport = diagnoseOddsRelayG3ClosingEventMatches(
+      [{ ...exact, sport_key: "soccer_nigeria_premier_league" }],
+      [targetWithIds],
+    );
+    expect(wrongSport).toMatchObject({
+      matching_provider_event_id: 1,
+      matching_id_and_sport_key: 0,
+      matching_id_sport_and_teams: 0,
+      matching_full_identity: 0,
+    });
+    const wrongTeam = diagnoseOddsRelayG3ClosingEventMatches(
+      [{ ...exact, away_team: "Accra Lions" }],
+      [targetWithIds],
+    );
+    expect(wrongTeam).toMatchObject({
+      matching_id_and_sport_key: 1,
+      matching_id_sport_and_teams: 0,
+      matching_full_identity: 0,
+    });
+    const wrongTime = diagnoseOddsRelayG3ClosingEventMatches(
+      [{ ...exact, commence_time: "2026-12-13T21:00:00.000Z" }],
+      [targetWithIds],
+    );
+    expect(wrongTime).toMatchObject({
+      matching_id_sport_and_teams: 1,
+      matching_full_identity: 0,
+    });
+    const aliasOnly = diagnoseOddsRelayG3ClosingEventMatches(
+      [{ event_id: "stable-id-1", sport_key: "soccer_ghana_premier_league" }],
+      [targetWithIds],
+    );
+    expect(aliasOnly.events_with_event_id_alias).toBe(1);
+    expect(aliasOnly.matching_provider_event_id).toBe(0);
   });
 
   it("accepts only a complete source-timestamped pre-kickoff H2H bookmaker triplet", () => {
