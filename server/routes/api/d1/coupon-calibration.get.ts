@@ -17,14 +17,18 @@ export default defineHandler(async (event) => {
   if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
   try {
+    const scope = new URL(request.url).searchParams.get("scope") === "global" ? "global" : "europe";
     const profiles = await loadD1CouponMarketCalibrationProfiles(
       env.DB,
       env.PREDICTIONS_A,
       env.PREDICTIONS_B,
       user.id,
+      Date.now(),
+      scope,
     );
     return jsonResponse({
       ok: true,
+      scope,
       profiles,
       minimum_sample_size: 30,
       history_window_days: 365,
