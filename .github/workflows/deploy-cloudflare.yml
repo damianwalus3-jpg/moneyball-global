@@ -626,7 +626,7 @@ jobs:
           email="moneyball-deploy-probe-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}@invalid.example"
           password="SyntheticProbePassword-2026-NotARealAccount"
           response_file="$(mktemp)"
-          status="$(curl --silent --show-error --output "$response_file" --write-out "%{http_code}" \
+          status="$(curl --silent --show-error --cookie-jar "$cookie_jar" --output "$response_file" --write-out "%{http_code}" \
             -X POST "https://moneyball-global.damianwalus3.workers.dev/api/d1/auth/login" \
             -H "Content-Type: application/json" \
             --data "$(python -c 'import json,os; print(json.dumps({"email":os.environ["PROBE_EMAIL"],"password":os.environ["PROBE_PASSWORD"]}))')")"
@@ -716,12 +716,14 @@ jobs:
           fi
           echo "PASS: synthetic credentials validated (5 fields, valid email, password length ${#password})."
           export PROBE_EMAIL="$email" PROBE_PASSWORD="$password"
+          cookie_jar="$(mktemp)"
           cleanup() {
             if [[ -n "${user_id:-}" ]]; then
               bunx wrangler d1 execute moneyball-global-db --remote \
                 --command "DELETE FROM app_users WHERE id = '${user_id}'" >/dev/null 2>&1 || \
                 echo "WARNING: ephemeral auth probe owner cleanup needs follow-up."
             fi
+            rm -f "${cookie_jar:-}"
           }
           trap cleanup EXIT
           bunx wrangler d1 execute moneyball-global-db --remote \
@@ -750,3 +752,27 @@ jobs:
             exit 1
           fi
           echo "PASS: password verification and D1 session insertion work end-to-end for a synthetic owner."
+
+          coupon_response_file="$(mktemp)"
+          coupon_status="$(curl --silent --show-error --cookie "$cookie_jar" --output "$coupon_response_file" --write-out "%{http_code}" \
+            "https://moneyball-global.damianwalus3.workers.dev/api/d1/coupon-page-data")"
+          echo "Authenticated coupon-page data E2E: HTTP $coupon_status"
+          if [[ "$coupon_status" != "200" ]]; then
+            echo "FAIL: authenticated coupon-page data read did not return HTTP 200."
+            cat "$coupon_response_file"
+            rm -f "$coupon_response_file"
+            exit 1
+          fi
+          python - "$coupon_response_file" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          if payload.get("ok") is not True:
+              raise SystemExit(f"FAIL: coupon page returned ok={payload.get('ok')!r}, stage={payload.get('diagnostic_stage')!r}, code={payload.get('diagnostic_code')!r}")
+          if not isinstance(payload.get("data"), dict):
+              raise SystemExit("FAIL: coupon page response is missing its data object.")
+          if not isinstance(payload.get("sources"), dict):
+              raise SystemExit("FAIL: coupon page response is missing its source map.")
+          print("PASS: authenticated coupon-page data loaded from main D1 and both prediction shards.")
+          PY
+          rm -f "$coupon_response_file"
