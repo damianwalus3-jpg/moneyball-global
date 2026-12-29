@@ -513,15 +513,20 @@ export async function runD1OpenMatchdayGlobalBatch(
     "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
   ).bind(IMPORT_DATASET).first<{ last_id: string | null }>();
   const ordered = rotateQueue(GLOBAL_OPENMATCHDAY_LEAGUES, cursor?.last_id ?? null);
-  const states = await Promise.all(GLOBAL_OPENMATCHDAY_LEAGUES.map(async league => {
-    const row = await db.prepare(
-      "SELECT last_id,status,imported_rows,expected_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
-    ).bind(leagueDatasetKey(league.folder)).first<{
-      last_id: string | null; status: string; imported_rows: number; expected_rows: number; updated_at: string | null;
-    }>();
-    return { league, row };
-  }));
-  const stateByFolder = new Map(states.map(item => [item.league.folder, item.row]));
+  const stateRows = await db.prepare(
+    "SELECT dataset,last_id,status,imported_rows,expected_rows,updated_at FROM moneyball_import_state " +
+    "WHERE dataset LIKE ?",
+  ).bind(IMPORT_DATASET + ":%").all<{
+    dataset: string; last_id: string | null; status: string;
+    imported_rows: number; expected_rows: number; updated_at: string | null;
+  }>();
+  const stateByFolder = new Map<string, {
+    last_id: string | null; status: string; imported_rows: number; expected_rows: number; updated_at: string | null;
+  } | null>();
+  for (const league of GLOBAL_OPENMATCHDAY_LEAGUES) {
+    const row = (stateRows.results ?? []).find(item => item.dataset === leagueDatasetKey(league.folder));
+    stateByFolder.set(league.folder, row ?? null);
+  }
   const freshComplete = (league: OpenMatchdayGlobalLeague) => {
     const row = stateByFolder.get(league.folder);
     const updated = Date.parse(String(row?.updated_at ?? ""));
