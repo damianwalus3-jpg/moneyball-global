@@ -482,6 +482,10 @@ function selectionForOddsRelayOutcome(name: unknown, target: OddsRelayG3Target):
 export interface OddsRelayG3ClosingMarketDiagnostics {
   events_with_bookmakers: number;
   bookmakers_seen: number;
+  bookmakers_with_provider_key: number;
+  bookmakers_with_title: number;
+  bookmakers_with_derived_key: number;
+  bookmakers_without_usable_identity: number;
   bookmakers_with_h2h: number;
   h2h_markets_seen: number;
   outcomes_seen: number;
@@ -514,6 +518,10 @@ export function diagnoseOddsRelayG3ClosingMarkets(
   const d: OddsRelayG3ClosingMarketDiagnostics = {
     events_with_bookmakers: 0,
     bookmakers_seen: 0,
+    bookmakers_with_provider_key: 0,
+    bookmakers_with_title: 0,
+    bookmakers_with_derived_key: 0,
+    bookmakers_without_usable_identity: 0,
     bookmakers_with_h2h: 0,
     h2h_markets_seen: 0,
     outcomes_seen: 0,
@@ -550,6 +558,17 @@ export function diagnoseOddsRelayG3ClosingMarkets(
       const bookmaker = object(rawBookmaker);
       if (!bookmaker) continue;
       d.bookmakers_seen++;
+      const rawBookmakerKey = String(
+        bookmaker["key"] ?? bookmaker["bookmaker_key"] ?? bookmaker["id"] ?? "",
+      ).trim();
+      const rawBookmakerTitle = String(
+        bookmaker["title"] ?? bookmaker["bookmaker_title"] ??
+        bookmaker["name"] ?? bookmaker["bookmaker_name"] ?? "",
+      ).trim();
+      if (rawBookmakerKey) d.bookmakers_with_provider_key++;
+      if (rawBookmakerTitle) d.bookmakers_with_title++;
+      if (!rawBookmakerKey && rawBookmakerTitle) d.bookmakers_with_derived_key++;
+      if (!rawBookmakerKey && !rawBookmakerTitle) d.bookmakers_without_usable_identity++;
       const h2hMarkets = array(bookmaker["markets"]).filter(rawMarket => {
         const market = object(rawMarket);
         return market && String(market["key"] ?? "").trim().toLowerCase() === "h2h";
@@ -680,8 +699,17 @@ export function parseOddsRelayG3ClosingEvents(
     for (const bookmakerRaw of array(event["bookmakers"])) {
       const bookmaker = object(bookmakerRaw);
       if (!bookmaker) continue;
-      const bookmakerKey = String(bookmaker["key"] ?? bookmaker["id"] ?? "").trim();
-      const bookmakerTitle = String(bookmaker["title"] ?? bookmaker["name"] ?? "").trim();
+      const rawBookmakerKey = String(
+        bookmaker["key"] ?? bookmaker["bookmaker_key"] ?? bookmaker["id"] ?? "",
+      ).trim();
+      const bookmakerTitle = String(
+        bookmaker["title"] ?? bookmaker["bookmaker_title"] ??
+        bookmaker["name"] ?? bookmaker["bookmaker_name"] ?? rawBookmakerKey,
+      ).trim();
+      // Some historical Global/region rows carry the real bookmaker name
+      // but omit its key. Derive a stable key from that provider-owned name;
+      // never invent a provider or accept an outcome with no bookmaker ID/name.
+      const bookmakerKey = rawBookmakerKey || (bookmakerTitle ? regionSlug(bookmakerTitle) : "");
       if (!bookmakerKey || !bookmakerTitle) continue;
       for (const marketRaw of array(bookmaker["markets"])) {
         const market = object(marketRaw);
@@ -1318,7 +1346,10 @@ async function buildPlan(
       closing_events_matching_id_sport_and_teams: 0,
       closing_events_matching_full_identity: 0,
       closing_market_diagnostics: {
-        events_with_bookmakers: 0, bookmakers_seen: 0, bookmakers_with_h2h: 0,
+        events_with_bookmakers: 0, bookmakers_seen: 0,
+        bookmakers_with_provider_key: 0, bookmakers_with_title: 0,
+        bookmakers_with_derived_key: 0, bookmakers_without_usable_identity: 0,
+        bookmakers_with_h2h: 0,
         h2h_markets_seen: 0, outcomes_seen: 0, outcomes_with_recognized_selection: 0,
         outcomes_with_valid_price: 0, outcomes_with_valid_close_at: 0,
         outcomes_with_valid_first_seen: 0, outcomes_with_all_valid_fields: 0,
@@ -1610,6 +1641,10 @@ export function summarizeOddsRelayG3PublicHealth(
       return {
         events_with_bookmakers: numeric(market["events_with_bookmakers"]),
         bookmakers_seen: numeric(market["bookmakers_seen"]),
+        bookmakers_with_provider_key: numeric(market["bookmakers_with_provider_key"]),
+        bookmakers_with_title: numeric(market["bookmakers_with_title"]),
+        bookmakers_with_derived_key: numeric(market["bookmakers_with_derived_key"]),
+        bookmakers_without_usable_identity: numeric(market["bookmakers_without_usable_identity"]),
         bookmakers_with_h2h: numeric(market["bookmakers_with_h2h"]),
         h2h_markets_seen: numeric(market["h2h_markets_seen"]),
         outcomes_seen: numeric(market["outcomes_seen"]),
