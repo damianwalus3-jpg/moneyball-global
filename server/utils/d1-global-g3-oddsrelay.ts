@@ -243,7 +243,8 @@ export function parseOddsRelayG3ClosingEvents(
     const eventId = String(event["id"] ?? "").trim();
     const sportKey = String(event["sport_key"] ?? "").trim();
     const kickoff = Date.parse(target.kickoff_at);
-    if (!eventId || !sportKey || !Number.isFinite(kickoff)) {
+    const providerKickoff = Date.parse(String(event["commence_time"] ?? ""));
+    if (!eventId || !sportKey || !Number.isFinite(kickoff) || !Number.isFinite(providerKickoff)) {
       result.unmatched_events++;
       continue;
     }
@@ -274,9 +275,13 @@ export function parseOddsRelayG3ClosingEvents(
           const firstSeen = String(outcome["first_seen"] ?? "").trim();
           const closeMs = Date.parse(closeAt);
           const firstSeenMs = Date.parse(firstSeen);
+          // Closing must be before both the provider's recorded kickoff and
+          // the verified owner-history target kickoff; never admit an in-play
+          // or cross-provider time-skewed price.
+          const evidenceKickoff = Math.min(kickoff, providerKickoff);
           if (!Number.isFinite(odds) || odds <= 1 || odds > 1000 ||
-              !Number.isFinite(closeMs) || closeMs > kickoff ||
-              !Number.isFinite(firstSeenMs) || firstSeenMs > kickoff) {
+              !Number.isFinite(closeMs) || closeMs > evidenceKickoff ||
+              !Number.isFinite(firstSeenMs) || firstSeenMs > evidenceKickoff) {
             ambiguousSelection = true;
             break;
           }
