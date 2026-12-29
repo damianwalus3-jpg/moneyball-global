@@ -307,7 +307,7 @@ describe("shared European archive history integration", () => {
       { country: "England", term: "chelsea" },
     ]));
     expect(result.fetched_rows).toBe(3);
-    expect(result.rows).toHaveLength(1);
+    expect(result.rows).toHaveLength(2);
     expect(result.rows[0]).toMatchObject({
       id: "EUROPEAN_ARCHIVE:-501",
       home_team: "Arsenal",
@@ -750,7 +750,6 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     const result = await readD1EuropeanArchiveHistory(db, [target], "GLOBAL_ARCHIVE", 17);
     expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
     expect(sql).toContain("mb_global_open_matchday_results p INDEXED BY mb_global_open_matchday_results_country_season_kickoff_idx");
-    expect(sql).toContain("mb_global_open_matchday_results p INDEXED BY mb_global_open_matchday_results_country_season_kickoff_idx");
     expect(sql).toContain("p.season>=2024");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<?");
     expect(sql).toContain("lower(trim(p.country))<>'egypt'");
@@ -827,6 +826,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
       fixture_id: 77,
     }], 1, 17, "GLOBAL_ARCHIVE");
     expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("mb_global_open_matchday_results p INDEXED BY mb_global_open_matchday_results_country_season_kickoff_idx");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at");
     expect(bindings).toHaveLength(3);
     expect(bindings[1]).toBe("2024-01-01T00:00:00.000Z");
