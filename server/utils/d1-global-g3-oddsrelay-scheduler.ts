@@ -2,6 +2,18 @@ import type { D1WorkerEnv } from "./d1-auth";
 import { advanceOddsRelayG3Import } from "./d1-global-g3-oddsrelay";
 
 /**
+ * OddsRelay alone can use every existing quarter-hour Worker event. Its
+ * per-owner D1 lease, 1,000-token step cap and 2,500-token reserve prevent
+ * concurrent/oversized paid work. This helper is intentionally separate from
+ * the half-hour GLOBAL live-odds/OddsPapi slot predicate.
+ */
+export function isGlobalG3OddsRelayCronSlot(scheduledTime: number): boolean {
+  if (!Number.isSafeInteger(scheduledTime) || scheduledTime <= 0) return false;
+  const minute = new Date(scheduledTime).getUTCMinutes();
+  return minute === 0 || minute === 15 || minute === 30 || minute === 45;
+}
+
+/**
  * One bounded, resumable historical closing-price step per GLOBAL half-hour
  * slot. Keep the single-owner guard consistent with the production coupons
  * and results schedulers; never select an arbitrary account.
