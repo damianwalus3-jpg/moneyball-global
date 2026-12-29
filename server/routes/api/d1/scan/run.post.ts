@@ -1518,6 +1518,9 @@ export default defineHandler(async(event)=>{
       }else if(!hasCanonicalBrowserFixtures){
         apiStatus="provider_error";
         apiDiagnostic={code:"FIXTURE_SOURCE_MISSING",message:"Nie otrzymano pełnego dziennego terminarza API-Football. Skan użył awaryjnego terminarza FootyNomad.",http_status:null};
+      }else if(hasBsdSportsBrowserFixtures){
+        apiStatus="not_requested";
+        apiDiagnostic={code:"BSD_SPORTS_FIXTURES_ONLY",message:"Terminarz GLOBAL pochodzi z niezależnego źródła BSD Sports. W tym skanie nie wysłano zapytań API-Football o kursy ani historię.",http_status:200};
       }else if((browserFixtures??[]).length===0){
         apiStatus="checked_no_quotes";
         apiDiagnostic={code:globalAnalysisOnly?"NO_GLOBAL_SENIOR_FIXTURES":"NO_EUROPEAN_SENIOR_FIXTURES",message:"API-Football zwróciło "+Number(scanInput.api_football_fixtures_total??0)+" wszystkich meczów, ale po filtrze "+(globalAnalysisOnly?"seniorskich rozgrywek poza Europą":"europejskich krajowych lig seniorów mężczyzn")+" nie znaleziono spotkań na ten dzień.",http_status:200};
