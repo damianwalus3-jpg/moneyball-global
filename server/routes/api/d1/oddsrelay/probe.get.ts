@@ -134,11 +134,13 @@ export default defineHandler(async (event) => {
     key_configured: true,
     access: "ok",
     token_cost: 0,
-    historical_product: usage.products.includes("historical") &&
-      Object.values(historicalFiles).some(
-        value => (value as Record<string, unknown>)["status"] === "ok",
-      ) ? "available" : "not_verified",
-    product_scope: usage.products,
+    historical_product: Object.values(historicalFiles).some(
+      value => (value as Record<string, unknown>)["status"] === "ok",
+    ) ? "available" : "not_verified",
+    account_status: usage.account_status,
+    plan: usage.plan,
+    key_products: usage.products,
+    scoped_products: usage.scope_products,
     regions: allRegions.map(region => ({
       ...region,
       probed: probedRegions.has(region.code),
