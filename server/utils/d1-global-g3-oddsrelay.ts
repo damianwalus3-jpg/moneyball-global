@@ -328,15 +328,16 @@ export function oddsRelayGlobalFallbackEventStateMatchesG3Target(
   if (!teamNamesMatch(target.home_team, row["home_team"]) ||
       !teamNamesMatch(target.away_team, row["away_team"])) return false;
 
-  // competition_key is the authoritative league identity in OddsRelay's
-  // event-state register. sport_key may cover multiple competitions; do not
-  // let a broader sport key override a conflicting competition key.
+  // competition_key is the authoritative identity when it is detailed,
+  // but OddsRelay may publish a shorter key and a richer human league title.
+  // Combine explicit competition fields as one event identity; never include
+  // sport_key here because it may describe a wider umbrella competition.
   const competitionKey = String(row["competition_key"] ?? "").trim();
-  const competitionSource = competitionKey
-    ? competitionKey.replace(/_/g, " ")
-    : String(row["sport_title"] ?? row["competition"] ?? row["competition_title"] ??
-      row["league"] ?? row["league_name"] ?? row["title"] ?? row["name"] ?? "");
-  const competitionText = normalized(competitionSource);
+  const competitionText = normalized([
+    competitionKey.replace(/_/g, " "),
+    row["sport_title"], row["competition"], row["competition_title"],
+    row["league"], row["league_name"], row["group"],
+  ].filter(value => value != null && String(value).trim()).join(" "));
   const tokens = competitionTokens(target.competition);
   if (!tokens.length || !tokens.every(token => competitionText.includes(token))) return false;
 
@@ -344,10 +345,9 @@ export function oddsRelayGlobalFallbackEventStateMatchesG3Target(
   const eventCountry = normalized(row["country"] ?? row["country_name"]);
   if (eventCountry && targetCountry && eventCountry !== targetCountry) {
     const targetCode = COUNTRY_REGION[targetCountry];
-    const countryEvidence = normalized(competitionSource);
     const targetCountryTokens = competitionTokens(target.country);
-    const sameCountryEvidence = targetCountryTokens.some(token => countryEvidence.includes(token)) ||
-      Boolean(targetCode && countryEvidence.includes(targetCode));
+    const sameCountryEvidence = targetCountryTokens.some(token => competitionText.includes(token)) ||
+      Boolean(targetCode && competitionText.includes(targetCode));
     if (!sameCountryEvidence) return false;
   }
 
@@ -974,6 +974,19 @@ export function migrateOddsRelayG3PlanProgressV6(
         nextIds.some((id, index) => id !== oldIds[index]) ||
         nextSports.length !== oldSports.length ||
         nextSports.some((sport, index) => sport !== oldSports[index])) continue;
+    const previouslyCovered = new Set(
+      array(previous["targets_with_complete_triplets"]).filter(
+        (value): value is string => typeof value === "string",
+      ),
+    );
+    // An incomplete fallback cursor is safe to resume only when the paid
+    // request's target set will remain unchanged after the complete-triplet
+    // filter. Completed jobs need no further request and can always be kept.
+    if (job["is_fallback"] === true && old["complete"] !== true &&
+        oldIds.some(id => previouslyCovered.has(id))) continue;
+    if (job["is_fallback"] === true && old["fallback_targets_filtered"] === true) {
+      job["fallback_targets_filtered"] = true;
+    }
     if (replayLocalPagesForParserFix) {
       // Reset each matching primary job for one safe replay through the
       // corrected parser; every page remains quote-priced and budget-limited.
