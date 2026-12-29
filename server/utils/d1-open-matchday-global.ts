@@ -1,8 +1,7 @@
 import {
   isEligibleOpenMatchdayGlobalLeague,
-  isExcludedSeniorTeam,
-  isWomensTeam,
 } from "../../supabase/functions/_shared/domestic-league-scope";
+import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
 import { parseGlobalResultsCsvRecords } from "./d1-global-public-results-dataset";
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 
