@@ -996,9 +996,9 @@ async function importOpenMatchdayNamedOdds(
     stale_or_missing_quotes:0,rejected_quotes:0,
   };
   if(!feedRows.length||!matches.length)return stats;
-  const matchByExternalId=new Map(
+  const matchByExternalId=new Map<string,MatchRow>(
     matches.filter(match=>match.source==="Open-Matchday")
-      .map(match=>[String(match.external_id??""),match]),
+      .map(match=>[String(match.external_id??""),match] as const),
   );
   const quoteRows:Array<Array<string|number|null>>=[];
   const immutableSnapshotWrites:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
@@ -1010,7 +1010,24 @@ async function importOpenMatchdayNamedOdds(
   for(const feedRow of feedRows){
     if(String(feedRow["source"]??"")!=="Open-Matchday")continue;
     const externalId=String(feedRow["external_id"]??"").trim();
-    const match=matchByExternalId.get(externalId);
+    const feedCountry=String(feedRow["country"]??"").trim();
+    const feedCompetition=String(feedRow["competition"]??"").trim();
+    const feedHome=String(feedRow["home_team"]??"").trim();
+    const feedAway=String(feedRow["away_team"]??"").trim();
+    const feedKickoff=Date.parse(String(feedRow["kickoff_at"]??""));
+    let match=matchByExternalId.get(externalId);
+    if(!match&&feedCountry&&feedCompetition&&feedHome&&feedAway&&Number.isFinite(feedKickoff)){
+      const matchesInScope=matches.filter(candidate=>
+        sameFixtureCompetitionScope(candidate,feedCountry,feedCompetition)&&
+        teamNamesMatch(candidate.home_team,feedHome)&&
+        teamNamesMatch(candidate.away_team,feedAway)&&
+        Math.abs(Date.parse(String(candidate.kickoff_at??""))-feedKickoff)<=4*60*60*1000
+      );
+      // A quote can be attached to a canonical API-Football/FootyNomad match
+      // only when the country, competition, ordered teams and kickoff identify
+      // exactly one fixture. We never replace the canonical fixture identity.
+      if(matchesInScope.length===1)match=matchesInScope[0];
+    }
     if(!match)continue;
     const country=String(match.country??"").trim();
     const competition=String(match.competition??"").trim();
