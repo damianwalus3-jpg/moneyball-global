@@ -1255,7 +1255,7 @@ export default defineHandler(async(event)=>{
       }>();
     const feedQueryPromise=globalAnalysisOnly
       ? db.prepare(
-        "SELECT scan_date,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status " +
+        "SELECT scan_date,external_id,source,competition,country,gender,home_team,away_team,kickoff_at,status,fetched_at,raw " +
         "FROM moneyball_global_fixture_feed WHERE scan_date BETWEEN ? AND ?"
       ).bind(day,globalWindowEndDay).all<Record<string,unknown>>()
         .then(result=>({rows:result.results??[],error:null as string|null}))
