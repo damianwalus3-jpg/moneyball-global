@@ -397,6 +397,25 @@ async function readPlan(db: D1DatabaseBinding, ownerId: string): Promise<OddsRel
   }
 }
 
+async function readPreviousOddsRelayTokenSpend(
+  db: D1DatabaseBinding,
+  ownerId: string,
+): Promise<number> {
+  const row = await db.prepare(
+    "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+  ).bind(dataset(ownerId)).first<{ last_id: string | null }>();
+  try {
+    const parsed: unknown = JSON.parse(String(row?.last_id ?? "null"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return 0;
+    const plan = parsed as { owner_id?: unknown; stats?: { tokens_spent?: unknown } };
+    if (plan.owner_id !== ownerId) return 0;
+    const spent = Number(plan.stats?.tokens_spent ?? 0);
+    return Number.isFinite(spent) && spent > 0 ? spent : 0;
+  } catch {
+    return 0;
+  }
+}
+
 async function savePlan(db: D1DatabaseBinding, plan: OddsRelayG3Plan): Promise<void> {
   plan.updated_at = new Date().toISOString();
   const status = plan.phase === "complete" ? "complete" : "running";
@@ -840,7 +859,10 @@ export async function initializeOddsRelayG3Import(
   apiKey: string,
   now = new Date(),
 ): Promise<Record<string, unknown>> {
+  const previousTokenSpend = await readPreviousOddsRelayTokenSpend(db, ownerId);
   const plan = await buildPlan(db, ownerId, apiKey, now);
+  // Preserve already charged pages when upgrading an earlier importer plan.
+  plan.stats.tokens_spent = Math.max(plan.stats.tokens_spent, previousTokenSpend);
   await savePlan(db, plan);
   return summary(plan, true);
 }
