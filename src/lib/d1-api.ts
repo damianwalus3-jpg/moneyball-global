@@ -1,5 +1,7 @@
 import type { CouponFinanceSummary, CouponPageData, DashboardSelectedPick, DashboardSummary } from "./db";
 import type { CouponMarketCalibrationProfile } from "@/lib/coupon-market-calibration";
+import type { CouponOddsObservation } from "@/lib/coupon-market-observation";
+import type { ChronologicalCouponBacktestResult } from "@/lib/coupon-chronological-backtest";
 import type { BankrollTransaction, Coupon, CouponLeg, JackpotEntry, Match, MatchResult, Market, Prediction, ScanRun, TableName, TrackerCategory, TrackerCategorySummary, TransactionType } from "./types";
 import {
   brusselsDateKey,
@@ -1274,6 +1276,47 @@ export async function fetchD1CouponMarketCalibrationProfiles(): Promise<CouponMa
     history_window_days: number;
   }>("/api/d1/coupon-calibration");
   return result.profiles;
+}
+
+export async function fetchD1EuropeanCouponBacktest(): Promise<{
+  generated_at: string;
+  history_window_days: number;
+  european_matches: number;
+  quote_qualified_rows: number;
+  result: ChronologicalCouponBacktestResult;
+}> {
+  const result = await d1Request<D1ApiEnvelope & {
+    generated_at: string;
+    history_window_days: number;
+    european_matches: number;
+    quote_qualified_rows: number;
+    result: ChronologicalCouponBacktestResult;
+  }>("/api/d1/europe-coupon-backtest");
+  return {
+    generated_at: result.generated_at,
+    history_window_days: result.history_window_days,
+    european_matches: result.european_matches,
+    quote_qualified_rows: result.quote_qualified_rows,
+    result: result.result,
+  };
+}
+
+export async function fetchD1EuropeanOddsAudit(date: string): Promise<{
+  date: string;
+  observations: CouponOddsObservation[];
+  observation_count: number;
+}> {
+  const params = new URLSearchParams({ date, limit: "3000" });
+  const result = await d1Request<D1ApiEnvelope & {
+    date: string;
+    observations: CouponOddsObservation[];
+    observation_count: number;
+  }>("/api/d1/market-odds-audit?" + params.toString());
+  return {
+    date: result.date,
+    observations: result.observations ?? [],
+    observation_count: result.observation_count ?? result.observations?.length ?? 0,
+  };
 }
 
 export async function fetchD1LatestScanRun(
