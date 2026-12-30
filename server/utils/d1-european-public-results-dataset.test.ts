@@ -7,7 +7,7 @@ import {
 } from "./d1-european-public-results-dataset";
 import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 
-const belgium = EUROPEAN_PUBLIC_RESULTS_LEAGUES.find(league => league.key === "belgium1")!;
+const austria = EUROPEAN_PUBLIC_RESULTS_LEAGUES.find(league => league.key === "austria2")!;
 
 describe("EUROPA CC BY 4.0 public historical results", () => {
   it("uses a unique geographic-Europe senior league allow-list only", () => {
@@ -18,7 +18,7 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
     expect(manifest.some(league => /women|femen|female|ladies|youth|u\d{2}/i.test(
       league.competition + " " + league.file,
     ))).toBe(false);
-    expect(manifest.some(league => league.country === "Austria" && league.file === "leagues/belgium-jupiler-pro-league.csv")).toBe(true);
+    expect(manifest.some(league => league.country === "Belgium" && league.file === "leagues/belgium-jupiler-pro-league.csv")).toBe(true);
     expect(manifest.some(league => ["Turkey", "Cyprus", "Azerbaijan", "Israel"].includes(league.country))).toBe(false);
   });
 
@@ -34,7 +34,7 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
       "austria2,2. Liga,Austria,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Women FC,Senior FC,0:0,1,0",
       "austria2,2. Liga,Austria,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Missing Score FC,Other FC,0:0,,0",
     ].join("\n");
-    const rows = parseEuropeanPublicResultsCsv(csv, belgium, new Date("2026-12-30T12:00:00.000Z"));
+    const rows = parseEuropeanPublicResultsCsv(csv, austria, new Date("2026-12-30T12:00:00.000Z"));
     expect(rows).toHaveLength(2);
     expect(rows.map(row => row.kickoff_at)).toEqual([
       "2025-08-03T18:45:00.000Z",
@@ -97,7 +97,7 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
     expect(requested).toEqual([
       "https://raw.githubusercontent.com/ddevetak/football-results-dataset/main/leagues/austria-2-liga.csv",
     ]);
-    // The first item is a different league because the cursor rotates fairly.
+    // The first manifest file is the Austrian 2. Liga export.
     expect(sqlCalls.some(sql => sql.includes("INSERT INTO mb_european_public_results"))).toBe(true);
     expect(boundCalls.some(values =>
       values.includes("Football Results Dataset by ddevetak") &&
