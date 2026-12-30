@@ -13,7 +13,7 @@ const SOURCE_BASE = "https://raw.githubusercontent.com/ddevetak/football-results
 const IMPORT_DATASET = "football_results_dataset_cc_by_4_europe_v1";
 const LEAGUE_STATE_PREFIX = IMPORT_DATASET + ":";
 const REFRESH_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;
-const HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
+const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 const MAX_FILES_PER_RUN = 1;
 const MAX_ROWS_PER_BATCH = 40;
 
