@@ -634,7 +634,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(result.api_football_odds).toHaveLength(1);
     expect(result.api_football_history).toMatchObject([{ external_id: "5001", team_id: "2010", home_team: "Arsenal", away_team: "Tottenham", home_score: 2, away_score: 1 }]);
-    expect(result.api_football_history_stats).toMatchObject({ teams_total: 10, teams_requested: 4, teams_pending: 8, fixtures_received: 1, cached_teams: 0, complete: false });
+    expect(result.api_football_history_stats).toMatchObject({ teams_total: 10, teams_requested: 2, requests_made: 4, teams_pending: 8, fixtures_received: 1, cached_teams: 0, complete: false });
     expect(result.api_football_odds_pages_fetched).toBe(1);
     expect(result.api_football_odds_pages_total).toBe(1);
     expect(result.api_football_odds_complete).toBe(true);
@@ -1006,7 +1006,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       { external_id: "7002", team_id: "3010", home_team: "Tottenham", away_team: "Chelsea", home_score: 0, away_score: 1 },
     ]);
     expect(result.api_football_history_stats).toMatchObject({
-      teams_total: 2, teams_requested: 4, fixtures_received: 2, cached_teams: 0, complete: true,
+      teams_total: 2, teams_requested: 2, requests_made: 4, fixtures_received: 2, cached_teams: 0, complete: true,
     });
     expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=99");
     expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2010&season=2025");
@@ -1074,7 +1074,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(String(fetchMock.mock.calls[6]?.[0])).toContain("/fixtures?team=3010&season=2025");
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2,
-      teams_requested: 4,
+      teams_requested: 2,
+      requests_made: 4,
       teams_pending: 0,
       fixtures_received: 22,
       cached_teams: 0,
