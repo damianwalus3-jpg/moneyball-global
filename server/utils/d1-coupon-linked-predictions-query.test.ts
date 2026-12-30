@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { buildD1CouponLinkedPredictionsQuery } from "./d1-coupon-linked-predictions-query";
 
 describe("D1 coupon-linked prediction query", () => {
-  it("uses the owner+prediction covering index and deduplicates IDs", () => {
+  it("uses an owner-scoped selective lookup and deduplicates IDs", () => {
     const query = buildD1CouponLinkedPredictionsQuery(" owner-1 ", ["p-1", "p-2", "p-1", "", "  "]);
     expect(query).toEqual({
       sql:
-        "SELECT prediction_id FROM coupon_legs INDEXED BY coupon_legs_owner_prediction_idx " +
+        "SELECT prediction_id FROM coupon_legs " +
         "WHERE owner_id=? AND prediction_id IN (?,?)",
       bindings: ["owner-1", "p-1", "p-2"],
     });
