@@ -22,9 +22,10 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
     expect(manifest.some(league => ["Turkey", "Cyprus", "Azerbaijan", "Israel"].includes(league.country))).toBe(false);
   });
 
-  it("keeps only completed, valid, Europe-allow-listed results from 2025 onward and before now", () => {
+  it("keeps only completed, valid, Europe-allow-listed results from 2024 onward and before now", () => {
     const csv = [
       "league,league_name,country,season,match_date,kickoff_utc,home_team,away_team,ht_result,home_goals,away_goals",
+      "austria2,2. Liga,Austria,2023-2024,2023-08-03,2023-08-03T18:45:00Z,Old Season FC,Other FC,0:0,1,0",
       "austria2,2. Liga,Austria,2024-2025,2024-08-03,2024-08-03T18:45:00Z,St. Polten,Admira Wacker,0:0,1,0",
       "austria2,2. Liga,Austria,2025-2026,2025-08-03,2025-08-03T18:45:00Z,St. Polten,Admira Wacker,0:0,2,1",
       "austria2,2. Liga,Austria,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Union SG,Anderlecht,1:0,2,0",
@@ -35,8 +36,9 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
       "austria2,2. Liga,Austria,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Missing Score FC,Other FC,0:0,,0",
     ].join("\n");
     const rows = parseEuropeanPublicResultsCsv(csv, austria, new Date("2026-12-30T12:00:00.000Z"));
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows.map(row => row.kickoff_at)).toEqual([
+      "2024-08-03T18:45:00.000Z",
       "2025-08-03T18:45:00.000Z",
       "2026-02-01T18:45:00.000Z",
     ]);
