@@ -72,6 +72,66 @@ describe("OpenFootball public archive importer", () => {
     expect(isOpenFootballArchiveCronEnabled({ APP_ENV: "production", OPENFOOTBALL_ARCHIVE_ENABLED: "1" })).toBe(false);
     expect(isOpenFootballArchiveCronEnabled({ APP_ENV: "production", OPENFOOTBALL_ARCHIVE_ENABLED: "TRUE" })).toBe(false);
   });
+  it("requeues only empty-parser failures once after the parser version changes", async () => {
+    const statements: string[] = [];
+    let parserVersion: string | null = null;
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            return {
+              async first<T>() {
+                if (sql.includes("SELECT last_id FROM moneyball_import_state") &&
+                    values[0] === "openfootball_global_archive_parser_version_v1") {
+                  return { last_id: parserVersion } as T;
+                }
+                return null as T;
+              },
+              async run() {
+                statements.push(sql);
+                if (sql.includes("INSERT INTO moneyball_import_state") &&
+                    values[0] === "openfootball_global_archive_parser_version_v1") {
+                  parserVersion = String(values[1]);
+                }
+                return { success: true, meta: { changes: 1 } };
+              },
+            };
+          },
+        };
+      },
+      async batch(prepared: unknown[]) {
+        return prepared.map(() => ({ success: true, meta: { changes: 1 } }));
+      },
+    };
+
+    await runD1OpenFootballArchiveBatch(
+      { DB: db } as never,
+      new Date("2026-12-30T20:00:00.000Z"),
+      fetch,
+      0,
+    );
+    expect(statements.filter(sql =>
+      sql.includes("UPDATE mb_european_archive_seasons") &&
+      sql.includes("last_error_detail='INVALID_OR_EMPTY_SEASON_FILE'"),
+    )).toHaveLength(1);
+    expect(statements.some(sql =>
+      sql.includes("archive_source='OpenFootball'") &&
+      sql.includes("last_error_detail='INVALID_OR_EMPTY_SEASON_FILE'"),
+    )).toBe(true);
+    expect(parserVersion).toBe("score-before-teams-and-numeric-dates-v2");
+
+    await runD1OpenFootballArchiveBatch(
+      { DB: db } as never,
+      new Date("2026-12-30T20:15:00.000Z"),
+      fetch,
+      0,
+    );
+    expect(statements.filter(sql =>
+      sql.includes("UPDATE mb_european_archive_seasons") &&
+      sql.includes("last_error_detail='INVALID_OR_EMPTY_SEASON_FILE'"),
+    )).toHaveLength(1);
+  });
+
   it("parses completed senior fixtures and preserves full-time and half-time scores", () => {
     const rows = parseOpenFootballMatches({
       name: "Belgium First Division A 2025/26",
