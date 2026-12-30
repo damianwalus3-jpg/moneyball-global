@@ -51,18 +51,27 @@ export default definePlugin((nitroApp) => {
   nitroApp.hooks.hook("cloudflare:scheduled", async (payload) => {
     const event = payload as unknown as CloudflareScheduledHookPayload;
 
+    // One bounded, keyless EUROPA results file per minute. This isolated
+    // trigger accelerates the 68-league archive without increasing GLOBAL
+    // polling frequency or sharing its schedule with unrelated importers.
+    if (event.controller.cron === "* * * * *") {
+      try {
+        const progress = await runD1EuropeanPublicResultsDatasetBatch(
+          event.env,
+          new Date(event.controller.scheduledTime),
+        );
+        console.log("[moneyball-european-public-results-fast-backfill]", JSON.stringify(progress));
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "EUROPEAN_PUBLIC_RESULTS_FAST_BACKFILL_FAILED";
+        console.error("[moneyball-european-public-results-fast-backfill] failed", reason.slice(0, 180));
+      }
+      return;
+    }
     if (event.controller.cron === EUROPEAN_ARCHIVE_CRON) {
       try {
         const summary = await runD1EuropeanArchiveBatch(event.env);
         console.log("[moneyball-european-season-archive]", JSON.stringify(summary));
-      } finally {
-        // A failed archive batch must not starve the independent GLOBAL odds-history importer.
-        scheduleGlobalG3ApiFootballHistory(event);
-      }
-      return;
-    }
-    if (event.controller.cron === "10,25,40,55 * * * *") {
-      try {
+
         // OpenFootball remains optional. A disabled OpenFootball archive must
         // never return before the independent GLOBAL sources get their slot.
         if (isOpenFootballArchiveCronEnabled(event.env)) {
@@ -108,6 +117,7 @@ export default definePlugin((nitroApp) => {
           console.error("[moneyball-open-matchday-global] failed", reason.slice(0, 180));
         }
       } finally {
+        // A failure in any archive/feed batch must not starve the independent GLOBAL odds-history importer.
         scheduleGlobalG3ApiFootballHistory(event);
       }
       return;
