@@ -6,7 +6,7 @@ import {
 } from "../../server/utils/d1-prediction-engine";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
-import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "../../server/utils/d1-global-beta-analysis";
+import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM, GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES } from "../../server/utils/d1-global-beta-analysis";
 
 type RecordValue = Record<string, unknown>;
 interface Target extends Omit<HistoricalMatchRow, "country" | "competition" | "kickoff_at" | "home_team" | "away_team" | "home_score" | "away_score"> {
@@ -235,12 +235,12 @@ function evaluate(targets: Target[], history: Target[], oddsByFixture: Map<strin
   const output: Score[] = [];
   for (const target of targets) {
     // Keep the research benchmark in parity with the deployed GLOBAL model:
-    // exact country + competition, 17 recent matches per team, and only
-    // earlier fixtures (summarizeTeamForm applies the target kickoff cutoff).
+    // at least ten prior results, exact country + competition, up to 17 recent
+    // matches per team, and only earlier fixtures before the target kickoff.
     const targetCompetition = target.competition;
     const home = summarizeTeamForm(history, target.home_team, target.kickoff_at ?? undefined, undefined, target.country, GLOBAL_BETA_MAX_MATCHES_PER_TEAM, targetCompetition);
     const away = summarizeTeamForm(history, target.away_team, target.kickoff_at ?? undefined, undefined, target.country, GLOBAL_BETA_MAX_MATCHES_PER_TEAM, targetCompetition);
-    if (home.matches < 4 || away.matches < 4) continue;
+    if (home.matches < GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES || away.matches < GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES) continue;
     const picks = calculatePoissonPicks(home, away, { recency_half_life_days: 730 });
     const oneXTwo = picks.filter(pick => pick.market === "1X2");
     const find = (selection: "1" | "X" | "2") => oneXTwo.find(pick => pick.selection === selection)?.probability;
@@ -348,10 +348,10 @@ async function main(): Promise<void> {
       untouched_holdout: { model: metrics(holdoutMarketPaired, "model"), market: metrics(holdoutMarketPaired, "market"), baseline: metrics(holdoutMarketPaired, "baseline"), paired_sample: holdoutMarketPaired.length },
       note: "Only complete 1X2 triplets from the same provider/bookmaker, unsuspended prematch phase, captured and priced no more than six hours before kickoff, with all three selections captured within one hour, are compared.",
     },
-    leakage_policy: "Each target uses only earlier GLOBAL_ARCHIVE results from the exact same country and competition, capped to the 17 most recent matches per team. Targets are chronologically split 60/20/20; no random split.",
+    leakage_policy: "Each target uses only earlier GLOBAL_ARCHIVE results from the exact same country and competition, requires at least ten prior matches per team, and uses up to 17 most recent matches per team. Targets are chronologically split 60/20/20; no random split.",
     production_model_parity: {
       team_history_max: GLOBAL_BETA_MAX_MATCHES_PER_TEAM,
-      team_history_min: 4,
+      team_history_min: GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES,
       recency_half_life_days: 730,
       exact_country_and_competition: true,
       future_results_excluded: true,

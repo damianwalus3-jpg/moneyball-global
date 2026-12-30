@@ -9,7 +9,7 @@ import {
   isEligibleApiFootballGlobalTargetCompetition,
 } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
-import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "../../server/utils/d1-global-beta-analysis";
+import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM, GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES } from "../../server/utils/d1-global-beta-analysis";
 
 type RecordValue = Record<string, unknown>;
 interface Target extends HistoricalMatchRow {
@@ -185,7 +185,7 @@ function evaluate(targets: Target[], history: Target[]): ProbabilityRow[] {
       priorHistory, target.away_team, target.kickoff_at ?? undefined,
       undefined, target.country, GLOBAL_BETA_MAX_MATCHES_PER_TEAM, target.competition,
     );
-    if (home.matches < 4 || away.matches < 4 ||
+    if (home.matches < GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES || away.matches < GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES ||
         home.xg_matches < MIN_XG_MATCHES_PER_TEAM || away.xg_matches < MIN_XG_MATCHES_PER_TEAM) continue;
     const current = pick1x2(home, away, null);
     const xg = pick1x2(home, away, XG_BLEND_WEIGHT);
@@ -295,7 +295,7 @@ async function main(): Promise<void> {
     xg_weight_policy: "Predeclared research candidate; no holdout tuning.",
     model_history_policy: {
       team_history_max: GLOBAL_BETA_MAX_MATCHES_PER_TEAM,
-      team_history_min: 4,
+      team_history_min: GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES,
       xg_history_min_per_team: MIN_XG_MATCHES_PER_TEAM,
       recency_half_life_days: RECENCY_HALF_LIFE_DAYS,
       exact_country_and_competition: true,
