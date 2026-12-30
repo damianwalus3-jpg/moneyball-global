@@ -180,6 +180,7 @@ export interface CouponProposal {
   target_date: string;
   proposal_type: "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
   status: "WAITING_FOR_ODDS" | "PROMOTED" | "EXPIRED" | "CANCELLED";
+  tracking_mode: "WAITING_FOR_ODDS" | "MODEL_TRACKING";
   target_legs: 1 | 3;
   fingerprint: string;
   created_at: string;
