@@ -1650,7 +1650,7 @@ async function importGlobalG3ManualCsv(){
     </div>}
     {scanScope==="global"&&<label className="flex w-full items-start gap-2 rounded-lg border border-border p-2 text-left text-xs leading-5">
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
-     <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Wspólne archiwum GLOBAL łączy wyniki tej samej drużyny w obrębie tego samego kraju, również z jej ligi i pucharów krajowych. To pole pobiera brakujące wyniki drużyn; model GLOBAL używa maksymalnie 17 najnowszych meczów na drużynę dla nadchodzących meczów przedmeczowych. Do 100 zapytań na skan przy potwierdzonej subskrypcji; rzeczywisty budżet jest ograniczany nagłówkiem limitu minutowego i dziennego API-Football. Tempo dla Pro/Ultra/Mega: maksymalnie 2 zapytania na sekundę. Cache 12 godzin. Nie pobiera kursów ani nie tworzy kuponów.</span>
+     <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Wspólne archiwum GLOBAL łączy wyniki tej samej drużyny w obrębie tego samego kraju, również z jej ligi i pucharów krajowych. Dla każdej drużyny pobiera do 99 ostatnich spotkań w jednym zapytaniu. Model GLOBAL wymaga co najmniej 10 wcześniejszych, zweryfikowanych wyników na każdą drużynę i pokrycia modelu co najmniej 55%; z dostępnej historii wykorzystuje maksymalnie 17 najnowszych. Rozgrywki kontynentalne pozostają ograniczone do dokładnego turnieju. Do 100 zapytań na skan, z rzeczywistym budżetem ograniczonym potwierdzonym dziennym i minutowym limitem API-Football. Tempo Pro/Ultra/Mega: maksymalnie 2 zapytania na sekundę. Cache: 12 godzin przy próbie co najmniej 10 wyników, 6 godzin przy krótszej próbce. Nie pobiera kursów ani nie tworzy kuponów.</span>
     </label>}
     <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&oddsContinuation.blockedReason!==null)}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(oddsContinuation.blockedReason?"Uruchom GLOBAL z PropLine":oddsContinuation.pending?"Kontynuuj kursy GLOBAL":globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):analysisDayMode==="tomorrow"?(oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj kursy na jutro":"Analizuj mecze na jutro"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":europeHistoryEnabled?"Uruchom skan + historię":"Uruchom skan"}</Button>
     {oddsContinuation.pending&&!(scanScope==="global"&&oddsContinuation.blockedReason)&&<span className="text-[11px] text-muted-foreground">{(scanScope==="global"?"GLOBAL · ":analysisDayMode==="tomorrow"?"EUROPA JUTRO · ":"EUROPA · ")+(oddsContinuation.blockedReason==="DAILY_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API":"następna strona kursów "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal)}</span>}
@@ -1922,7 +1922,7 @@ async function importGlobalG3ManualCsv(){
        :<p className="mt-1 text-[11px] text-muted-foreground">Za mało prognoz development, aby dobrać parametr ECE.</p>}
       <p className="mt-1 text-[10px] text-muted-foreground">Parametr wybiera wyłącznie development; to nadal eksperyment shadow, nie produkcyjna zmiana modelu.</p>
      </div>
-    <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Warunki modelu: minimum 4 wcześniejsze mecze każdej drużyny, ten sam kraj i dokładne rozgrywki, wyłącznie historia sprzed kickoffu, maksymalnie {globalG3.policy.team_history_max} ostatnich spotkań na drużynę. Publiczne archiwum nie zwiększa liczby właścicielskich celów ani nie zastępuje wyników do rozliczenia.</p>
+    <p className="mt-2 text-[11px] leading-5 text-muted-foreground">G3 benchmark kalibracyjny: minimum 4 wcześniejsze mecze każdej drużyny w tej samej próbce testowej; jest to osobny próg diagnostyki G3, a nie próg aktualnej prognozy Global Beta. Bieżąca prognoza GLOBAL wymaga 10/10 i co najmniej 55% pokrycia. Publiczne archiwum nie zwiększa liczby właścicielskich celów ani nie zastępuje wyników do rozliczenia.</p>
     <p className="mt-1 text-[11px] text-muted-foreground">Raport odświeżony: {when(globalValidationQuery.data.generated_at)} · źródła kursów historycznych: tylko zapisane wcześniej kursy właściciela.</p>
    </div>}
    <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -1946,7 +1946,7 @@ async function importGlobalG3ManualCsv(){
     <Badge variant={apiKeySaved?"success":"warning"}>{apiKeySaved?"ZAPISANY":"WYMAGANY"}</Badge>
    </summary>
    <div className="space-y-3 border-t border-border p-3 sm:p-4">
-    <p className="text-xs leading-5 text-muted-foreground">{scanScope==="global"?"Global Beta może pobrać terminarz awaryjnie z FootyNomad, gdy API-Football jest niedostępne, ma cooldown lub nie ma lokalnego klucza. Przy zapisanym kluczu główny skan GLOBAL pobiera również dostępne kursy wszystkich bukmacherów z API-Football, z osobnym kursorem paginacji GLOBAL i kontrolą limitów. Zaznaczenie tej opcji uzupełnia historię od 2024 r.; model używa maksymalnie 17 najnowszych meczów na drużynę, maksymalnie 100 zapytań historii na skan i wyłącznie w ramach potwierdzonych limitów API. Uzupełnianie historii nie pobiera prognoz Pro ani samo nie tworzy kuponów.":"Klucz służy do pobrania terminarza i dostępnych kursów z API-Football."} Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
+    <p className="text-xs leading-5 text-muted-foreground">{scanScope==="global"?"Global Beta może pobrać terminarz awaryjnie z FootyNomad, gdy API-Football jest niedostępne, ma cooldown lub nie ma lokalnego klucza. Przy zapisanym kluczu główny skan GLOBAL pobiera również dostępne kursy wszystkich bukmacherów z API-Football, z osobnym kursorem paginacji GLOBAL i kontrolą limitów. Zaznaczenie tej opcji uzupełnia historię od 2024 r.; każda drużyna musi mieć co najmniej 10 wcześniejszych, zweryfikowanych wyników i co najmniej 55% pokrycia. Model wykorzystuje maksymalnie 17 najnowszych meczów na drużynę. Import pobiera do 99 ostatnich spotkań na drużynę, maksymalnie 100 zapytań historii na skan i wyłącznie w ramach potwierdzonych limitów API. Uzupełnianie historii nie pobiera prognoz Pro ani samo nie tworzy kuponów.":"Klucz służy do pobrania terminarza i dostępnych kursów z API-Football."} Jest przechowywany lokalnie w tej przeglądarce; nie trafia do bazy MONEYBALL ani do kopii danych.</p>
     <input type="password" value={apiKeyInput} onChange={event=>{setApiKeyInput(event.target.value);setApiKeySaved(false);}} placeholder="Wklej klucz API-Football Pro" autoComplete="off" autoCapitalize="none" spellCheck={false} className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"/>
     <div className="flex flex-wrap items-center gap-2">
      <Button size="sm" onClick={saveKey} disabled={!apiKeyInput.trim()}>Zapisz na tym urządzeniu</Button>
@@ -2641,7 +2641,21 @@ async function importGlobalG3ManualCsv(){
    ) : <div className="grid gap-3">
    {matches.map(match=>{
     const allRowsForMatch=byMatch.get(String(match["id"]))??[];
-    const rows=allRowsForMatch.filter(row=>scanScope==="global"?predictionIsGlobal(row):!predictionIsGlobal(row));
+    const rows=allRowsForMatch.filter(row=>{
+     const isInScope=scanScope==="global"?predictionIsGlobal(row):!predictionIsGlobal(row);
+     if(!isInScope)return false;
+     if(scanScope!=="global")return true;
+     // Keep old analysis-only rows in storage for audit, but do not display them
+     // as current Global Beta forecasts after the stricter 10/10 history gate.
+     const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"
+      ?row["data_coverage"] as R:{};
+     const homeMatches=Number(coverage["home_history_matches"]);
+     const awayMatches=Number(coverage["away_history_matches"]);
+     const modelCoverage=Number(coverage["model_coverage"]);
+     return Number.isSafeInteger(homeMatches)&&homeMatches>=10&&
+      Number.isSafeInteger(awayMatches)&&awayMatches>=10&&
+      Number.isFinite(modelCoverage)&&modelCoverage>=55;
+    });
     const matchIsGlobalBeta=scanScope==="global";
     const verifiedResult=getVerifiedD1MatchResult(match);
     const providerForecast=providerForecastByMatch.get(String(match["id"]))??rows.map(row=>{
@@ -2710,7 +2724,7 @@ async function importGlobalG3ManualCsv(){
        </div>;
       })}
      </div>}
-     {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":matchIsGlobalBeta?"Brak prognozy Global Beta: wymagane są co najmniej 4 zweryfikowane mecze każdej drużyny i pokrycie historii 55% w tym samym kraju. Kursy pobierane są niezależnie i dopasowywane do dokładnego rynku/selekcji; bez wystarczającej historii model nie tworzy prognozy.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
+     {rows.length===0?<p className="mt-3 text-sm text-muted-foreground">{["live","inplay","1h","2h","ht","finished","ft","aet","pen","postponed","cancelled","abandoned"].includes(String(match["status"]??"").toLowerCase())?"Mecz rozpoczęty, zakończony lub niedostępny — Moneyball nie tworzy nowych typów przedmeczowych.":matchIsGlobalBeta?"Brak prognozy Global Beta: wymagane jest co najmniej 10 zweryfikowanych wcześniejszych meczów każdej drużyny i pokrycie historii 55%. Kursy pobierane są niezależnie i dopasowywane do dokładnego rynku/selekcji; bez pełnej historii model nie tworzy prognozy.":"Brak prognozy spełniającej warunki modelu lub brak zatwierdzonego kursu bukmacherskiego."}</p>:<div className="mt-3 grid gap-2">
       {rows.map(p=>{
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;
        const odds=num(p["odds"]),prob=num(p["probability"]);

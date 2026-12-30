@@ -9,11 +9,12 @@ import {
 } from "./d1-global-beta-analysis";
 
 describe("Global Beta analysis-only result handling", () => {
-  it("uses the same minimum verified-history floor as production model evidence", () => {
-    expect(hasGlobalBetaModelHistory({ homeMatches: 4, awayMatches: 4, coveragePercent: 55 })).toBe(true);
-    expect(hasGlobalBetaModelHistory({ homeMatches: 3, awayMatches: 8, coveragePercent: 75 })).toBe(false);
-    expect(hasGlobalBetaModelHistory({ homeMatches: 10, awayMatches: 4, coveragePercent: 54.9 })).toBe(false);
-    expect(hasGlobalBetaModelHistory({ homeMatches: 4.5, awayMatches: 4, coveragePercent: 75 })).toBe(false);
+  it("requires ten verified prior matches for each GLOBAL team and at least 55% coverage", () => {
+    expect(hasGlobalBetaModelHistory({ homeMatches: 10, awayMatches: 10, coveragePercent: 55 })).toBe(true);
+    expect(hasGlobalBetaModelHistory({ homeMatches: 9, awayMatches: 12, coveragePercent: 75 })).toBe(false);
+    expect(hasGlobalBetaModelHistory({ homeMatches: 10, awayMatches: 9, coveragePercent: 75 })).toBe(false);
+    expect(hasGlobalBetaModelHistory({ homeMatches: 10, awayMatches: 10, coveragePercent: 54.9 })).toBe(false);
+    expect(hasGlobalBetaModelHistory({ homeMatches: 10.5, awayMatches: 10, coveragePercent: 75 })).toBe(false);
   });
 
   it("accepts only real finite market probabilities, never placeholder rows", () => {
@@ -30,7 +31,7 @@ describe("Global Beta analysis-only result handling", () => {
       { market: "GOALS", selection: "OVER_2_5", probability: 62 },
     ];
     expect(selectGlobalBetaAnalysisPicks(picks, {
-      homeMatches: 3, awayMatches: 9, coveragePercent: 75,
+      homeMatches: 9, awayMatches: 10, coveragePercent: 75,
     })).toEqual([]);
   });
 
@@ -41,7 +42,7 @@ describe("Global Beta analysis-only result handling", () => {
       { market: "GOALS", selection: "—", probability: null },
     ];
     expect(selectGlobalBetaAnalysisPicks(picks, {
-      homeMatches: 4, awayMatches: 5, coveragePercent: 60,
+      homeMatches: 10, awayMatches: 11, coveragePercent: 60,
     })).toEqual(picks.slice(0, 2));
   });
 
@@ -102,10 +103,10 @@ describe("Global Beta analysis-only result handling", () => {
 describe("Global Beta country history coverage diagnostics", () => {
   it("counts model-ready and insufficient-history fixtures per exact country", () => {
     expect(summarizeGlobalBetaCountryHistoryCoverage([
-      { country: "Brazil", competition: "Serie A", home: "A", away: "B", homeMatches: 4, awayMatches: 5, coveragePercent: 60, hasHistory: true },
+      { country: "Brazil", competition: "Serie A", home: "A", away: "B", homeMatches: 10, awayMatches: 11, coveragePercent: 60, hasHistory: true },
       { country: "Brazil", competition: "Serie B", home: "C", away: "D", homeMatches: 2, awayMatches: 0, coveragePercent: 15, hasHistory: false },
       { country: "Japan", competition: "J1 League", home: "E", away: "F", homeMatches: 0, awayMatches: 0, coveragePercent: 0, hasHistory: false },
-      { country: "brazil", competition: "Serie C", home: "G", away: "H", homeMatches: 4, awayMatches: 4, coveragePercent: 56, hasHistory: true },
+      { country: "brazil", competition: "Serie C", home: "G", away: "H", homeMatches: 10, awayMatches: 10, coveragePercent: 56, hasHistory: true },
     ])).toEqual([
       { country: "Brazil", fixtures: 3, fixtures_with_history: 2, fixtures_without_history: 1 },
       { country: "Japan", fixtures: 1, fixtures_with_history: 0, fixtures_without_history: 1 },
