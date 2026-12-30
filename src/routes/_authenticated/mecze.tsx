@@ -197,7 +197,7 @@ const AUTOMATIC_COUPON_GATE_LABELS:Record<string,string>={
  insufficient_team_history:"Historia drużyny poniżej 10/10",insufficient_model_evidence:"Pokrycie modelu poniżej 55% / brak dowodów",
  kickoff_not_today:"Mecz nie jest zaplanowany dziś",invalid_market_selection:"Nieprawidłowy rynek lub selekcja",
  candidate_policy_recheck:"Dodatkowa kontrola kwalifikacji",calibrated_probability:"P po kalibracji ≤65%",
- already_used:"Duplikat lub typ użyty w kuponie",candidates_after_all_gates:"Kandydaci po wszystkich bramkach",
+ already_used:"Duplikat lub typ użyty w kuponie",candidates_after_all_gates:"Kandydaci przed kontrolą kursu/EV",
 };
 const AUTOMATIC_COUPON_REASON_LABELS:Record<string,string>={
  evaluated:"Sprawdzone typy",eligible:"Kwalifikują się",ELIGIBLE:"Przeszły bramki kursu/EV",
