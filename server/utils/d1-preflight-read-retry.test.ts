@@ -22,12 +22,12 @@ describe("D1 preflight read retry", () => {
     expect(calls).toBe(1);
   });
 
-  it("stops after three failed overload reads", async () => {
+  it("stops after five failed overload reads", async () => {
     let calls = 0;
     await expect(withD1PreflightReadRetry(async () => {
       calls++;
       throw new Error("7429 overloaded");
     })).rejects.toThrow("7429 overloaded");
-    expect(calls).toBe(3);
+    expect(calls).toBe(5);
   });
 });
