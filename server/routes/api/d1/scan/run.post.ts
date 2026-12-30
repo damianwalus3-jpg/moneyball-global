@@ -1410,12 +1410,15 @@ export default defineHandler(async(event)=>{
       globalAnalysisOnly
         ?(hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day,"global"))
         :hasCanonicalBrowserFixtures?Promise.resolve(browserFixtures??[]):readFixtures(day),
-      globalAnalysisOnly
-        ?Promise.resolve({fixtures:[],error:null as string|null})
-        :hasCanonicalBrowserFixtures
-          ?readFixtures(day).then(fixtures=>({fixtures,error:null as string|null}))
-            .catch(error=>({fixtures:[],error:(error instanceof Error?error.message:"FOOTYNOMAD_FETCH_ERROR").slice(0,200)}))
-          :Promise.resolve({fixtures:[],error:null as string|null}),
+      // A successful API-Football response is not proof that its daily feed
+      // contains every eligible competition. Supplement BOTH scopes with the
+      // independently filtered FootyNomad feed, including when the primary
+      // response is valid but empty. The merge below keeps API-Football primary
+      // and removes same-fixture duplicates across the two providers.
+      hasCanonicalBrowserFixtures
+        ?readFixtures(day,globalAnalysisOnly?"global":"europe").then(fixtures=>({fixtures,error:null as string|null}))
+          .catch(error=>({fixtures:[],error:(error instanceof Error?error.message:"FOOTYNOMAD_FETCH_ERROR").slice(0,200)}))
+        :Promise.resolve({fixtures:[],error:null as string|null}),
       existingQuery,
       feedQueryPromise,
     ]);

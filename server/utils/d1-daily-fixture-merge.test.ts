@@ -352,3 +352,63 @@ describe("European daily fixture source union", () => {
     expect(result.supplemental_duplicates).toBe(1);
   });
 });
+
+describe("Global daily fixture source union", () => {
+  it("supplements API-Football with eligible worldwide FootyNomad fixtures and deduplicates overlaps", () => {
+    const primary = [
+      fixture("api-mls-1", "API-Football", {
+        competition: "Major League Soccer",
+        country: "United States",
+        home_team: "Inter Miami",
+        away_team: "LA Galaxy",
+      }),
+    ];
+    const supplemental = [
+      fixture("footy-mls-duplicate", "FootyNomad", {
+        competition: "Major League Soccer",
+        country: "United States",
+        home_team: "Inter Miami CF",
+        away_team: "LA Galaxy",
+        kickoff_at: "2026-12-22T20:00:00.000Z",
+      }),
+      fixture("footy-j1-1", "FootyNomad", {
+        competition: "J1 League",
+        country: "Japan",
+        home_team: "Kawasaki Frontale",
+        away_team: "Yokohama F. Marinos",
+      }),
+    ];
+
+    const result = mergeSupplementalDailyFixtures(primary, supplemental);
+
+    expect(result.fixtures.map(row => row.external_id)).toEqual([
+      "api-mls-1",
+      "footy-j1-1",
+    ]);
+    expect(result).toMatchObject({
+      supplemental_received: 2,
+      supplemental_added: 1,
+      supplemental_duplicates: 1,
+    });
+  });
+
+  it("uses eligible worldwide supplemental fixtures when the primary result is empty", () => {
+    const supplemental = [
+      fixture("footy-j1-1", "FootyNomad", {
+        competition: "J1 League",
+        country: "Japan",
+        home_team: "Kawasaki Frontale",
+        away_team: "Yokohama F. Marinos",
+      }),
+    ];
+
+    const result = mergeSupplementalDailyFixtures([], supplemental);
+
+    expect(result.fixtures).toEqual(supplemental);
+    expect(result).toMatchObject({
+      supplemental_received: 1,
+      supplemental_added: 1,
+      supplemental_duplicates: 0,
+    });
+  });
+});
