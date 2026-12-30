@@ -1,5 +1,6 @@
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 import { importD1PropLineOdds, type PropLineImportStats } from "./d1-propline-import";
+import { mirrorD1MatchesToOdds, type D1OddsMirrorMatch } from "./d1-odds-match-mirror";
 import { isUpcomingPreMatchFixture } from "./api-football-team-matching";
 import { isEligibleEuropeanMatch } from "../../src/lib/domain";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
@@ -28,6 +29,23 @@ export interface EuropeanPropLineScheduledScope {
   country: string;
   competition: string;
   matches: EuropeanPropLineScheduledMatch[];
+}
+
+function toD1OddsMirrorMatch(match: EuropeanPropLineScheduledMatch): D1OddsMirrorMatch {
+  return {
+    id: match.id,
+    owner_id: match.owner_id,
+    external_id: String(match.external_id ?? match.id),
+    source: String(match.source ?? "API-FOOTBALL"),
+    competition: match.competition,
+    country: match.country,
+    gender: String(match.gender ?? "men"),
+    home_team: match.home_team,
+    away_team: match.away_team,
+    kickoff_at: match.kickoff_at,
+    kickoff_date: brusselsDayKey(match.kickoff_at),
+    status: String(match.status ?? "scheduled"),
+  };
 }
 
 export function getEuropeanPropLineSchedulerStateDataset(ownerId: string): string {
@@ -255,6 +273,12 @@ export async function runD1ScheduledEuropeanPropLineOddsStep(
       return completed;
     }
 
+    const capturedAt = new Date().toISOString();
+    await mirrorD1MatchesToOdds(
+      oddsDb,
+      selectedMatches.map(toD1OddsMirrorMatch),
+      capturedAt,
+    );
     const stats: PropLineImportStats = await importD1PropLineOdds(
       apiKey,
       selectedMatches,
