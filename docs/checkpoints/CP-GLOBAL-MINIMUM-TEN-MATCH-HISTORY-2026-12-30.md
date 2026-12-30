@@ -33,6 +33,7 @@ Branch: `feat/global-minimum-ten-match-history-20261230`
 3. **UI transparency** — `src/routes/_authenticated/mecze.tsx`
    - GLOBAL scan descriptions now state the ten-match / 55% requirement, request cap of 99 results per team, up to 100 team requests per scan, and the quota controls.
    - The no-forecast message now correctly explains that ten prior results are required for each side.
+   - Previously saved GLOBAL analysis-only forecasts below the new 10/10 + 55% floor remain in D1 for audit, but the current UI no longer presents them as active forecasts.
 
 4. **Regression tests**
    - `src/lib/api-football-browser.test.ts`: updates GLOBAL history request assertions to `last=99`, checks v5 cache keys, and adds a regression test that re-fetches a short cached sample after the six-hour TTL while reusing a qualified cached sample.
