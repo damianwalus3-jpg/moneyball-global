@@ -464,6 +464,14 @@ function parseArchiveHistoryRow(
     id: sourceType + ":" + fixtureId,
     home_team: homeTeam,
     away_team: awayTeam,
+    ...(String(value["fixture_source"] ?? "") === "API-Football" &&
+        Number.isSafeInteger(Number(value["home_team_provider_id"])) && Number(value["home_team_provider_id"]) > 0
+      ? { home_team_provider_id: Number(value["home_team_provider_id"]) }
+      : {}),
+    ...(String(value["fixture_source"] ?? "") === "API-Football" &&
+        Number.isSafeInteger(Number(value["away_team_provider_id"])) && Number(value["away_team_provider_id"]) > 0
+      ? { away_team_provider_id: Number(value["away_team_provider_id"]) }
+      : {}),
     competition,
     country: validString(value["country"]),
     league_id: Number.isSafeInteger(Number(value["league_id"])) ? Number(value["league_id"]) : null,
@@ -599,6 +607,8 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
       country: string;
       kickoff_at: string;
       search_entries: Array<{ country: string; term: string }>;
+      home_team_provider_id: number | null;
+      away_team_provider_id: number | null;
     }> = [];
 
     for (const target of targetBatch) {
@@ -610,6 +620,10 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
         country: plan.countries[0]!,
         kickoff_at: new Date(cutoff).toISOString(),
         search_entries: plan.search_entries,
+        home_team_provider_id: Number.isSafeInteger(target.home_team_provider_id) && Number(target.home_team_provider_id) > 0
+          ? Number(target.home_team_provider_id) : null,
+        away_team_provider_id: Number.isSafeInteger(target.away_team_provider_id) && Number(target.away_team_provider_id) > 0
+          ? Number(target.away_team_provider_id) : null,
       });
     }
     if (!payload.length) continue;
@@ -702,7 +716,9 @@ export async function readD1EuropeanArchiveHistory(
   const before = new Date(latestKickoff).toISOString();
   const includeGlobalPublicResults = sourceType === "GLOBAL_ARCHIVE";
   const includeEuropeanPublicResults = sourceType === "EUROPEAN_ARCHIVE";
-  const historyBindings: Array<string | number | null> = [...plan.countries, from, before, JSON.stringify(plan.search_entries)];
+  const historyBindings: Array<string | number | null> = [
+    ...plan.countries, from, before, JSON.stringify(plan.search_entries), JSON.stringify(plan.identity_entries),
+  ];
   if (includeGlobalPublicResults) {
     historyBindings.push(
       ...plan.countries, from, before, JSON.stringify(plan.search_entries),
