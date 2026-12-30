@@ -75,6 +75,7 @@ const REQUIRED_MIGRATIONS = [
   "0031_auth_rate_limit_table_readiness.sql",
   "0032_provider_odds_observation_history.sql",
   "0033_open_matchday_global_results.sql",
+  "0034_europe_pending_prediction_refresh_idx.sql",
 ] as const;
 
 async function inspectDatabase(
