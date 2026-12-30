@@ -28,12 +28,19 @@ const API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY = "moneyball.apiFootball.globalOddsCur
 const API_FOOTBALL_EUROPE_TOMORROW_ODDS_CURSOR_KEY = "moneyball.apiFootball.europeTomorrowOddsCursor.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY = "moneyball.apiFootball.fixtureOddsProbe.v1";
 const EUROPEAN_HISTORY_CONTINUATION_KEY = "moneyball.europe.historyContinuation.v1";
-const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 3 * 60 * 60 * 1000;
+// Missing/stale fixture prices are retried every 30 minutes rather than
+// being suppressed for three hours. This is a retry cadence, not a freshness
+// override: only a newly timestamped provider response can qualify a quote.
+const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 30 * 60 * 1000;
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 15;
+// Give EUROPA enough bounded per-fixture probes to work through the full
+// candidate list across repeated scans; account quotas remain authoritative.
+const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 30;
 const MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN = 25;
 const MAX_GLOBAL_ODDS_PAGES_PER_SCAN = 10;
-const MAX_FRESH_BOOKMAKER_ODDS_AGE_MS = 6 * 60 * 60 * 1000;
+// A provider update older than three hours is not eligible as a fresh
+// decision quote. The probe retry cadence above is independent of this gate.
+const MAX_FRESH_BOOKMAKER_ODDS_AGE_MS = 3 * 60 * 60 * 1000;
 const API_FOOTBALL_PREDICTION_CACHE_PREFIX = "moneyball.apiFootball.prediction.v1.";
 const API_FOOTBALL_PREDICTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_API_FOOTBALL_PREDICTIONS_PER_SCAN = 8;
