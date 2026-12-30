@@ -87,6 +87,7 @@ These checks verify the endpoint's real response shape and season-level result a
 - Import the new provider data into a source-specific, auditable path; do not label it CC BY 4.0 or mix its licence attribution with the existing open dataset. The existing European history reader must merge this source while deduplicating on canonical fixture identity and keeping the correct provider provenance.
 - The provider's Coverage Explorer lists field completeness by competition and season. Results are needed for team-history eligibility; xG/odds are optional and must remain hidden from end users under the current Commercial terms.
 - Because Commercial permits local storage in Moneyball's database but prohibits redistribution of raw data, only Moneyball's derived history/model use and allowed user-facing results/statistics should be exposed.
+- **Important current reader boundary:** the existing EUROPA D1 reader currently uses API-Football owner history from 2025-01-01 and the CC BY public-results archive from 2024-01-01. It does not yet consume Football Charts data before 2024. The advertised 2015 depth therefore must not be counted as usable by Moneyball until a source-specific history-reader extension is implemented and chronologically backtested. The initial import should prioritise 2024+ results and fill the currently missing competition/season rows; older 2015–2023 results are a second-stage fallback only after a no-leakage benchmark proves that they improve readiness without harming probability calibration.
 
 ### Other sources rejected as first choice
 
