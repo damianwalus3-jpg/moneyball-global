@@ -310,7 +310,7 @@ export interface BrowserOddsInput {
   api_football_predictions?: ApiFootballPredictionSnapshot[];
   api_football_prediction_stats?: ApiFootballPredictionStats;
   api_football_history?: Array<Record<string, unknown>>;
-  api_football_history_stats?: { teams_total: number; teams_requested: number; teams_pending: number; fixtures_received: number; cached_teams: number; complete: boolean; error?: BrowserOddsError };
+  api_football_history_stats?: { teams_total: number; teams_requested: number; requests_made: number; teams_pending: number; fixtures_received: number; cached_teams: number; complete: boolean; error?: BrowserOddsError };
   api_football_bookmakers_catalog: Array<{ id: number; name: string }>;
   api_football_bookmakers_catalog_total: number;
   api_football_bookmakers_catalog_status: "fresh" | "cached" | "stale" | "unavailable" | "not_checked";
@@ -1352,6 +1352,7 @@ async function fetchRecentTeamHistory(
   stats: {
     teams_total: number;
     teams_requested: number;
+    requests_made: number;
     teams_pending: number;
     fixtures_received: number;
     cached_teams: number;
@@ -1430,6 +1431,7 @@ async function fetchRecentTeamHistory(
 
   const rows = new Map<string, Record<string, unknown>>();
   let requested = 0;
+  let teamsRequested = 0;
   let received = 0;
   let cached = 0;
   let requestsUsed = 0;
@@ -1621,9 +1623,17 @@ async function fetchRecentTeamHistory(
     }
 
     const lookup = work.lookup;
+    let teamRequestStarted = false;
+    const noteTeamRequest = (): void => {
+      if (!teamRequestStarted) {
+        teamsRequested += 1;
+        teamRequestStarted = true;
+      }
+    };
     try {
       if (work.needsRecent) {
         if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+        noteTeamRequest();
         requested++;
         requestsUsed++;
         const recentPath = scanScope === "global"
@@ -1655,6 +1665,7 @@ async function fetchRecentTeamHistory(
             requested < budget) {
           const season = work.nextSeason;
           if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+          noteTeamRequest();
           requested++;
           requestsUsed++;
           const seasonPath = "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
@@ -1700,7 +1711,8 @@ async function fetchRecentTeamHistory(
     rows: [...rows.values()],
     stats: {
       teams_total: lookups.size,
-      teams_requested: requested,
+      teams_requested: teamsRequested,
+      requests_made: requested,
       teams_pending: pendingTeams,
       fixtures_received: received,
       cached_teams: cached,
