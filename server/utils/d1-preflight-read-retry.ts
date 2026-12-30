@@ -7,17 +7,17 @@ import { classifyD1ApiFootballCooldownReadError } from "./d1-api-football-circui
 export async function withD1PreflightReadRetry<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
       return await operation();
     } catch (error) {
       if (
         classifyD1ApiFootballCooldownReadError(error) !== "D1_OVERLOADED" ||
-        attempt === 2
+        attempt === 4
       ) {
         throw error;
       }
-      await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+      await new Promise(resolve => setTimeout(resolve, Math.min(1_500, 250 * (2 ** attempt))));
     }
   }
   throw new Error("D1_PREFLIGHT_RETRY_EXHAUSTED");

@@ -2423,7 +2423,7 @@ export default defineHandler(async(event)=>{
     return jsonResponse({
       ok:true,scan_id:scanId,date:day,matches_found:matches.length,predictions_created:statements.length,
       approved,rejected,fresh_bookmaker_quotes:quoteCount,fresh_belgian_quotes:null,api_football_odds_imported:importDiagnostic?.imported??0,odds_provider_quotes_imported:oddsProviderStats?.quotes_saved??0,
-      api_football_status:apiStatus,api_football_transport:browserMode?"browser":"worker",
+      api_football_status:apiStatus,api_football_diagnostic:apiDiagnostic,api_football_transport:browserMode?"browser":"worker",
       scan_scope:tomorrowAnalysisOnly?"europe_tomorrow":scanScope,
       tomorrow_analysis_only:tomorrowAnalysisOnly,global_analysis_only:globalAnalysisOnly,
       api_football_prediction_stats:apiFootballPredictionStats,
@@ -2447,7 +2447,7 @@ export default defineHandler(async(event)=>{
       api_football_odds_fixture_probes:browserFixtureOddsProbes,
       api_football_odds_complete:oddsPaginationComplete,
       ...(globalAnalysisOnly?{open_matchday_named_odds_import:openMatchdayOddsStats}:{}),
-      api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,
+      api_football_account:apiAccount,
       ...(historySync?{history_sync:historySync}:{}),
       api_football_account_error:browserApiAccountError?{code:String(browserApiAccountError["code"]??"PROVIDER_ERROR"),message:String(browserApiAccountError["message"]??"Nie udało się odczytać statusu konta."),http_status:nullableApiNumber(browserApiAccountError["http_status"])}:null,
       api_football_bookmaker_queries:browserBookmakerQueries,

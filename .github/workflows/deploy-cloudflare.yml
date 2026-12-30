@@ -570,7 +570,45 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Verify all four production D1 databases and thirty-four migrations
+      - name: Verify owner-scoped coupon-link index on production D1
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan_file="$(mktemp)"
+          error_file="$(mktemp)"
+          if ! bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT prediction_id FROM coupon_legs WHERE owner_id='__moneyball_coupon_link_probe__' AND prediction_id IN ('__moneyball_prediction_probe_1__','__moneyball_prediction_probe_2__')" --json >"$plan_file" 2>"$error_file"; then
+            echo "FAIL: coupon-link index EXPLAIN failed"
+            cat "$error_file"
+            cat "$plan_file"
+            exit 1
+          fi
+          plan_file="$plan_file" python - <<'PY'
+          import json, os
+          with open(os.environ["plan_file"], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          details = []
+          def collect(value):
+              if isinstance(value, dict):
+                  if "detail" in value:
+                      details.append(str(value.get("detail") or ""))
+                  for child in value.values():
+                      collect(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      collect(child)
+          collect(payload)
+          plan = "\n".join(details)
+          allowed_indexes = ("coupon_legs_owner_prediction_idx", "coupon_legs_prediction_idx")
+          if "SEARCH coupon_legs" not in plan or not any(name in plan for name in allowed_indexes) or "SCAN coupon_legs" in plan:
+              raise SystemExit(f"FAIL: coupon_legs does not use a selective prediction index: {plan}")
+          print(f"PASS: coupon_legs uses a selective prediction index: {plan}")
+          PY
+          rm -f "$plan_file" "$error_file"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Verify all four production D1 databases and thirty-four required migrations
         shell: bash
         run: |
           set -euo pipefail
@@ -652,10 +690,10 @@ jobs:
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
               if db.get("migrations_applied") != 34 or db.get("migrations_required") != 34:
-                  raise SystemExit(f"FAIL {key}: expected migration count 34/34, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+                  raise SystemExit(f"FAIL {key}: expected required migration count 34/34, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 34/34 migrations, no missing tables")
+              print(f"PASS {key}: ready, 34/34 required migrations, no missing tables")
           PY
 
       - name: Smoke-test D1 password login backend without a real account

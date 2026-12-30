@@ -165,8 +165,9 @@ describe("European coupon evidence refresh", () => {
     expect(shouldRefreshEuropeanCouponEvidence({ ...base, refreshEnabled: false })).toBe(false);
   });
 
-  it("keeps evidence refresh available for later same-day D1 history or quote changes", () => {
-    expect(shouldRefreshEuropeanCouponEvidence(base)).toBe(true);
+  it("fails closed unless later evidence refresh is explicitly enabled", () => {
+    expect(shouldRefreshEuropeanCouponEvidence(base)).toBe(false);
+    expect(shouldRefreshEuropeanCouponEvidence({ ...base, refreshEnabled: true })).toBe(true);
   });
 
   it("never runs the same-day evidence refresh for tomorrow or GLOBAL", () => {
