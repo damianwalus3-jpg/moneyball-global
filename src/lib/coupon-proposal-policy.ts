@@ -104,17 +104,17 @@ export function buildEuropeanModelTrackingPlan(
 
 
 /** Apply a hard daily limit to unique probability-first single-pick tracking records. */
-export function selectEuropeanModelTrackingPredictionIds(
-  proposedPredictionIds: readonly string[],
-  existingPredictionIds: readonly string[],
+export function selectEuropeanModelTrackingMatchIds(
+  proposedMatchIds: readonly string[],
+  existingMatchIds: readonly string[],
   dailyLimit = 3,
 ): string[] {
-  const existing = new Set(existingPredictionIds.filter(Boolean));
+  const existing = new Set(existingMatchIds.filter(Boolean));
   const seen = new Set(existing);
   const remaining = Math.max(0, Math.floor(dailyLimit) - existing.size);
   if (!remaining) return [];
   const selected: string[] = [];
-  for (const rawId of proposedPredictionIds) {
+  for (const rawId of proposedMatchIds) {
     const id = String(rawId ?? "").trim();
     if (!id || seen.has(id)) continue;
     seen.add(id);
