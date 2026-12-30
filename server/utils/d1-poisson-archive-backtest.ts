@@ -28,7 +28,7 @@ import {
 } from "./d1-prediction-engine";
 import { MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../src/lib/european-history-policy";
 
-export const EUROPEAN_ARCHIVE_BACKTEST_START_DATE = EUROPEAN_ARCHIVE_HISTORY_START_DATE;
+export const EUROPEAN_ARCHIVE_BACKTEST_START_DATE = "2025-01-01"; // Keep target fixtures fixed; only available training history expands.
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_TARGET_FIXTURES = 200;
 export const EUROPEAN_ARCHIVE_BACKTEST_MAX_FIXTURES_PER_LEAGUE_SEASON = 8;
 const MIN_HISTORY_MATCHES_PER_TEAM = MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES;
@@ -1547,7 +1547,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
     args.baselineMode === "synthetic_limited_archive"
       ? "Wersja bazowa to kontrolowana symulacja: do dziesięciu wcześniejszych publicznych wyników na drużynę; wariant rozszerzony dodaje pozostałą historię wspólnego archiwum."
       : "Wersja bazowa używa wyłącznie zweryfikowanej historii właściciela; druga wersja dodaje wspólne archiwum i usuwa duplikaty.",
-    "Obie wersje stosują aktualne minimum 10 wcześniejszych zweryfikowanych meczów na drużynę, dane od 2025-01-01, limit do 80 meczów na drużynę i ten sam wzór Poissona.",
+    "Obie wersje stosują minimum 10 wcześniejszych zweryfikowanych meczów na drużynę, historię od " + EUROPEAN_ARCHIVE_HISTORY_START_DATE + ", limit do 80 meczów na drużynę i ten sam wzór Poissona.",
     args.modelOptions?.recency_half_life_days === 730
       ? "Porównanie używa tej samej konfiguracji Poissona co skaner produkcyjny Moneyball: ważenie wykładnicze historii z okresem półtrwania 730 dni."
       : "Porównanie używa domyślnych, równych wag historii; nie jest to konfiguracja produkcyjnego skanera, jeśli przekazano inną wagę świeżości.",
@@ -1573,7 +1573,7 @@ export function evaluateChronologicalEuropeanArchiveBacktest(args: {
   } else if (archiveHistoryLinks === 0) {
     notes.push("W próbie nie znaleziono wcześniejszych meczów archiwalnych dla badanych drużyn. Sprawdź zakres i pokrycie importu.");
   } else if (archiveHistoryMatchesUsed === 0) {
-    notes.push("Odczytano kandydatów z archiwum, ale po kontroli kraju, nazw, dat i duplikatów żadna próbka archiwalna od 2025-01-01 nie weszła do historii modelu.");
+    notes.push("Odczytano kandydatów z archiwum, ale po kontroli kraju, nazw, dat i duplikatów żadna próbka archiwalna od " + EUROPEAN_ARCHIVE_HISTORY_START_DATE + " nie weszła do historii modelu.");
   }
 
   const status = targets.length > 0 && archiveHistoryLinks > 0 && archiveHistoryMatchesUsed > 0
