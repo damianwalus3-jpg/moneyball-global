@@ -264,7 +264,7 @@ export default defineHandler(async (event) => {
           modelCoveragePercent,
         });
       }
-      const fingerprint = trackingMode + "|" + group.prediction_ids.slice().sort().join("|");
+      const fingerprint = (trackingMode === "MODEL_TRACKING" ? "MODEL_TRACKING|" : "") + group.prediction_ids.slice().sort().join("|");
       verifiedGroups.push({ input: group, candidates, fingerprint });
     }
 
