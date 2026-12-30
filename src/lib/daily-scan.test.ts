@@ -109,7 +109,7 @@ describe("daily European scan version gate", () => {
       source: "API-Football Global Beta · analysis only",
       europe_scan_today: {
         started_at: new Date(now - 20 * 60_000).toISOString(),
-        completed_at: new Date(now - 90 * 60_000).toISOString(),
+        completed_at: new Date(now - 20 * 60_000).toISOString(),
         status: "completed",
       },
     }, "2026-12-16", now)).toBe(false);
