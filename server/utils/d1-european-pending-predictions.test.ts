@@ -7,6 +7,7 @@ describe("EUROPA pending prediction refresh query", () => {
     expect(query).not.toBeNull();
     expect(query?.bindings).toEqual(["owner-1", "match-1", "match-2"]);
     expect(query?.sql).toContain("owner_id=? AND match_id IN (?,?)");
+    expect(query?.sql).toContain("INDEXED BY predictions_europe_pending_model_idx");
     expect(query?.sql).toContain("model_version='MONEYBALL D1 POISSON 1.0'");
     expect(query?.sql).toContain("settlement_status='pending' AND verified=0");
     expect(query?.sql).toContain("ORDER BY created_at ASC,id ASC");
