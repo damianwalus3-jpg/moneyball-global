@@ -360,6 +360,7 @@ function archiveHistoryTargetsSql(
       " UNION ALL " +
       "SELECT t.target_id,-2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country," +
       "o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx " +
       "WHERE o.season>=2024 AND o.country=t.target_country AND lower(trim(o.country))<>'egypt' " +
@@ -389,6 +390,7 @@ function archiveHistoryTargetsSql(
     "), eligible AS (" +
       "SELECT t.target_id,f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
+      "f.source AS fixture_source,f.home_team_id AS home_team_provider_id,f.away_team_id AS away_team_provider_id," +
       "xg.home_expected_goals,xg.away_expected_goals " +
       "FROM targets t " +
       "CROSS JOIN mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_league_idx " +
@@ -400,25 +402,32 @@ function archiveHistoryTargetsSql(
       "AND f.kickoff_at>=? AND f.kickoff_at<t.target_kickoff_at " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
-      "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
+      "AND (EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
         "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(s.country) " +
         "AND (instr(lower(f.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
         "OR instr(f.home_team,json_extract(search_entry.value,'$.term'))>0 " +
         "OR instr(lower(f.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
-        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0))" +
+        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0)) " +
+        "OR (f.source='API-Football' AND ((t.home_team_provider_id>0 AND " +
+          "(f.home_team_id=t.home_team_provider_id OR f.away_team_id=t.home_team_provider_id)) " +
+        "OR (t.away_team_provider_id>0 AND " +
+          "(f.home_team_id=t.away_team_provider_id OR f.away_team_id=t.away_team_provider_id)))))" +
       publicResults +
     "), appearances AS (" +
       "SELECT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
-      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
+      "fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+      "home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
       "UNION ALL " +
       "SELECT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
-      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
+      "fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+      "home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
     "), ranked AS (" +
       "SELECT *,ROW_NUMBER() OVER (PARTITION BY target_id,country,tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
       "FROM appearances" +
     ") " +
     "SELECT DISTINCT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
-      "home_team,away_team,fulltime_home,fulltime_away,home_expected_goals,away_expected_goals " +
+      "home_team,away_team,fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+      "home_expected_goals,away_expected_goals " +
     "FROM ranked WHERE team_rank<=" + safeMaxMatches + " " +
     "ORDER BY target_id,kickoff_at DESC,fixture_id DESC"
   );
