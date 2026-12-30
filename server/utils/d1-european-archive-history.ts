@@ -214,6 +214,7 @@ function archiveHistorySql(
     ? " UNION ALL " +
       "SELECT -3000000000000-p.id AS fixture_id,-3000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country IN (" + countryPlaceholders + ") " +
@@ -230,6 +231,7 @@ function archiveHistorySql(
     ? " UNION ALL " +
       "SELECT -1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country IN (" + countryPlaceholders + ") " +
@@ -244,6 +246,7 @@ function archiveHistorySql(
       " UNION ALL " +
       "SELECT -2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country," +
       "o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx " +
       "WHERE o.season>=2024 AND o.country IN (" + countryPlaceholders + ") " +
@@ -265,6 +268,7 @@ function archiveHistorySql(
     "WITH eligible AS (" +
       "SELECT f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
+      "f.source AS fixture_source,f.home_team_id AS home_team_provider_id,f.away_team_id AS away_team_provider_id," +
       "xg.home_expected_goals,xg.away_expected_goals " +
       "FROM mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_league_idx " +
       "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
@@ -317,6 +321,7 @@ function archiveHistoryTargetsSql(
     ? " UNION ALL " +
       "SELECT t.target_id,-3000000000000-p.id AS fixture_id,-3000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country=t.target_country AND p.kickoff_at>=? " +
@@ -333,6 +338,7 @@ function archiveHistoryTargetsSql(
     ? " UNION ALL " +
       "SELECT t.target_id,-1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country=t.target_country AND lower(trim(p.country))<>'egypt' " +
