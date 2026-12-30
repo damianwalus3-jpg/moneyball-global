@@ -822,7 +822,7 @@ export default defineHandler(async (event) => {
     if (input.options.scanScope === "europe" && couponIds.length > 0) {
       statements.push(db.prepare(
         "UPDATE coupon_proposals AS cp SET status='PROMOTED',updated_at=? " +
-        "WHERE cp.owner_id=? AND cp.status='WAITING_FOR_ODDS' AND cp.target_date=? " +
+        "WHERE cp.owner_id=? AND cp.status='WAITING_FOR_ODDS' AND cp.tracking_mode='WAITING_FOR_ODDS' AND cp.target_date=? " +
         "AND EXISTS (SELECT 1 FROM coupons c WHERE c.owner_id=cp.owner_id " +
         "AND c.id IN (" + couponIds.map(() => "?").join(",") + ") " +
         "AND NOT EXISTS (SELECT 1 FROM coupon_proposal_legs pl WHERE pl.owner_id=cp.owner_id " +
