@@ -144,6 +144,10 @@ export default definePlugin((nitroApp) => {
         );
         console.log("[moneyball-global-propline-scheduled]", JSON.stringify(progress));
 
+        // Keep a full 250 ms gap between the last GLOBAL request and EUROPA's
+        // /sports catalogue request so the shared key stays below four req/s.
+        await new Promise(resolve => setTimeout(resolve, 250));
+
         // Poll the EUROPA allow-list after GLOBAL's requests. Keeping the calls
         // sequential respects PropLine's four-request/second client pacing while
         // the combined daily ceiling stays at 624 GLOBAL + 336 EUROPA = 960/1,000.
