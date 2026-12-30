@@ -1524,6 +1524,47 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
+  it("preserves the six-hour quote freshness window for GLOBAL", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const date = brusselsDateKey();
+    const fixtureId = 822;
+    const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+    const upcoming = {
+      ...fixture(fixtureId, "United States", "Major League Soccer", "Inter Miami", "LA Galaxy", "League"),
+      fixture: { id: fixtureId, date: futureKickoff, status: { short: "NS", long: "Not Started" } },
+    };
+    const fourHoursOldOdds = response({
+      errors: [],
+      response: [{
+        fixture: { id: fixtureId, date: futureKickoff },
+        teams: { home: { name: "Inter Miami" }, away: { name: "LA Galaxy" } },
+        update: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
+        bookmakers: [{
+          id: 6,
+          name: "Bwin",
+          bets: [{ id: 1, name: "Match Winner", values: [{ value: "Home", odd: "2.10" }] }],
+        }],
+      }],
+      paging: { current: 1, total: 1 },
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(response({ errors: [], response: [leagueEntry(1822, "Major League Soccer", "United States", "League", true)], paging: { current: 1, total: 1 } }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(fourHoursOldOdds);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput(date, KEY, false, "global");
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/odds?fixture=822"))).toBe(false);
+    expect(result.api_football_odds_fixture_probes).toMatchObject({
+      candidates: 0,
+      attempted: 0,
+    });
+    expect(result.api_football_odds_complete).toBe(true);
+  });
+
   it("does not re-probe when the newest fresh snapshot contains a supported market price", async () => {
     saveBrowserApiFootballKey(KEY);
     const date = brusselsDateKey();
