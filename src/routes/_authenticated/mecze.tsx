@@ -2099,7 +2099,7 @@ async function importGlobalG3ManualCsv(){
         <div><div className="eyebrow">Bez xG</div><div className="num text-lg font-semibold">{archiveQuery.data.totals.xg_no_data.toLocaleString("pl-BE")}</div></div>
         <div><div className="eyebrow">Pozostało</div><div className="num text-lg font-semibold">{archiveQuery.data.totals.xg_remaining.toLocaleString("pl-BE")}</div></div>
        </div>
-       <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Importer sprawdza maksymalnie 1 zakończony mecz na przebieg co 15 minut, w ramach istniejącego limitu 96 zapytań API-Football na dobę. Brak xG lub brak pokrycia ligi jest zapisywany jako brak danych, nigdy jako zero. xG pozostaje poza produkcyjnym Poissonem do czasu testu chronologicznego.</p>
+       <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Po zakończeniu importu katalogu, wyników meczów i tabel pozostałe sloty batcha mogą pobrać statystyki xG dla maksymalnie 5 zakończonych meczów na przebieg co 15 minut. xG korzysta z tego samego limitu archiwum: maksymalnie 5 zapytań na przebieg i 480 na dobę, bez osobnego budżetu. Brak xG lub brak pokrycia ligi jest zapisywany jako brak danych, nigdy jako zero. xG pozostaje poza produkcyjnym Poissonem do czasu testu chronologicznego.</p>
        {archiveQuery.data.totals.xg_errors>0&&<p className="mt-1 text-xs text-warning">Błędy pobierania xG: {archiveQuery.data.totals.xg_errors}. Ostatnia próba: {archiveQuery.data.totals.xg_last_checked_at?when(archiveQuery.data.totals.xg_last_checked_at):"brak danych"}.</p>}
       </div>
      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
@@ -2129,7 +2129,7 @@ async function importGlobalG3ManualCsv(){
        </div>)}
       </div>
      </div>}
-     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Importer API-Football działa co 15 minut i wykonuje maksymalnie 1 zapytanie na przebieg (łącznie do 96 zapytań na dobę). Niezależny importer OpenFootball pobiera maksymalnie 3 pliki na przebieg, cztery razy na godzinę (do 12 plików na godzinę), bez klucza API, proxy i domowego internetu. Źródła zapisują się oddzielnie we wspólnej bazie D1. OpenFootball ma ograniczone pokrycie i nie dostarcza xG ani kursów; brakujących danych nie uzupełniamy fikcyjnie.</p>
+     <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Importer API-Football działa co 15 minut i wykonuje maksymalnie 5 sekwencyjnych zapytań na przebieg (do 480 na dobę), z odstępem co najmniej 500 ms. Są to wspólne sloty archiwum: limit dostawcy i aktywny cooldown mogą zatrzymać przebieg wcześniej. Niezależny importer OpenFootball pobiera maksymalnie 3 pliki na przebieg, cztery razy na godzinę (do 12 plików na godzinę), bez klucza API, proxy i domowego internetu. Źródła zapisują się oddzielnie we wspólnej bazie D1. OpenFootball ma ograniczone pokrycie i nie dostarcza xG ani kursów; brakujących danych nie uzupełniamy fikcyjnie.</p>
     </>
    )}
   </section>

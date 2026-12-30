@@ -680,8 +680,9 @@ export async function runD1EuropeanArchiveBatch(
         "ORDER BY " + EUROPEAN_ARCHIVE_STANDINGS_IMPORT_ORDER + " LIMIT 1",
       ).bind(nowIso).first<RecordValue>();
       if (!standingsRow) {
-        // After catalogue, fixture pages and standings are complete, backfill one
-        // finished fixture's xG per cron run. This shares the existing 96/day API budget.
+        // After catalogue, fixture pages and standings are complete, each remaining
+        // request slot can backfill one finished fixture's xG. The shared five-request
+        // batch therefore allows up to five xG lookups per cron run (480/day ceiling).
         const statsFixture = await db.prepare(
           "SELECT f.fixture_id,f.home_team_id,f.away_team_id FROM mb_european_archive_fixtures f " +
           "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id " +

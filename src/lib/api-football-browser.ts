@@ -13,7 +13,7 @@ const MAX_ODDS_PAGES = 100;
 // still bound requests; an interrupted or quota-limited scan keeps its cursor.
 const MAX_ODDS_PAGES_PER_SCAN = MAX_ODDS_PAGES;
 const MAX_TEAM_HISTORY_REQUESTS_PER_SCAN = 200;
-const API_REQUEST_MIN_INTERVAL_MS = 220;
+// Sequential API requests are paced by the plan returned from /status.
 const MAX_FIXTURES = 5000;
 const LEAGUE_CATALOG_CACHE_PREFIX = "moneyball.apiFootball.leagueCatalog.v3.";
 const LEAGUE_CATALOG_TTL_MS = 12 * 60 * 60 * 1000;
@@ -998,6 +998,7 @@ export async function fetchBrowserApiFootballHistoryBatch(
     };
   }
 
+  const requestIntervalMs = getApiFootballRequestIntervalMs(account.plan);
   const items: BrowserApiFootballHistoryPayload[] = [];
   let error: BrowserOddsError | null = null;
   let requestsMade = 0;
@@ -1033,7 +1034,7 @@ export async function fetchBrowserApiFootballHistoryBatch(
       const minuteRemaining = minuteHeader == null ? null : Number(minuteHeader);
       if (minuteRemaining != null && Number.isFinite(minuteRemaining) && minuteRemaining <= 5) break;
       if (items.length < requestBudget) {
-        await new Promise<void>(resolve => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+        await new Promise<void>(resolve => setTimeout(resolve, requestIntervalMs));
       }
     } catch (caught) {
       error = providerError(caught);
@@ -1065,6 +1066,7 @@ async function fetchAllBookmakerOdds(
   fixtureProbes: ApiFootballFixtureOddsProbeStats;
   error?: BrowserOddsError;
 }> {
+  const requestIntervalMs = getApiFootballRequestIntervalMs(account?.plan ?? null);
   const odds: Array<Record<string, unknown>> = [];
   const fixtureProbes: ApiFootballFixtureOddsProbeStats = {
     candidates: 0, attempted: 0, returned: 0, empty: 0, bookmaker_rows: 0,
@@ -1136,7 +1138,7 @@ async function fetchAllBookmakerOdds(
   try {
     for (let page = startPage; page <= lastPageThisScan; page += 1) {
       if (remaining <= 0) break;
-      if (requestsMade > 0) await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+      if (requestsMade > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
       requestsMade += 1;
       const body = await requestProviderPayload(
         key,
@@ -1187,7 +1189,7 @@ async function fetchAllBookmakerOdds(
     const probed = await fetchFixtureOddsProbes(
       key, date, fixtures, odds, account, remaining, requestsMade,
       scanScope === "global" ? MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN : MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
-      scanScope === "global" ? getGlobalTeamHistoryRequestIntervalMs(account.plan) : API_REQUEST_MIN_INTERVAL_MS,
+      getApiFootballRequestIntervalMs(account?.plan ?? null),
       scanScope,
     );
     Object.assign(fixtureProbes, probed.stats);
@@ -1368,18 +1370,22 @@ export function calculateTeamHistoryRequestBudget(availableRequests: number, mis
  * 100-call batch is paced at <=2 requests/second (below Pro's documented
  * 5 requests/second), keeping mobile-browser requests bounded.
  */
-/** Conservative GLOBAL pacing when browsers do not expose the minute header. */
-export function getGlobalTeamHistoryRequestIntervalMs(plan: string | null): number {
+/** Conservative interval for sequential calls sharing one API-Football subscription. */
+export function getApiFootballRequestIntervalMs(plan: string | null): number {
   const normalized = String(plan ?? "").trim().toLowerCase();
   // API-Football documents 300 requests/minute (5/second) for Pro.
-  // 500ms pacing caps this browser loop at 120/minute, leaving headroom for
-  // the status request and any unrelated use of the same key.
+  // 500ms caps this client's sequential paid-plan requests at 120/minute,
+  // leaving headroom for the Worker archive, result sync and other app tasks.
   if (["pro", "ultra", "mega"].some((name) => normalized === name || normalized.startsWith(name + " "))) {
     return 500;
   }
-  // Free is documented at 10 requests/minute. Unknown/custom plans fail
-  // toward a deliberately lower rate of at most 8 requests/minute.
+  // Free is documented at 10/minute; unknown plans fail closed at <=8/minute.
   return 7_500;
+}
+
+/** Backwards-compatible name for the existing GLOBAL history interval helper. */
+export function getGlobalTeamHistoryRequestIntervalMs(plan: string | null): number {
+  return getApiFootballRequestIntervalMs(plan);
 }
 
 export function calculateGlobalTeamHistoryRequestBudget(
@@ -1655,9 +1661,7 @@ async function fetchRecentTeamHistory(
       ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length, account?.plan ?? null)
       : 0
     : calculateTeamHistoryRequestBudget(available, requestSlots);
-  const requestIntervalMs = scanScope === "global"
-    ? getGlobalTeamHistoryRequestIntervalMs(account?.plan ?? null)
-    : API_REQUEST_MIN_INTERVAL_MS;
+  const requestIntervalMs = getApiFootballRequestIntervalMs(account?.plan ?? null);
   if (missing.length > 0 && budget === 0 && !error) {
     error = scanScope === "global"
       ? getGlobalTeamHistoryBudgetBlockError(account)
@@ -2001,6 +2005,7 @@ async function fetchApiFootballFixturePredictions(
     return [{ id, kickoff }];
   }).sort((a, b) => a.kickoff - b.kickoff);
 
+  const requestIntervalMs = getApiFootballRequestIntervalMs(account?.plan ?? null);
   const snapshots = new Map<number, ApiFootballPredictionSnapshot>();
   let cacheHits = 0;
   for (const item of upcoming) {
@@ -2024,7 +2029,7 @@ async function fetchApiFootballFixturePredictions(
 
   for (const item of missing.slice(0, budget)) {
     if (requestsMade > 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+      await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
     }
     requestsMade++;
     try {
@@ -2270,7 +2275,7 @@ async function fetchFixtureOddsProbes(
   remainingRequests: number,
   requestsAlreadyMade: number,
   maxProbes = MAX_FIXTURE_ODDS_PROBES_PER_SCAN,
-  requestIntervalMs = API_REQUEST_MIN_INTERVAL_MS,
+  requestIntervalMs = getApiFootballRequestIntervalMs(account.plan),
   scanScope: ApiFootballScanScope = "europe",
 ): Promise<{
   odds: Array<Record<string, unknown>>;
@@ -2554,7 +2559,7 @@ export async function prepareBrowserApiFootballScanInput(
           ? null : Math.max(0, account.requests_per_minute_remaining - odds.requestsMade),
       } : null;
       if (historyAccount && historyTargets.length > 0) {
-        await new Promise<void>((resolve) => setTimeout(resolve, API_REQUEST_MIN_INTERVAL_MS));
+        await new Promise<void>((resolve) => setTimeout(resolve, getApiFootballRequestIntervalMs(historyAccount.plan)));
       }
       history = await fetchRecentTeamHistory(key, historyTargets, historyAccount, "global");
       if (accountError) {
