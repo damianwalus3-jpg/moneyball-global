@@ -118,7 +118,7 @@ describe("OpenFootball public archive importer", () => {
       sql.includes("archive_source='OpenFootball'") &&
       sql.includes("last_error_detail='INVALID_OR_EMPTY_SEASON_FILE'"),
     )).toBe(true);
-    expect(parserVersion).toBe("score-before-teams-and-numeric-dates-v2");
+    expect(parserVersion).toBe("score-before-teams-numeric-dates-and-real-indentation-v3");
 
     await runD1OpenFootballArchiveBatch(
       { DB: db } as never,
