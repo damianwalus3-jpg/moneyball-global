@@ -1190,6 +1190,7 @@ async function fetchAllBookmakerOdds(
 const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v3.";
 const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v4.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const EUROPEAN_SHORT_HISTORY_CACHE_TTL_MS = 60 * 60 * 1000;
 const EUROPEAN_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
 const MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS = 3;
 // API-Football supports up to 99 recent fixtures per team. EUROPA filters
@@ -1441,9 +1442,15 @@ async function fetchRecentTeamHistory(
     let parsedCache: Record<string, unknown> | null = null;
     try {
       const parsed = raw ? JSON.parse(raw) : null;
+      const parsedRows = parsed && Array.isArray(parsed["rows"]) ? parsed["rows"] as unknown[] : [];
+      const terminalShortEuropeSample = scanScope === "europe" &&
+        parsed?.["complete"] === true && parsedRows.length < 10;
+      const cacheTtlMs = terminalShortEuropeSample
+        ? EUROPEAN_SHORT_HISTORY_CACHE_TTL_MS
+        : TEAM_HISTORY_CACHE_TTL_MS;
       if (parsed && typeof parsed.cachedAt === "number" &&
           Date.now() - parsed.cachedAt >= 0 &&
-          Date.now() - parsed.cachedAt < TEAM_HISTORY_CACHE_TTL_MS &&
+          Date.now() - parsed.cachedAt < cacheTtlMs &&
           Array.isArray(parsed["rows"])) parsedCache = parsed as Record<string, unknown>;
     } catch {
       // Ignore invalid or incomplete local cache entries.
@@ -1563,7 +1570,7 @@ async function fetchRecentTeamHistory(
         ? rawHistoryLeagueType
           ? rawHistoryLeagueType.toLowerCase() === "cup" ? "Cup" : "League"
           : getGlobalCompetitionTypeFromName(competition)
-        : rawHistoryLeagueType || lookup.leagueType;
+        : rawHistoryLeagueType || lookup.leagueType || "League";
       const sameRequestedCompetition = scanScope !== "global" || !lookup.genericCountry ||
         (Number(league["id"]) === lookup.leagueId &&
           providerSeason === lookup.season &&
@@ -1572,7 +1579,7 @@ async function fetchRecentTeamHistory(
       const eligibleCompetition = scanScope === "global"
         ? isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType)
         : isEuropeanFootballCountry(country) &&
-          isEligibleApiFootballSeniorCompetition(country, competition, "league");
+          isEligibleApiFootballSeniorCompetition(country, competition, leagueType);
       const historyStartAt = scanScope === "global"
         ? Date.parse(GLOBAL_TEAM_HISTORY_START_AT)
         : Date.parse(EUROPEAN_TEAM_HISTORY_START_AT);
