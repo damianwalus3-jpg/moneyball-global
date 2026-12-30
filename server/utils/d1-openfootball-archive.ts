@@ -150,6 +150,8 @@ export function getOpenFootballArchiveManifest(): OpenFootballLeagueFile[] {
 }
 
 const OPENFOOTBALL_IMPORT_DATASET = "openfootball_global_archive_v4";
+const OPENFOOTBALL_PARSER_VERSION_DATASET = "openfootball_global_archive_parser_version_v1";
+const OPENFOOTBALL_PARSER_VERSION = "score-before-teams-and-numeric-dates-v2";
 const OPENFOOTBALL_RAW_BASE = "https://raw.githubusercontent.com/openfootball/football.json/master/";
 const OPENFOOTBALL_WORLD_RAW_BASE = "https://raw.githubusercontent.com/openfootball/world/master/";
 const OPENFOOTBALL_EUROPE_RAW_BASE = "https://raw.githubusercontent.com/openfootball/europe/master/";
@@ -507,6 +509,35 @@ function retryAt(error: unknown, now: Date): string {
   return new Date(now.getTime() + delay).toISOString();
 }
 
+/**
+ * Requeue only rows that failed because the older parser could not recognize
+ * valid Football.TXT formats. The version marker makes this a one-time,
+ * idempotent retry after a parser upgrade; existing result rows are preserved
+ * and upserted by their stable source IDs during the normal bounded cron run.
+ */
+async function requeueRowsFailedByPreviousParser(
+  db: D1DatabaseBinding,
+  nowIso: string,
+): Promise<void> {
+  const marker = await db.prepare(
+    "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+  ).bind(OPENFOOTBALL_PARSER_VERSION_DATASET).first<{ last_id: string | null }>();
+  if (marker?.last_id === OPENFOOTBALL_PARSER_VERSION) return;
+
+  await db.prepare(
+    "UPDATE mb_european_archive_seasons SET status='queued',next_attempt_at=NULL," +
+    "last_error_code=NULL,last_error_detail=NULL,updated_at=? " +
+    "WHERE archive_source='OpenFootball' AND status='error' " +
+    "AND last_error_detail='INVALID_OR_EMPTY_SEASON_FILE'",
+  ).bind(nowIso).run();
+
+  await db.prepare(
+    "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
+    "VALUES (?,?,0,0,'complete',?) " +
+    "ON CONFLICT(dataset) DO UPDATE SET last_id=excluded.last_id,status='complete',updated_at=excluded.updated_at",
+  ).bind(OPENFOOTBALL_PARSER_VERSION_DATASET, OPENFOOTBALL_PARSER_VERSION, nowIso).run();
+}
+
 function currentEuropeanSeasonStart(now: Date): number {
   const month = Number(new Intl.DateTimeFormat("en-US", {
     timeZone: "Europe/Brussels",
@@ -551,6 +582,7 @@ export async function runD1OpenFootballArchiveBatch(
     errors: [],
   };
   const nowIso = now.toISOString();
+  await requeueRowsFailedByPreviousParser(db, nowIso);
   const seasonStart = currentEuropeanSeasonStart(now);
   const eligibleFiles = OPENFOOTBALL_ALL_FILES.filter((file) => !file.current || file.season === seasonStart);
   const cursor = await db.prepare(
