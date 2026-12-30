@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEuropeanCouponProposalPlan, buildEuropeanModelTrackingPlan, isEuropeanWaitingForFreshQuote, selectEuropeanModelTrackingPredictionIds } from "./coupon-proposal-policy";
+import { buildEuropeanCouponProposalPlan, buildEuropeanModelTrackingPlan, isEuropeanWaitingForFreshQuote, selectEuropeanModelTrackingMatchIds } from "./coupon-proposal-policy";
 
 describe("EUROPA quote-free coupon proposal planner", () => {
   it("waits only for true missing fresh-quote rejections, not a price that fails EV", () => {
@@ -106,12 +106,12 @@ describe("EUROPA quote-free coupon proposal planner", () => {
   });
 
   it("limits model tracking to three unique picks per day and ignores already saved predictions", () => {
-    expect(selectEuropeanModelTrackingPredictionIds(
+    expect(selectEuropeanModelTrackingMatchIds(
       ["already", "new-1", "already", "new-2", "new-3", "new-4"],
       ["already"],
       3,
     )).toEqual(["new-1", "new-2"]);
-    expect(selectEuropeanModelTrackingPredictionIds(["new-1", "new-2"], ["a", "b", "c"], 3))
+    expect(selectEuropeanModelTrackingMatchIds(["new-1", "new-2"], ["a", "b", "c"], 3))
       .toEqual([]);
   });
 });
