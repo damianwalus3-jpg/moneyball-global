@@ -1,3 +1,6 @@
+import { outcomeFromScore, settleGoalsPick, settlePick } from "./domain";
+import type { Market, Selection } from "./types";
+
 export type EuropeanCouponProposalType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
 export interface EuropeanCouponProposalCandidate {
@@ -122,4 +125,31 @@ export function selectEuropeanModelTrackingMatchIds(
     if (selected.length >= remaining) break;
   }
   return selected;
+}
+
+
+export interface EuropeanModelTrackingResultEvidence {
+  verified: boolean;
+  home_goals?: number | null;
+  away_goals?: number | null;
+  home_score?: number | null;
+  away_score?: number | null;
+}
+
+/** Settle a tracked model pick only from a complete, verified final score. */
+export function getEuropeanModelTrackingOutcome(
+  leg: { market: Market; selection: string },
+  result: EuropeanModelTrackingResultEvidence | null | undefined,
+): "won" | "lost" | null {
+  if (!result?.verified) return null;
+  const homeValue = result.home_goals ?? result.home_score;
+  const awayValue = result.away_goals ?? result.away_score;
+  if (homeValue == null || awayValue == null) return null;
+  const home = Number(homeValue);
+  const away = Number(awayValue);
+  if (!Number.isSafeInteger(home) || !Number.isSafeInteger(away) || home < 0 || away < 0) return null;
+  const selection = leg.selection as Selection;
+  return leg.market === "GOALS"
+    ? settleGoalsPick(selection, home, away)
+    : settlePick(leg.market, selection, outcomeFromScore(home, away));
 }
