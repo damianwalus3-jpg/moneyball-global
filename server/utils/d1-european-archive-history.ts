@@ -28,8 +28,10 @@ export interface EuropeanArchiveHistoryMerge {
   duplicate_archive_rows_ignored: number;
 }
 
-export const EUROPEAN_ARCHIVE_HISTORY_START_DATE = "2025-01-01";
-export const EUROPEAN_ARCHIVE_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
+// Include the full 2024/25 season so low-volume and promoted clubs can reach
+// the unchanged 10-result gate. Every target still uses a strict pre-kickoff cutoff.
+export const EUROPEAN_ARCHIVE_HISTORY_START_DATE = "2024-01-01";
+export const EUROPEAN_ARCHIVE_HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 export const GLOBAL_ARCHIVE_HISTORY_START_DATE = "2024-01-01";
 export const GLOBAL_ARCHIVE_HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 export const EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM = 80;
