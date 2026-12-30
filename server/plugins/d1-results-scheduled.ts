@@ -13,6 +13,7 @@ import {
   runD1ScheduledGlobalG3OddsRelayStep,
 } from "../utils/d1-global-g3-oddsrelay-scheduler";
 import { runD1ScheduledGlobalPropLineOddsStep } from "../utils/d1-global-propline-scheduler";
+import { runD1ScheduledEuropeanPropLineOddsStep } from "../utils/d1-european-propline-scheduler";
 import { isGlobalFootyNomadFixtureRefreshSlot, runD1ScheduledGlobalFootyNomadFixtureStep } from "../utils/d1-global-footynomad-fixture-scheduler";
 import type { D1WorkerEnv } from "../utils/d1-auth";
 
@@ -142,6 +143,15 @@ export default definePlugin((nitroApp) => {
           event.controller.scheduledTime,
         );
         console.log("[moneyball-global-propline-scheduled]", JSON.stringify(progress));
+
+        // Poll the EUROPA allow-list after GLOBAL's requests. Keeping the calls
+        // sequential respects PropLine's four-request/second client pacing while
+        // the combined daily ceiling stays at 624 GLOBAL + 336 EUROPA = 960/1,000.
+        const europeanProgress = await runD1ScheduledEuropeanPropLineOddsStep(
+          event.env,
+          event.controller.scheduledTime,
+        );
+        console.log("[moneyball-europe-propline-scheduled]", JSON.stringify(europeanProgress));
       })().catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : "GLOBAL_ODDS_SCHEDULE_FAILED";
         console.error("[moneyball-global-odds-scheduled] failed", reason.slice(0, 180));
