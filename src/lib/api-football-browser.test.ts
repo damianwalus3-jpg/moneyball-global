@@ -712,7 +712,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
   it("Global Beta fetches each domestic team across eligible same-country leagues and cups", async () => {
     saveBrowserApiFootballKey(KEY);
     // A previous European scan's cache must never satisfy the Global history lookup.
-    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v1.2810", JSON.stringify({
+    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v2.2810", JSON.stringify({
       cachedAt: Date.now(),
       rows: [{ external_id: "europe-only", country: "England", home_team: "Arsenal", away_team: "Chelsea" }],
     }));
@@ -999,8 +999,12 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_history_stats).toMatchObject({
       teams_requested: 2, fixtures_received: 1, cached_teams: 0, complete: true,
     });
-    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=10");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3010&last=10");
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=30");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3010&last=30");
+    // A successful provider request with fewer than ten eligible results is
+    // not a complete team-history sample and must not be cached for 12 hours.
+    expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v2.2010")).toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v2.3010")).toBeNull();
   });
 
   it("does not mark team history complete when an API request fails", async () => {
