@@ -531,6 +531,45 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify EUROPA pending prediction index on all three prediction databases
+        shell: bash
+        run: |
+          set -euo pipefail
+          for database in moneyball-global-db moneyball-predictions-a-db moneyball-predictions-b-db; do
+            plan_file="$(mktemp)"
+            error_file="$(mktemp)"
+            if ! bunx wrangler d1 execute "$database" --remote --command "EXPLAIN QUERY PLAN SELECT id,owner_id,match_id,model_version,market,selection,created_at FROM predictions WHERE owner_id='__moneyball_europe_index_probe__' AND match_id IN ('__moneyball_match_probe_1__','__moneyball_match_probe_2__') AND model_version='MONEYBALL D1 POISSON 1.0' AND settlement_status='pending' AND verified=0 ORDER BY created_at ASC,id ASC" --json >"$plan_file" 2>"$error_file"; then
+              echo "FAIL: EUROPA pending prediction EXPLAIN failed for $database"
+              cat "$error_file"
+              cat "$plan_file"
+              exit 1
+            fi
+            plan_file="$plan_file" D1_INDEX_DATABASE="$database" python - <<'PY'
+          import json, os
+          with open(os.environ["plan_file"], encoding="utf-8") as handle:
+              payload = json.load(handle)
+          details = []
+          def collect(value):
+              if isinstance(value, dict):
+                  if "detail" in value:
+                      details.append(str(value.get("detail") or ""))
+                  for child in value.values():
+                      collect(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      collect(child)
+          collect(payload)
+          plan = "\n".join(details)
+          index_name = "predictions_europe_pending_model_idx"
+          if "SEARCH predictions" not in plan or index_name not in plan or "SCAN predictions" in plan:
+              raise SystemExit(f"FAIL: {os.environ['D1_INDEX_DATABASE']} does not use {index_name}: {plan}")
+          print(f"PASS: {os.environ['D1_INDEX_DATABASE']} uses {index_name}: {plan}")
+          PY
+            rm -f "$plan_file" "$error_file"
+          done
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify all four production D1 databases and thirty-three migrations
         shell: bash
         run: |
