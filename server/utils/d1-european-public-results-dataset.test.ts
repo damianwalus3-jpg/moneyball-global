@@ -94,7 +94,7 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
       files_imported: 1,
       results_saved: 1,
       source_license: "CC BY 4.0",
-      history_start_at: "2025-01-01T00:00:00.000Z",
+      history_start_at: "2024-01-01T00:00:00.000Z",
     });
     expect(requested).toEqual([
       "https://raw.githubusercontent.com/ddevetak/football-results-dataset/main/leagues/austria-2-liga.csv",
