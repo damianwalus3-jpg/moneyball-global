@@ -8,7 +8,7 @@ describe("EUROPA API-Football no-quote diagnostic", () => {
       started_or_finished_fixtures: 19,
     })).toEqual({
       code: "ALL_MATCHED_FIXTURES_ALREADY_STARTED",
-      message: expect.stringContaining("Wszystkie 19 dopasowane pozycje kursowe"),
+      message: expect.stringContaining("Wszystkie dopasowane mecze (19)"),
     });
   });
 
