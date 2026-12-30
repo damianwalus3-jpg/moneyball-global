@@ -52,7 +52,7 @@ describe("shared European archive history integration", () => {
     expect(capturedSql).toContain("f.kickoff_at<?");
     expect(capturedSql).toContain("league_rank<=?");
     expect(capturedSql).toContain("mb_european_archive_fixtures_league_season_idx");
-    expect(capturedBindings).toEqual([39, 40, "2025-01-01T00:00:00.000Z", "2026-12-10T20:00:00.000Z", 1200]);
+    expect(capturedBindings).toEqual([39, 40, "2024-01-01T00:00:00.000Z", "2026-12-10T20:00:00.000Z", 1200]);
     expect(result).toMatchObject({
       league_ids_queried: 2,
       fixtures_read: 2,
@@ -298,8 +298,8 @@ describe("shared European archive history integration", () => {
     expect(capturedSql).toContain("lower(json_extract(search_entry.value,'$.country'))=lower(s.country)");
     expect(capturedSql).toContain("instr(f.home_team,json_extract(search_entry.value,'$.term'))>0");
     expect(capturedBindings[0]).toBe("England");
-    expect(capturedBindings[1]).toBe("2025-01-01T00:00:00.000Z");
-    expect(result.history_start_date).toBe("2025-01-01");
+    expect(capturedBindings[1]).toBe("2024-01-01T00:00:00.000Z");
+    expect(result.history_start_date).toBe("2024-01-01");
     expect(result.max_matches_per_team).toBe(80);
     const entries = JSON.parse(String(capturedBindings[3])) as Array<{ country: string; term: string }>;
     expect(entries).toEqual(expect.arrayContaining([
@@ -455,7 +455,7 @@ describe("shared European archive history integration", () => {
     expect(merged.rows).toHaveLength(1);
     expect(merged.rows[0]?.id).toBe("verified-2025-07-25");
   });
-  it("uses the 2024+ 17-match archive window for GLOBAL while retaining Europe's 2025+ 80-match window", async () => {
+  it("uses the 2024+ archive window for both scopes while retaining separate 17/80 match limits", async () => {
     let sql = "";
     let bindings: unknown[] = [];
     const db = {
@@ -485,8 +485,8 @@ describe("shared European archive history integration", () => {
       kickoff_at: "2026-12-10T20:00:00.000Z",
     }]);
     expect(sql).toContain("team_rank<=80");
-    expect(bindings[1]).toBe("2025-01-01T00:00:00.000Z");
-    expect(europe.history_start_date).toBe("2025-01-01");
+    expect(bindings[1]).toBe("2024-01-01T00:00:00.000Z");
+    expect(europe.history_start_date).toBe("2024-01-01");
     expect(europe.max_matches_per_team).toBe(80);
   });
 
@@ -537,7 +537,7 @@ describe("shared European archive history integration", () => {
       "2026-12-10T20:00:00.000Z",
       "2026-12-12T20:00:00.000Z",
     ]);
-    expect(String(submitted[0]?.values[1])).toBe("2025-01-01T00:00:00.000Z");
+    expect(String(submitted[0]?.values[1])).toBe("2024-01-01T00:00:00.000Z");
     expect(history.get(101)?.map(row => row.id)).toEqual([
       "EUROPEAN_ARCHIVE:1",
       "EUROPEAN_ARCHIVE:2",
@@ -640,8 +640,8 @@ describe("shared European archive history integration", () => {
     expect(submitted).toHaveLength(1);
     expect(submitted[0]?.sql).toContain("ROW_NUMBER() OVER (PARTITION BY target_id,country,tracked_team");
     expect(submitted[0]?.sql).toContain("f.kickoff_at<t.target_kickoff_at");
-    expect(String(submitted[0]?.values[1])).toBe("2025-01-01T00:00:00.000Z");
-    expect(result.history_start_date).toBe("2025-01-01");
+    expect(String(submitted[0]?.values[1])).toBe("2024-01-01T00:00:00.000Z");
+    expect(result.history_start_date).toBe("2024-01-01");
     expect(result.max_matches_per_team).toBe(80);
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
