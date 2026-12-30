@@ -61,3 +61,17 @@ No provider can guarantee ten previous results for every scheduled fixture. Bran
 3. Verify production Worker deploy and health.
 4. Monitor archive counters and season errors after successive Cron slots.
 5. On the next authenticated EUROPA scan, compare per-fixture home/away history counts and confirm 10/10 readiness from actual D1 reads.
+
+
+## Post-merge and production deployment — 2026-12-30
+
+- PR #810 merged to `main`: https://github.com/damianwalus3-jpg/moneyball-global/pull/810
+- Merge commit: `c3af1cef3702389539f5618b15ce938762d4c596`.
+- PR Moneyball CI #4637 (run `52850781033`): **SUCCESS**, all 36 steps passed, including tests, type-check, build, Cron handler validation and Wrangler dry-run.
+- Main Moneyball CI #4638 (run `52851168807`): **SUCCESS**, all 36 steps passed.
+- Cloudflare production deployment #2062 (run `52851168885`): **SUCCESS**, all 31 steps passed. Worker version: `f76b5e5f-6cdd-4329-9b77-8e580c1bcd2b`.
+- Production D1 verification after deploy: all four databases ready at 36/36 migrations, no missing tables; login smoke test and ephemeral-owner login/session E2E passed.
+- Post-deploy read-only `/api/d1/health`: `ok=true`; OpenFootball remains 147/147 complete with 30,410 imported fixture/result rows; CC BY EUROPA archive remains 68/68 complete with 36,087 results in 28 countries.
+- The archive counters had not yet advanced in the immediate post-deploy health snapshot; the first scheduled 5-request batch after deployment is still required to verify the increased import throughput in production.
+- Vercel preview is still rate-limited by its free daily deployment cap. The production deployment path is Cloudflare and completed successfully; Vercel failure did not block production.
+- The source change is now live in production. It does not claim that every target team already has 10/10: that requires the next authenticated EUROPA scan and actual fixture-level counts. Fixtures without ten real prior results remain blocked.
