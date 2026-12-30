@@ -18,7 +18,7 @@ export function buildD1CouponLinkedPredictionsQuery(
   const placeholders = ids.map(() => "?").join(",");
   return {
     sql:
-      "SELECT prediction_id FROM coupon_legs INDEXED BY coupon_legs_owner_prediction_idx " +
+      "SELECT prediction_id FROM coupon_legs " +
       "WHERE owner_id=? AND prediction_id IN (" + placeholders + ")",
     bindings: [owner, ...ids],
   };
