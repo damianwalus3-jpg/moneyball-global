@@ -128,7 +128,7 @@ describe("EUROPA history season discovery", () => {
   it("uses the season before the newest provider season for missing fixture metadata", () => {
     expect(getEuropeanTeamHistoryFallbackStartSeason([2026, 2025, 2024])).toBe(2025);
     expect(getEuropeanTeamHistoryFallbackStartSeason(["2025", "2024"])).toBe(2024);
-    expect(getEuropeanTeamHistoryFallbackStartSeason([2023, 2022])).toBe(2023);
+    expect(getEuropeanTeamHistoryFallbackStartSeason([2023, 2022])).toBeNull();
     expect(getEuropeanTeamHistoryFallbackStartSeason([])).toBeNull();
     expect(getEuropeanTeamHistoryFallbackStartSeason(null)).toBeNull();
   });
