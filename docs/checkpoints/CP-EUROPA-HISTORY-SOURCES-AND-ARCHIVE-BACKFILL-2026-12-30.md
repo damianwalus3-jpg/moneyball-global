@@ -53,19 +53,48 @@ A new read-only, public-safe health summary reports:
 
 It reports aggregate counts only, never team names, fixture IDs, owner IDs, keys or raw provider errors.
 
-### Source purchasing decision
+### Selected paid history source — Football Charts Commercial API
 
-**Do not upgrade API-Football immediately.** Pro's daily quota is much larger than the current importer ceiling, so a higher daily plan does not solve missing competition/season coverage. The first step is to clear the existing supported archive queue at the new bounded rate and inspect the resulting 10/10 readiness.
+**Selected provider: Football Charts Commercial (€39/month), not Sportmonks.**
 
-If verified league/team gaps remain after that, the selected paid-source trial candidate is **Sportmonks Football API Pro**:
-- public pricing lists up to 120 selected leagues;
-- the advertised plan includes a 14-day trial;
-- the plan's documented call rate is substantially higher than the Moneyball archive importer needs;
-- the provider states that historical depth and field availability vary by league and that older seasons may require an add-on.
+Why this is the best first paid supplement for Moneyball:
+- The official API catalogue currently returns 102 competition entries, including the UEFA Champions League, domestic senior leagues, lower divisions, women's leagues and youth/development competitions. We will not import everything: the EUROPA geographic senior-men allow-list stays in force.
+- The API offers 25,000 requests/day on Commercial, with season history back to 2015 except 2019/20 (newer competitions start later). The API supports one full results query for a competition/season and accepts a team filter.
+- Commercial is required when other people use the Moneyball app; Free and Personal keys are explicitly restricted to personal/private use. The Commercial price is €39/month (plus VAT if applicable). The same free key is upgraded after payment; no API code change/key rotation is required.
+- Paid plan xG and odds may be used for internal analysis/model inputs but, under Commercial purchases from 29 Dec 2026, raw xG and odds values must not be displayed to app users. Derived statistics and predictions may be shown. Attribute published results as "Data by football-charts.com". Raw response dumps or substantial extracts may not be redistributed.
+- This is more cost-effective for the app than Sportmonks Pro (€249/month / up to 120 selected leagues). Sportmonks remains a fallback only if Football Charts fails the exact competition coverage audit.
 
-No Sportmonks account, trial, key, API call, purchase or production integration has been created. Coverage for Moneyball's exact 68 competition manifest (and any requested second tiers) has not yet been individually verified. A trial must first prove coverage for every target competition, fixture/result completeness, historical seasons, stable IDs, update timestamps, legal use and result quality before any production import.
+### Live API coverage check performed
 
-Football-data.org was not selected as the first paid supplement: its €29/month light package covers 12 competitions, while the package broad enough for 68 target competitions is more expensive. Flashscore/SofaScore scraping and other sources without explicit automated reuse rights are not acceptable production dependencies.
+The official `GET /api/v1/leagues/` catalogue was read successfully without a key. The 102 entries were matched against Moneyball's existing 68-competition EUROPA senior-men manifest:
+- 67 current manifest codes match directly;
+- Serbia is covered under the provider's source code `serbia1` (Moneyball's manifest uses application key `serbia`);
+- three additional in-scope domestic leagues are available: Belgium Challenger Pro League (`belgium2`), Slovakia Nike liga (`slovakia1`) and Slovakia 2. liga (`slovakia2`);
+- women's and youth/development competitions are excluded, including the Belgium Challenger League U23 reserve teams at the fixture-row level.
+- This gives a candidate extension from 68 to 71 senior competitions, subject to fixture-level verification and the current EUROPA league eligibility policy.
+
+The unauthenticated results endpoint was successfully queried for 2025/26 on all three extra competitions:
+- Belgium Challenger Pro League: 272 rows, 17 distinct team names (the provider includes U23 reserve sides, which must be filtered out).
+- Slovakia Nike liga: 192 rows, 12 distinct team names.
+- Slovakia 2. liga: 242 rows, 17 distinct team names; the response includes `stage='post'` for play-offs, which must be reviewed before using those rows.
+These checks verify the endpoint's real response shape and season-level result availability, not all historical seasons or every team's eligibility.
+
+### Purchase and activation boundary
+
+- No Football Charts account, API key, trial, subscription or purchase has been created.
+- Do not use a Free or Personal key in a multi-user Moneyball app. The Commercial key must be created/activated by the owner and stored only as the Cloudflare Worker secret `FOOTBALL_CHARTS_API_KEY`; never paste the key into chat or commit it to Git.
+- Before enabling production import, the key-backed importer must enumerate the paid season catalogue, build the exact allow-list, verify each league/season response, filter women/youth/U23/reserve fixtures, enforce completed scores and pre-kickoff cutoffs, deduplicate against all existing sources, and store attribution/licence metadata.
+- Import the new provider data into a source-specific, auditable path; do not label it CC BY 4.0 or mix its licence attribution with the existing open dataset. The existing European history reader must merge this source while deduplicating on canonical fixture identity and keeping the correct provider provenance.
+- The provider's Coverage Explorer lists field completeness by competition and season. Results are needed for team-history eligibility; xG/odds are optional and must remain hidden from end users under the current Commercial terms.
+- Because Commercial permits local storage in Moneyball's database but prohibits redistribution of raw data, only Moneyball's derived history/model use and allowed user-facing results/statistics should be exposed.
+
+### Other sources rejected as first choice
+
+- **API-Football Ultra/Mega:** not selected yet. The already-configured Pro daily allowance is 7,500, while the current archive batch was throttled to only 192 requests/day. First raise and verify the existing importer ceiling before buying more quota. API-Football remains useful for current fixtures, recent history and results where supported.
+- **Sportmonks Pro:** useful coverage fallback, but materially more expensive and exact Moneyball competition/season/field coverage needs a trial audit.
+- **football-data.org:** not selected for a full-Europe gap fill; its smaller packages cover only a fraction of the EUROPA manifest.
+- **Flashscore/SofaScore scraping:** rejected as a production dependency without written permission for automated ingestion.
+
 
 ## Quality and isolation rules preserved
 
@@ -95,4 +124,4 @@ Before merge/deploy:
 3. Merge only after all blocking validations pass and deploy the Worker.
 4. Read the new production `api_football_european_archive` telemetry after scheduled archive runs.
 5. On the authenticated Android EUROPA scan, compare per-team short/full history samples and confirm that additional archived results actually move blocked teams to >=10.
-6. If provider-supported seasons finish but eligible teams remain below ten, run the Sportmonks trial coverage audit before deciding whether to pay or integrate a second provider.
+6. If supported API-Football seasons finish but eligible teams remain below ten, activate the Football Charts Commercial key and run the exact 68+3 competition/season coverage audit before production import.
