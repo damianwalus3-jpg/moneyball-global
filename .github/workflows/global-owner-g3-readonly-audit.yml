@@ -6,6 +6,8 @@ on:
   # quarter-hour GLOBAL OddsRelay importer slots (:15/:45), avoiding a read
   # while a bounded historical-import page is still being committed.
   # This workflow never calls OddsPapi/API-Football.
+  # Its owner-history benchmark keeps its separate diagnostic 4-match minimum;
+  # the deployed live GLOBAL forecast gate is 10/10 per team and is tested separately.
   schedule:
     - cron: "20,50 * * * *"
   push:
