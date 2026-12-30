@@ -1646,7 +1646,6 @@ async function fetchRecentTeamHistory(
             "&timezone=" + encodeURIComponent("Europe/Brussels")
           : "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
             "&last=" + EUROPE_TEAM_HISTORY_MATCHES_PER_TEAM +
-            "&from=2025-01-01" +
             "&timezone=" + encodeURIComponent("Europe/Brussels");
         const body = await requestProviderPayload(key, recentPath);
         const accepted = parseHistoryResponse(body.response as unknown[], lookup, null);
@@ -1671,6 +1670,7 @@ async function fetchRecentTeamHistory(
           requestsUsed++;
           const seasonPath = "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
             "&season=" + encodeURIComponent(String(season)) +
+            "&from=2025-01-01" +
             "&timezone=" + encodeURIComponent("Europe/Brussels");
           const body = await requestProviderPayload(key, seasonPath);
           const accepted = parseHistoryResponse(body.response as unknown[], lookup, season);
