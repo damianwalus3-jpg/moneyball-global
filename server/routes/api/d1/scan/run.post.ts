@@ -1501,6 +1501,7 @@ export default defineHandler(async(event)=>{
     const historySync=browserHistoryLookupRequested?{
       teams_total:historyTotal,
       teams_requested:historyRequested,
+      requests_made:Math.max(0,Number(clientHistoryStats["requests_made"]??historyRequested)||0),
       teams_pending:historyPending,
       fixtures_received:Math.max(0,Number(clientHistoryStats["fixtures_received"]??historySyncBase.fixtures_received)||0),
       cached_teams:historyCached,
@@ -2378,7 +2379,7 @@ export default defineHandler(async(event)=>{
             +", pozostali belgijscy="+belgianAlternativeQuotesSelected
             +", pozostali bukmacherzy="+otherBookmakerFallbackQuotesSelected)
         +(historySync
-          ?"; historia API-Football: zapytania="+historySync.teams_requested+"/"+historySync.teams_total
+          ?"; historia API-Football: drużyny zapytane="+historySync.teams_requested+"/"+historySync.teams_total+"; żądania API="+historySync.requests_made
             +"; budżet skanu="+historySync.request_budget
             +"; plan="+(historySync.account_plan??"nieznany")
             +"; limit dzienny="+(historySync.daily_quota_remaining==null?"brak":historySync.daily_quota_remaining)+"/"+(historySync.daily_quota_limit==null?"brak":historySync.daily_quota_limit)
