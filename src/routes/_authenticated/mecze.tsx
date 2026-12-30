@@ -1379,7 +1379,7 @@ async function importGlobalG3ManualCsv(){
  });
  useEffect(()=>{
   if(scanScope!=="europe")return;
-  // Keep the 3-hour EUROPA odds/fixture refresh clock alive only while the
+  // Keep the 30-minute EUROPA odds/fixture refresh clock alive only while the
   // authenticated Matches page is open. API-Football request budgets and
   // continuation/quota guards remain authoritative inside each scan.
   const interval=window.setInterval(()=>setQuotaClock(Date.now()),60_000);
@@ -1476,7 +1476,7 @@ async function importGlobalG3ManualCsv(){
   autoEuropeScanAttemptedSlot.current=attemptKey;
   const completedToday=scanStatus==="completed";
   toast.info(completedToday
-   ?"Odświeżam aktywny skan EUROPA i kursy (limit: raz na 3 godziny)."
+   ?"Odświeżam aktywny skan EUROPA i kursy (limit: raz na 30 minut)."
    :scanStatus==="started"
     ?"Wznawiam nieukończony skan EUROPA po upływie blokady."
     :"Automatycznie uruchamiam dzienny skan europejskich lig.");

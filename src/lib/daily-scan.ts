@@ -52,8 +52,8 @@ export interface DailyScanIdentity {
   } | null;
 }
 
-/** EUROPA refreshes the fixture/odds snapshot every three hours while its page is active. */
-export const EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS = 3 * 60 * 60 * 1000;
+/** EUROPA refreshes fixtures and bookmaker odds every thirty minutes while its page is active. */
+export const EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 export const EUROPE_DAILY_SCAN_STALE_STARTED_MS = 10 * 60 * 1000;
 
 /**

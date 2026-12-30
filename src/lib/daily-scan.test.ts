@@ -76,20 +76,20 @@ describe("daily European scan version gate", () => {
     }, "2026-12-16")).toBe(true);
   });
 
-  it("does not repeat a completed EUROPA scan before the three-hour refresh interval", () => {
+  it("does not repeat a completed EUROPA scan before the thirty-minute refresh interval", () => {
     const now = Date.parse("2026-12-16T12:00:00.000Z");
     expect(shouldRunEuropeDailyScan({
       scan_date: "2026-12-16",
       source: EUROPE_DAILY_SCAN_SOURCE,
       europe_scan_today: {
-        started_at: new Date(now - 2 * 60 * 60 * 1000 - 30_000).toISOString(),
-        completed_at: new Date(now - 2 * 60 * 60 * 1000).toISOString(),
+        started_at: new Date(now - 20 * 60_000 - 30_000).toISOString(),
+        completed_at: new Date(now - 20 * 60_000).toISOString(),
         status: "completed",
       },
     }, "2026-12-16", now)).toBe(false);
   });
 
-  it("refreshes a completed EUROPA scan after three hours", () => {
+  it("refreshes a completed EUROPA scan after thirty minutes", () => {
     const now = Date.parse("2026-12-16T12:00:00.000Z");
     expect(shouldRunEuropeDailyScan({
       scan_date: "2026-12-16",
@@ -108,8 +108,8 @@ describe("daily European scan version gate", () => {
       scan_date: "2026-12-16",
       source: "API-Football Global Beta · analysis only",
       europe_scan_today: {
-        started_at: new Date(now - 90 * 60_000).toISOString(),
-        completed_at: new Date(now - 90 * 60_000).toISOString(),
+        started_at: new Date(now - 20 * 60_000).toISOString(),
+        completed_at: new Date(now - 20 * 60_000).toISOString(),
         status: "completed",
       },
     }, "2026-12-16", now)).toBe(false);
