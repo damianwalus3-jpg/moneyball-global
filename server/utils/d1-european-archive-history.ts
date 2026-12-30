@@ -382,7 +382,9 @@ function archiveHistoryTargetsSql(
       "SELECT CAST(json_extract(t.value,'$.fixture_id') AS INTEGER) AS target_id," +
       "json_extract(t.value,'$.country') AS target_country," +
       "json_extract(t.value,'$.kickoff_at') AS target_kickoff_at," +
-      "json_extract(t.value,'$.search_entries') AS search_entries " +
+      "json_extract(t.value,'$.search_entries') AS search_entries," +
+       "CAST(json_extract(t.value,'$.home_team_provider_id') AS INTEGER) AS home_team_provider_id," +
+       "CAST(json_extract(t.value,'$.away_team_provider_id') AS INTEGER) AS away_team_provider_id " +
       "FROM json_each(?) AS t" +
     "), eligible AS (" +
       "SELECT t.target_id,f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
