@@ -21,8 +21,8 @@ export function getApiFootballAllMatchedFixturesStartedDiagnostic(
   return {
     code: "ALL_MATCHED_FIXTURES_ALREADY_STARTED",
     message:
-      "Wszystkie " + matched +
-      " dopasowane pozycje kursowe dotyczą spotkań, które już się rozpoczęły lub zakończyły. " +
-      "Nie można użyć ich jako kursów przedmeczowych. Uruchom skan przed rozpoczęciem spotkań.",
+      "Wszystkie dopasowane mecze (" + matched +
+      ") już się rozpoczęły lub zakończyły. " +
+      "Ich kursy nie mogą być użyte do przedmeczowej kwalifikacji. Uruchom skan przed rozpoczęciem spotkań.",
   };
 }
