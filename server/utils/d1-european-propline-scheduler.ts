@@ -14,7 +14,7 @@ import { propLineSportAliasesForTarget, type PropLineTarget } from "./d1-proplin
 const MAX_EUROPE_SCOPES_PER_SLOT = 6;
 const MAX_REQUESTS_PER_SLOT = MAX_EUROPE_SCOPES_PER_SLOT + 1; // /sports + one bulk request per selected league
 const MAX_REQUESTS_PER_DAY = MAX_REQUESTS_PER_SLOT * 48; // 336; GLOBAL uses up to 624 of the same 1,000 free requests.
-const LOOKAHEAD_DAYS = 7;
+const LOOKAHEAD_DAYS = 2;
 const SLOT_MS = 30 * 60 * 1000;
 const STATE_PREFIX = "propline_europe_odds_scheduler_v1:";
 
