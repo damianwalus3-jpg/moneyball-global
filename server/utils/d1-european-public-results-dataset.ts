@@ -125,7 +125,7 @@ function rotateQueue<T extends { key: string }>(items: T[], lastKey: string | nu
   return [...items.slice(start), ...items.slice(0, start)];
 }
 
-async function saveRows(db: D1WorkerEnv["DB"], rows: EuropeanPublicResultRow[], importedAt: string): Promise<void> {
+async function saveRows(db: NonNullable<D1WorkerEnv["DB"]>, rows: EuropeanPublicResultRow[], importedAt: string): Promise<void> {
   const leagueByKey = new Map(EUROPEAN_PUBLIC_RESULTS_LEAGUES.map(league => [league.key, league]));
   for (let offset = 0; offset < rows.length; offset += MAX_ROWS_PER_BATCH) {
     const chunk = rows.slice(offset, offset + MAX_ROWS_PER_BATCH);
@@ -164,12 +164,16 @@ export async function runD1EuropeanPublicResultsDatasetBatch(
   const refreshBefore = now.getTime()-REFRESH_INTERVAL_MS;
   const cursor = await db.prepare("SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1").bind(IMPORT_DATASET).first<{last_id:string|null}>();
   const ordered = rotateQueue(EUROPEAN_PUBLIC_RESULTS_LEAGUES,cursor?.last_id??null);
-  const states = await Promise.all(EUROPEAN_PUBLIC_RESULTS_LEAGUES.map(async league => {
-    const row = await db.prepare("SELECT last_id,status,imported_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1")
-      .bind(importStateKey(league.key)).first<{last_id:string|null;status:string;imported_rows:number;updated_at:string|null}>();
-    return {league,row};
-  }));
-  const stateByKey = new Map(states.map(item=>[item.league.key,item.row]));
+  const stateRows = await db.prepare(
+    "SELECT dataset,last_id,status,imported_rows,updated_at FROM moneyball_import_state WHERE dataset IN (" +
+      EUROPEAN_PUBLIC_RESULTS_LEAGUES.map(() => "?").join(",") + ")",
+  ).bind(...EUROPEAN_PUBLIC_RESULTS_LEAGUES.map(league => importStateKey(league.key)))
+    .all<{ dataset:string; last_id:string|null; status:string; imported_rows:number; updated_at:string|null }>();
+  const stateByKey = new Map<string,{last_id:string|null;status:string;imported_rows:number;updated_at:string|null}>();
+  for (const row of stateRows.results ?? []) {
+    const key = row.dataset.startsWith(LEAGUE_STATE_PREFIX) ? row.dataset.slice(LEAGUE_STATE_PREFIX.length) : "";
+    if (key) stateByKey.set(key,row);
+  }
   const freshComplete = (league: EuropeanPublicResultsLeague) => {
     const state = stateByKey.get(league.key);
     const updated = Date.parse(String(state?.updated_at??""));
@@ -211,9 +215,7 @@ export async function runD1EuropeanPublicResultsDatasetBatch(
       .bind(IMPORT_DATASET,league.key,EUROPEAN_PUBLIC_RESULTS_LEAGUES.length,nowIso).run();
     break;
   }
-  const finalStates=await Promise.all(EUROPEAN_PUBLIC_RESULTS_LEAGUES.map(league=>db.prepare("SELECT status,imported_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1")
-    .bind(importStateKey(league.key)).first<{status:string;imported_rows:number;updated_at:string|null}>()));
-  summary.completed_files=finalStates.filter(row=>row?.status==="complete"&&Number(row.imported_rows)>0).length;
+  summary.completed_files=[...stateByKey.values()].filter(row=>row.status==="complete"&&Number(row.imported_rows)>0).length;
   return summary;
 }
 
