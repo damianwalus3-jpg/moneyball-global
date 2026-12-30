@@ -241,10 +241,20 @@ export function summarizeTeamForm(
       : null;
     const providerIdIsAuthoritative = providerTeamId != null &&
       (row.source_type === "EUROPEAN_ARCHIVE" || row.source_type === "GLOBAL_ARCHIVE");
-    const isHome = teamNamesMatch(row.home_team, team) ||
-      (providerIdIsAuthoritative && Number(row.home_team_provider_id) === providerTeamId);
-    const isAway = teamNamesMatch(row.away_team, team) ||
-      (providerIdIsAuthoritative && Number(row.away_team_provider_id) === providerTeamId);
+    const rowHomeProviderId = Number.isSafeInteger(row.home_team_provider_id) && Number(row.home_team_provider_id) > 0
+      ? Number(row.home_team_provider_id)
+      : null;
+    const rowAwayProviderId = Number.isSafeInteger(row.away_team_provider_id) && Number(row.away_team_provider_id) > 0
+      ? Number(row.away_team_provider_id)
+      : null;
+    // When both sides have a stable provider ID, it is authoritative. Fall back
+    // to names only when the historical row does not carry a provider ID.
+    const isHome = providerIdIsAuthoritative && rowHomeProviderId != null
+      ? rowHomeProviderId === providerTeamId
+      : teamNamesMatch(row.home_team, team);
+    const isAway = providerIdIsAuthoritative && rowAwayProviderId != null
+      ? rowAwayProviderId === providerTeamId
+      : teamNamesMatch(row.away_team, team);
     // A row matching the requested team on both sides is not a valid team form observation.
     if (isHome === isAway) continue;
     const homeScore = row.home_score as number;
