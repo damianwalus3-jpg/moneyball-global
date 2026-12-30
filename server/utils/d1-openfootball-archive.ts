@@ -344,17 +344,21 @@ export function parseOpenFootballTextMatches(text: string, file: OpenFootballLea
       round = roundMatch[1].trim().slice(0, 120);
       continue;
     }
-    const dateMatch = line.match(/^\s{2}[A-Z][a-z]{2}\s+([A-Z][a-z]{2})\s+(\d{1,2})(?:\s+(\d{4}))?\s*$/);
-    if (dateMatch) {
-      const month = monthNumbers[dateMatch[1] ?? ""];
-      const day = Number(dateMatch[2]);
-      if (!month || !Number.isInteger(day) || day < 1 || day > 31) {
+    const namedDate = line.match(/^\s{2}[A-Z][a-z]{2}\s+([A-Z][a-z]{2})\s+(\d{1,2})(?:\s+(\d{4}))?\s*$/);
+    const numericDate = line.match(/^\s{2}(\d{1,2})\.(\d{1,2})\.\s*$/);
+    if (namedDate || numericDate) {
+      const day = Number(namedDate?.[2] ?? numericDate?.[1]);
+      const month = namedDate
+        ? monthNumbers[namedDate[1] ?? ""]
+        : String(Number(numericDate?.[2])).padStart(2, "0");
+      if (!month || !Number.isInteger(day) || day < 1 || day > 31 ||
+          !Number.isInteger(Number(month)) || Number(month) < 1 || Number(month) > 12) {
         currentDate = "";
         continue;
       }
       const monthIndex = Number(month);
-      if (dateMatch[3]) {
-        currentYear = Number(dateMatch[3]);
+      if (namedDate?.[3]) {
+        currentYear = Number(namedDate[3]);
       } else if (previousMonth >= 0 && monthIndex < previousMonth - 6) {
         currentYear += 1;
       }
@@ -366,16 +370,38 @@ export function parseOpenFootballTextMatches(text: string, file: OpenFootballLea
       continue;
     }
     if (!currentDate) continue;
+
     const fixtureMatch = line.match(/^\s{4,}(?:(?:\d{1,2}:\d{2})\s+)?(.+?)\s+v\s+(.+?)\s+(\d{1,2})\s*-\s*(\d{1,2})(?:\s+\((\d{1,2})\s*-\s*(\d{1,2})\))?\s*$/);
-    if (!fixtureMatch) continue;
+    if (fixtureMatch) {
+      matches.push({
+        date: currentDate,
+        team1: fixtureMatch[1]?.trim(),
+        team2: fixtureMatch[2]?.trim(),
+        score: {
+          ft: [Number(fixtureMatch[3]), Number(fixtureMatch[4])],
+          ...(fixtureMatch[5] != null && fixtureMatch[6] != null
+            ? { ht: [Number(fixtureMatch[5]), Number(fixtureMatch[6])] }
+            : {}),
+        },
+        round,
+      });
+      continue;
+    }
+
+    // Some official Europe Football.TXT sources place the score between the
+    // home and away names: "Home Team 2-1 (1-0) Away Team". The prior parser
+    // only accepted the "Home v Away 2-1" convention and silently imported
+    // zero rows from these otherwise valid current-season files.
+    const scoreBeforeTeams = line.match(/^\s{4,}(?:(?:\d{1,2}:\d{2})\s+)?(.+?)\s+(\d{1,2})\s*-\s*(\d{1,2})(?:\s+\((\d{1,2})\s*-\s*(\d{1,2})\))?\s+(.+?)\s*$/);
+    if (!scoreBeforeTeams) continue;
     matches.push({
       date: currentDate,
-      team1: fixtureMatch[1]?.trim(),
-      team2: fixtureMatch[2]?.trim(),
+      team1: scoreBeforeTeams[1]?.trim(),
+      team2: scoreBeforeTeams[6]?.trim(),
       score: {
-        ft: [Number(fixtureMatch[3]), Number(fixtureMatch[4])],
-        ...(fixtureMatch[5] != null && fixtureMatch[6] != null
-          ? { ht: [Number(fixtureMatch[5]), Number(fixtureMatch[6])] }
+        ft: [Number(scoreBeforeTeams[2]), Number(scoreBeforeTeams[3])],
+        ...(scoreBeforeTeams[4] != null && scoreBeforeTeams[5] != null
+          ? { ht: [Number(scoreBeforeTeams[4]), Number(scoreBeforeTeams[5])] }
           : {}),
       },
       round,
