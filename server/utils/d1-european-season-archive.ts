@@ -19,6 +19,7 @@ import { readD1ApiFootballCircuitBreaker } from "./d1-api-football-circuit-break
 
 export const EUROPEAN_ARCHIVE_SEASON_IMPORT_ORDER = "is_current DESC,season DESC,COALESCE(last_synced_at,''),league_id";
 export const EUROPEAN_ARCHIVE_STANDINGS_IMPORT_ORDER = "is_current DESC,season DESC,COALESCE(standings_synced_at,''),league_id";
+export const EUROPEAN_ARCHIVE_CATALOG_ORDER = "season DESC";
 export const EUROPEAN_ARCHIVE_CRON = "5,20,35,50 * * * *";
 // Five requests per 15-minute run allow up to 480 archive requests/day (6.4% of API-Football Pro's 7,500/day).
 // A 500 ms gap is 2 requests/second, below the documented Pro rate of 5 requests/second.
@@ -628,7 +629,7 @@ export async function runD1EuropeanArchiveBatch(
     const catalog=catalogRequests<1?await db.prepare(
       "SELECT season,next_page FROM mb_european_archive_catalog " +
       "WHERE status IN ('queued','error') AND (next_attempt_at IS NULL OR next_attempt_at<=?) " +
-      "ORDER BY season ASC LIMIT 1",
+      "ORDER BY " + EUROPEAN_ARCHIVE_CATALOG_ORDER + " LIMIT 1",
     ).bind(nowIso).first<{season:number;next_page:number}>():null;
 
     if (catalog) {
