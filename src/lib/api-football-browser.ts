@@ -319,7 +319,7 @@ export interface BrowserOddsInput {
   api_football_predictions?: ApiFootballPredictionSnapshot[];
   api_football_prediction_stats?: ApiFootballPredictionStats;
   api_football_history?: Array<Record<string, unknown>>;
-  api_football_history_stats?: { teams_total: number; teams_requested: number; requests_made: number; teams_pending: number; fixtures_received: number; cached_teams: number; complete: boolean; error?: BrowserOddsError };
+  api_football_history_stats?: { teams_total: number; teams_requested: number; requests_made: number; teams_pending: number; fixtures_received: number; cached_teams: number; teams_with_minimum_history: number; teams_with_short_history: number; short_history_samples: Array<{ team_id: string; team: string; country: string; competition: string; matches: number; next_season: number | null }>; history_ready: boolean; complete: boolean; error?: BrowserOddsError };
   api_football_bookmakers_catalog: Array<{ id: number; name: string }>;
   api_football_bookmakers_catalog_total: number;
   api_football_bookmakers_catalog_status: "fresh" | "cached" | "stale" | "unavailable" | "not_checked";
@@ -1236,6 +1236,8 @@ const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v4.";
 const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v4.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const EUROPEAN_SHORT_HISTORY_CACHE_TTL_MS = 60 * 60 * 1000;
+const EUROPEAN_TEAM_SEASONS_CACHE_PREFIX = "moneyball.apiFootball.teamSeasons.v1.";
+const EUROPEAN_TEAM_SEASONS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const EUROPEAN_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
 const MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS = 2;
 // API-Football supports up to 99 recent fixtures per team. EUROPA filters
@@ -1252,6 +1254,50 @@ export function isEligibleGlobalTeamHistoryTimestamp(kickoffAtMs: number, nowMs 
     kickoffAtMs >= Date.parse(GLOBAL_TEAM_HISTORY_START_AT) && kickoffAtMs < nowMs;
 }
 const GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM = 17;
+/** Returns the season immediately before the newest provider season for a team.
+ * The initial /fixtures?team&last=99 read already covers the newest season. */
+export function getEuropeanTeamHistoryFallbackStartSeason(value: unknown): number | null {
+  if (!Array.isArray(value)) return null;
+  const seasons = value
+    .map(item => Number(item))
+    .filter(season => Number.isSafeInteger(season) && season >= 2024 && season <= 2100)
+    .sort((left, right) => right - left);
+  return seasons.length ? seasons[0]! - 1 : null;
+}
+
+/** Keep the provider's recommended per-team season lookup to at most one call per day. */
+export function readCachedEuropeanTeamSeasons(teamId: number, nowMs = Date.now()): number[] | null {
+  if (!Number.isSafeInteger(teamId) || teamId <= 0 || !Number.isFinite(nowMs)) return null;
+  const raw = readStorageItem(EUROPEAN_TEAM_SEASONS_CACHE_PREFIX + String(teamId));
+  if (!raw) return null;
+  try {
+    const cached = JSON.parse(raw) as { cachedAt?: unknown; seasons?: unknown };
+    if (typeof cached.cachedAt !== "number" || !Number.isFinite(cached.cachedAt) ||
+        nowMs < cached.cachedAt || nowMs - cached.cachedAt >= EUROPEAN_TEAM_SEASONS_CACHE_TTL_MS ||
+        !Array.isArray(cached.seasons)) return null;
+    return cached.seasons
+      .map(value => Number(value))
+      .filter(season => Number.isSafeInteger(season) && season >= 2024 && season <= 2100)
+      .sort((left, right) => left - right);
+  } catch {
+    return null;
+  }
+}
+
+function cacheEuropeanTeamSeasons(teamId: number, seasons: number[], nowMs = Date.now()): void {
+  if (!Number.isSafeInteger(teamId) || teamId <= 0 || !Number.isFinite(nowMs)) return;
+  try {
+    storage()?.setItem(EUROPEAN_TEAM_SEASONS_CACHE_PREFIX + String(teamId), JSON.stringify({
+      cachedAt: nowMs,
+      seasons: [...new Set(seasons)].filter(season =>
+        Number.isSafeInteger(season) && season >= 2024 && season <= 2100,
+      ).sort((left, right) => left - right),
+    }));
+  } catch {
+    // A blocked browser cache only means the next scan may repeat the small lookup.
+  }
+}
+
 
 const GLOBAL_GENERIC_HISTORY_COUNTRIES = new Set([
   "world", "international", "international clubs", "europe", "uefa", "unknown",
@@ -1401,6 +1447,10 @@ async function fetchRecentTeamHistory(
     teams_pending: number;
     fixtures_received: number;
     cached_teams: number;
+    teams_with_minimum_history: number;
+    teams_with_short_history: number;
+    short_history_samples: Array<{ team_id: string; team: string; country: string; competition: string; matches: number; next_season: number | null }>;
+    history_ready: boolean;
     complete: boolean;
     request_budget: number;
     request_interval_ms: number;
@@ -1428,6 +1478,7 @@ async function fetchRecentTeamHistory(
     lookup: TeamHistoryLookup;
     rows: Map<string, Record<string, unknown>>;
     needsRecent: boolean;
+    needsSeasonDiscovery: boolean;
     nextSeason: number | null;
   };
   const lookups = new Map<string, TeamHistoryLookup>();
@@ -1480,6 +1531,9 @@ async function fetchRecentTeamHistory(
   let received = 0;
   let cached = 0;
   let requestsUsed = 0;
+  let teamsWithMinimumHistory = 0;
+  let teamsWithShortHistory = 0;
+  const shortHistorySamples: Array<{ team_id: string; team: string; country: string; competition: string; matches: number; next_season: number | null }> = [];
   let error: BrowserOddsError | undefined;
   const missing: TeamHistoryWork[] = [];
 
@@ -1490,9 +1544,8 @@ async function fetchRecentTeamHistory(
     try {
       const parsed = raw ? JSON.parse(raw) : null;
       const parsedRows = parsed && Array.isArray(parsed["rows"]) ? parsed["rows"] as unknown[] : [];
-      const terminalShortEuropeSample = scanScope === "europe" &&
-        parsed?.["complete"] === true && parsedRows.length < 10;
-      const cacheTtlMs = terminalShortEuropeSample
+      const shortEuropeSample = scanScope === "europe" && parsedRows.length < 10;
+      const cacheTtlMs = shortEuropeSample
         ? EUROPEAN_SHORT_HISTORY_CACHE_TTL_MS
         : TEAM_HISTORY_CACHE_TTL_MS;
       if (parsed && typeof parsed.cachedAt === "number" &&
@@ -1505,10 +1558,29 @@ async function fetchRecentTeamHistory(
 
     if (parsedCache && (scanScope === "global" || parsedCache["complete"] === true)) {
       cached++;
-      for (const row of parsedCache["rows"] as Record<string, unknown>[]) {
-        const fixtureId = String(row["external_id"] ?? "");
-        if (fixtureId) rows.set(fixtureId, row);
+      const cachedHistoryRows = parsedCache["rows"] as Record<string, unknown>[];
+      const uniqueCachedHistoryRows = new Map<string, Record<string, unknown>>();
+      for (const row of cachedHistoryRows) {
+        const fixtureId = String(row["external_id"] ?? "").trim();
+        if (fixtureId) uniqueCachedHistoryRows.set(fixtureId, row);
       }
+      if (uniqueCachedHistoryRows.size >= 10) {
+        teamsWithMinimumHistory++;
+      } else {
+        teamsWithShortHistory++;
+        if (shortHistorySamples.length < 50) {
+          const nextSeasonValue = Number(parsedCache["nextSeason"]);
+          shortHistorySamples.push({
+            team_id: String(lookup.teamId),
+            team: lookup.teamName,
+            country: lookup.country,
+            competition: lookup.competition,
+            matches: uniqueCachedHistoryRows.size,
+            next_season: Number.isSafeInteger(nextSeasonValue) ? nextSeasonValue : null,
+          });
+        }
+      }
+      for (const [fixtureId, row] of uniqueCachedHistoryRows) rows.set(fixtureId, row);
       continue;
     }
 
@@ -1530,6 +1602,9 @@ async function fetchRecentTeamHistory(
       lookup,
       rows: partialRows,
       needsRecent,
+      needsSeasonDiscovery: lookup.season == null && (
+        !parsedCache || parsedCache["needsSeasonDiscovery"] !== false
+      ),
       nextSeason: needsRecent
         ? null
         : cachedNextSeason,
@@ -1545,10 +1620,29 @@ async function fetchRecentTeamHistory(
     : Math.min(dailyAvailable ?? MAX_TEAM_HISTORY_REQUESTS_PER_SCAN + MAX_ODDS_PAGES,
         minuteAvailable ?? MAX_TEAM_HISTORY_REQUESTS_PER_SCAN + MAX_ODDS_PAGES);
   const globalSubscriptionVerified = scanScope !== "global" || account?.subscription_active === true;
-  const maximumRequestsPerEuropeTeam = 1 + MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS;
   const requestSlots = scanScope === "global"
     ? missing.length
-    : missing.length * maximumRequestsPerEuropeTeam;
+    : missing.reduce((total, work) => {
+        const cachedSeasons = work.lookup.season == null
+          ? readCachedEuropeanTeamSeasons(work.lookup.teamId)
+          : null;
+        const needsDiscoveryRequest = work.needsSeasonDiscovery && cachedSeasons == null;
+        const nextFallbackSeason = work.needsSeasonDiscovery
+          ? cachedSeasons == null
+            ? null
+            : getEuropeanTeamHistoryFallbackStartSeason(cachedSeasons)
+          : work.needsRecent && work.lookup.season != null
+            ? work.lookup.season - 1
+            : work.nextSeason;
+        const fallbackRequests = nextFallbackSeason == null
+          ? (needsDiscoveryRequest ? MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS : 0)
+          : Math.min(
+              MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS,
+              Math.max(0, nextFallbackSeason - 2024 + 1),
+            );
+        return total + (work.needsRecent ? 1 : 0) +
+          (needsDiscoveryRequest ? 1 : 0) + fallbackRequests;
+      }, 0);
   const budget = scanScope === "global"
     ? globalSubscriptionVerified
       ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length, account?.plan ?? null)
@@ -1574,6 +1668,7 @@ async function fetchRecentTeamHistory(
         rows: [...work.rows.values()],
         complete,
         needsRecent: work.needsRecent,
+        needsSeasonDiscovery: work.needsSeasonDiscovery,
         nextSeason: work.nextSeason,
       }));
     } catch {
@@ -1662,8 +1757,14 @@ async function fetchRecentTeamHistory(
   for (let index = 0; index < missing.length; index += 1) {
     const work = missing[index]!;
     if (stopAfterProviderError || requested >= budget) {
-      pendingTeams += 1;
-      if (scanScope === "europe") persistEuropeWork(work, false);
+      if (scanScope === "europe" && work.rows.size >= 10) {
+        teamsWithMinimumHistory++;
+        for (const row of work.rows.values()) rows.set(String(row["external_id"]), row);
+        persistEuropeWork(work, true);
+      } else {
+        pendingTeams += 1;
+        if (scanScope === "europe") persistEuropeWork(work, false);
+      }
       continue;
     }
 
@@ -1702,6 +1803,30 @@ async function fetchRecentTeamHistory(
           : null;
       }
 
+      if (scanScope === "europe" && work.needsSeasonDiscovery && work.rows.size < 10) {
+        const cachedSeasons = readCachedEuropeanTeamSeasons(lookup.teamId);
+        if (cachedSeasons) {
+          work.nextSeason = getEuropeanTeamHistoryFallbackStartSeason(cachedSeasons);
+          work.needsSeasonDiscovery = false;
+        } else if (requested < budget) {
+          if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+          noteTeamRequest();
+          requested++;
+          requestsUsed++;
+          const seasonsBody = await requestProviderPayload(
+            key,
+            "/teams/seasons?team=" + encodeURIComponent(String(lookup.teamId)),
+          );
+          const availableSeasons = Array.isArray(seasonsBody.response)
+            ? seasonsBody.response.map(value => Number(value))
+                .filter(season => Number.isSafeInteger(season) && season >= 2024 && season <= 2100)
+            : [];
+          cacheEuropeanTeamSeasons(lookup.teamId, availableSeasons);
+          work.nextSeason = getEuropeanTeamHistoryFallbackStartSeason(availableSeasons);
+          work.needsSeasonDiscovery = false;
+        }
+      }
+
       if (scanScope === "europe") {
         let fallbacks = 0;
         while (work.rows.size < 10 && work.nextSeason != null &&
@@ -1728,8 +1853,25 @@ async function fetchRecentTeamHistory(
 
       const complete = scanScope === "global" ||
         work.rows.size >= 10 ||
-        work.nextSeason == null ||
-        work.nextSeason < 2024;
+        (!work.needsSeasonDiscovery && (
+          work.nextSeason == null ||
+          work.nextSeason < 2024
+        ));
+      if (work.rows.size >= 10) {
+        teamsWithMinimumHistory++;
+      } else if (complete) {
+        teamsWithShortHistory++;
+        if (shortHistorySamples.length < 50) {
+          shortHistorySamples.push({
+            team_id: String(lookup.teamId),
+            team: lookup.teamName,
+            country: lookup.country,
+            competition: lookup.competition,
+            matches: work.rows.size,
+            next_season: work.nextSeason,
+          });
+        }
+      }
       if (scanScope === "global") {
         for (const row of work.rows.values()) rows.set(String(row["external_id"]), row);
         try {
@@ -1761,6 +1903,10 @@ async function fetchRecentTeamHistory(
       teams_pending: pendingTeams,
       fixtures_received: received,
       cached_teams: cached,
+      teams_with_minimum_history: teamsWithMinimumHistory,
+      teams_with_short_history: teamsWithShortHistory,
+      short_history_samples: shortHistorySamples,
+      history_ready: pendingTeams === 0 && !error && teamsWithShortHistory === 0 && teamsWithMinimumHistory === lookups.size,
       complete: pendingTeams === 0 && !error,
       request_budget: budget,
       request_interval_ms: requestIntervalMs,

@@ -11,6 +11,8 @@ import {
   parseEuropeanArchiveFixtureStatistics,
   EUROPEAN_ARCHIVE_CRON,
   EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN,
+  EUROPEAN_ARCHIVE_SEASON_IMPORT_ORDER,
+  EUROPEAN_ARCHIVE_STANDINGS_IMPORT_ORDER,
 } from "./d1-european-season-archive";
 
 describe("European archive shared API-Football cooldown", () => {
@@ -77,6 +79,11 @@ describe("European league season archive parsing", () => {
     expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN).toBe(1);
     expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN * 4 * 24).toBe(96);
   });
+  it("prioritizes current and newest league seasons before older archive backlog", () => {
+    expect(EUROPEAN_ARCHIVE_SEASON_IMPORT_ORDER).toBe("is_current DESC,season DESC,COALESCE(last_synced_at,''),league_id");
+    expect(EUROPEAN_ARCHIVE_STANDINGS_IMPORT_ORDER).toBe("is_current DESC,season DESC,COALESCE(standings_synced_at,''),league_id");
+  });
+
   it("retries per-minute throttles sooner than exhausted daily quota", () => {
     const now = new Date("2026-12-20T12:00:00.000Z");
     expect(europeanArchiveRetryAt(
