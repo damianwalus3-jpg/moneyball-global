@@ -1103,7 +1103,7 @@ async function importGlobalG3ManualCsv(){
    }
   }catch{setCouponGenerationReport(null);}
  },[scanScope,selectedScanDate]);
- const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe",bootstrapG6=false,targetDate=today,refreshEvidence=true,previewOnly=false)=>{
+ const runAutomaticCouponGeneration=useCallback(async(scanRunId:string|null,scope:"europe"|"global"="europe",bootstrapG6=false,targetDate=today,refreshEvidence=false,previewOnly=false)=>{
   if(autoCouponInFlight.current)return;
   const attemptKey=scope+":"+targetDate+":"+(scanRunId??"latest")+(bootstrapG6?":g6-bootstrap":"")+(previewOnly?":preview":"");
   autoCouponInFlight.current=true;
