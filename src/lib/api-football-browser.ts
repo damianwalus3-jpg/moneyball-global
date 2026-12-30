@@ -39,7 +39,10 @@ const MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN = 25;
 const MAX_GLOBAL_ODDS_PAGES_PER_SCAN = 10;
 // Never use a stale six-hour-old line as a decision quote; proposal retention
 // remains available when no sufficiently fresh bookmaker quote exists.
-const MAX_FRESH_BOOKMAKER_ODDS_AGE_MS = 3 * 60 * 60 * 1000;
+// Scope quote freshness independently: EUROPA requires a newer line while
+// GLOBAL keeps its existing six-hour policy unchanged.
+const MAX_FRESH_EUROPE_BOOKMAKER_ODDS_AGE_MS = 3 * 60 * 60 * 1000;
+const MAX_FRESH_GLOBAL_BOOKMAKER_ODDS_AGE_MS = 6 * 60 * 60 * 1000;
 const API_FOOTBALL_PREDICTION_CACHE_PREFIX = "moneyball.apiFootball.prediction.v1.";
 const API_FOOTBALL_PREDICTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_API_FOOTBALL_PREDICTIONS_PER_SCAN = 8;
@@ -1891,7 +1894,11 @@ function getFixtureOddsProbeCandidates(
       ? existing?.hasSupportedMarketQuote === true
       : existing?.hasBookmakers === true;
     const fresh = hasUsableOdds && update != null &&
-      update <= nowMs && nowMs - update <= MAX_FRESH_BOOKMAKER_ODDS_AGE_MS;
+      update <= nowMs && nowMs - update <= (
+        scanScope === "global"
+          ? MAX_FRESH_GLOBAL_BOOKMAKER_ODDS_AGE_MS
+          : MAX_FRESH_EUROPE_BOOKMAKER_ODDS_AGE_MS
+      );
     if (fresh) return [];
     return [{ id, date: String(fixture["date"] ?? "") }];
   });
