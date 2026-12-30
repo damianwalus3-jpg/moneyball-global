@@ -1187,9 +1187,11 @@ async function fetchAllBookmakerOdds(
   };
 }
 
-const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v2.";
+const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v3.";
 const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v4.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const EUROPEAN_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
+const MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS = 3;
 // API-Football supports up to 99 recent fixtures per team. EUROPA filters
 // cups and non-senior competitions after retrieval, so a 30-fixture window
 // can leave fewer than the required ten league results for cup-heavy teams.
@@ -1375,6 +1377,12 @@ async function fetchRecentTeamHistory(
     leagueType: string;
     cacheKey: string;
   };
+  type TeamHistoryWork = {
+    lookup: TeamHistoryLookup;
+    rows: Map<string, Record<string, unknown>>;
+    needsRecent: boolean;
+    nextSeason: number | null;
+  };
   const lookups = new Map<string, TeamHistoryLookup>();
   for (const item of fixtures) {
     const teams = asFixtureRecord(item["teams"]) ? item["teams"] as Record<string, unknown> : {};
@@ -1383,8 +1391,7 @@ async function fetchRecentTeamHistory(
     const seasonValue = Number(league["season"]);
     const leagueId = scanScope === "global" && Number.isSafeInteger(leagueIdValue) && leagueIdValue > 0
       ? leagueIdValue : null;
-    const season = scanScope === "global" && Number.isSafeInteger(seasonValue) && seasonValue >= 2025
-      ? seasonValue : null;
+    const season = Number.isSafeInteger(seasonValue) && seasonValue >= 2025 ? seasonValue : null;
     // The upcoming fixture is enriched from /leagues, whose metadata contains
     // the official type. The /fixtures history response itself may omit type,
     // so preserve this trusted classification for validating returned rows.
@@ -1397,7 +1404,7 @@ async function fetchRecentTeamHistory(
       ? rawLeagueType
         ? rawLeagueType.toLowerCase() === "cup" ? "Cup" : "League"
         : getGlobalCompetitionTypeFromName(competition)
-      : "";
+      : "League";
     // Domestic team history is intentionally country-wide: a club's league,
     // domestic cup and previous top-two division results all contribute form.
     // Non-domestic targets (World/UEFA/CAF etc.) stay on the exact tournament.
@@ -1422,40 +1429,61 @@ async function fetchRecentTeamHistory(
 
   const rows = new Map<string, Record<string, unknown>>();
   let requested = 0;
-  let completed = 0;
   let received = 0;
   let cached = 0;
   let requestsUsed = 0;
   let error: BrowserOddsError | undefined;
-  const missing: TeamHistoryLookup[] = [];
+  const missing: TeamHistoryWork[] = [];
 
   for (const lookup of lookups.values()) {
     const cachePrefix = scanScope === "global" ? GLOBAL_TEAM_HISTORY_CACHE_PREFIX : TEAM_HISTORY_CACHE_PREFIX;
     const raw = readStorageItem(cachePrefix + lookup.cacheKey);
-    let value: Record<string, unknown> | null = null;
+    let parsedCache: Record<string, unknown> | null = null;
     try {
       const parsed = raw ? JSON.parse(raw) : null;
       if (parsed && typeof parsed.cachedAt === "number" &&
           Date.now() - parsed.cachedAt >= 0 &&
           Date.now() - parsed.cachedAt < TEAM_HISTORY_CACHE_TTL_MS &&
-          Array.isArray(parsed["rows"])) value = parsed;
+          Array.isArray(parsed["rows"])) parsedCache = parsed as Record<string, unknown>;
     } catch {
       // Ignore invalid or incomplete local cache entries.
     }
 
-    if (value) {
+    if (parsedCache && (scanScope === "global" || parsedCache["complete"] === true)) {
       cached++;
-      for (const row of value["rows"] as Record<string, unknown>[]) {
+      for (const row of parsedCache["rows"] as Record<string, unknown>[]) {
         const fixtureId = String(row["external_id"] ?? "");
         if (fixtureId) rows.set(fixtureId, row);
       }
-    } else {
-      missing.push(lookup);
+      continue;
     }
+
+    const cachedRows = parsedCache && scanScope === "europe" && parsedCache["complete"] === false
+      ? parsedCache["rows"] as Record<string, unknown>[]
+      : [];
+    const partialRows = new Map<string, Record<string, unknown>>();
+    for (const row of cachedRows) {
+      const fixtureId = String(row["external_id"] ?? "");
+      if (fixtureId) {
+        partialRows.set(fixtureId, row);
+        rows.set(fixtureId, row);
+      }
+    }
+    const cachedNextSeason = Number(parsedCache?.["nextSeason"]);
+    const needsRecent = !parsedCache || parsedCache["needsRecent"] === true ||
+      !Number.isSafeInteger(cachedNextSeason);
+    missing.push({
+      lookup,
+      rows: partialRows,
+      needsRecent,
+      nextSeason: needsRecent
+        ? null
+        : cachedNextSeason,
+    });
   }
 
-  // Global Beta fails closed unless both quota counters are explicitly known.
-  // Europe retains its existing shared-history fallback and odds reservation.
+  // Every API call, including season-specific continuation calls, consumes
+  // the same confirmed quota and shares the existing reserve for odds pages.
   const dailyAvailable = account?.requests_remaining ?? null;
   const minuteAvailable = account?.requests_per_minute_remaining ?? null;
   const available = dailyAvailable == null && minuteAvailable == null
@@ -1463,11 +1491,15 @@ async function fetchRecentTeamHistory(
     : Math.min(dailyAvailable ?? MAX_TEAM_HISTORY_REQUESTS_PER_SCAN + MAX_ODDS_PAGES,
         minuteAvailable ?? MAX_TEAM_HISTORY_REQUESTS_PER_SCAN + MAX_ODDS_PAGES);
   const globalSubscriptionVerified = scanScope !== "global" || account?.subscription_active === true;
+  const maximumRequestsPerEuropeTeam = 1 + MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS;
+  const requestSlots = scanScope === "global"
+    ? missing.length
+    : missing.length * maximumRequestsPerEuropeTeam;
   const budget = scanScope === "global"
     ? globalSubscriptionVerified
       ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length, account?.plan ?? null)
       : 0
-    : calculateTeamHistoryRequestBudget(available, missing.length);
+    : calculateTeamHistoryRequestBudget(available, requestSlots);
   const requestIntervalMs = scanScope === "global"
     ? getGlobalTeamHistoryRequestIntervalMs(account?.plan ?? null)
     : API_REQUEST_MIN_INTERVAL_MS;
@@ -1481,123 +1513,191 @@ async function fetchRecentTeamHistory(
       };
   }
 
-  for (const lookup of missing.slice(0, budget)) {
+  const persistEuropeWork = (work: TeamHistoryWork, complete: boolean): void => {
     try {
-      if (requested > 0) {
-        await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
-      }
-      // Count attempted calls, including a failed provider response, so the
-      // remaining quota shown to the user is not overstated.
-      requested++;
-      requestsUsed++;
-      const historyUrl = scanScope === "global"
-        ? "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
-          (lookup.genericCountry
-            ? "&league=" + encodeURIComponent(String(lookup.leagueId)) +
-              "&season=" + encodeURIComponent(String(lookup.season))
-            : "") +
-          "&last=" + GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM +
-          "&timezone=" + encodeURIComponent("Europe/Brussels")
-        : "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
-          "&last=" + EUROPE_TEAM_HISTORY_MATCHES_PER_TEAM +
-          "&timezone=" + encodeURIComponent("Europe/Brussels");
-      const body = await requestProviderPayload(key, historyUrl);
-      const accepted: Array<Record<string, unknown>> = [];
-      for (const raw of body.response as unknown[]) {
-        if (!asFixtureRecord(raw)) continue;
-        const fixture: Record<string, unknown> = asFixtureRecord(raw["fixture"]) ? raw["fixture"] as Record<string, unknown> : {};
-        const league: Record<string, unknown> = asFixtureRecord(raw["league"]) ? raw["league"] as Record<string, unknown> : {};
-        const sides: Record<string, unknown> = asFixtureRecord(raw["teams"]) ? raw["teams"] as Record<string, unknown> : {};
-        const home = asFixtureRecord(sides["home"]) ? String((sides["home"] as Record<string, unknown>)["name"] ?? "").trim() : "";
-        const away = asFixtureRecord(sides["away"]) ? String((sides["away"] as Record<string, unknown>)["name"] ?? "").trim() : "";
-        const goals: Record<string, unknown> = asFixtureRecord(raw["goals"]) ? raw["goals"] as Record<string, unknown> : {};
-        const status = asFixtureRecord(fixture["status"]) ? String((fixture["status"] as Record<string, unknown>)["short"] ?? "") : "";
-        const kickoff = new Date(String(fixture["date"] ?? ""));
-        const country = String(league["country"] ?? "").trim();
-        const competition = String(league["name"] ?? "").trim();
-        const externalId = String(fixture["id"] ?? "").trim();
-        const hs = Number(goals["home"]);
-        const as = Number(goals["away"]);
-        // Every returned fixture must actually contain the requested team ID.
-        // Domestic targets then accept all eligible same-country leagues/cups;
-        // generic international targets remain exact competition + season.
-        const homeId = Number(asFixtureRecord(sides["home"]) ? (sides["home"] as Record<string, unknown>)["id"] : NaN);
-        const awayId = Number(asFixtureRecord(sides["away"]) ? (sides["away"] as Record<string, unknown>)["id"] : NaN);
-        const requestedTeamParticipates = scanScope !== "global" ||
-          homeId === lookup.teamId || awayId === lookup.teamId;
-        const rowCountryKey = normalizeGlobalHistoryCountry(country);
-        const sameCountry = scanScope !== "global" || rowCountryKey === lookup.countryKey;
-        const rawHistoryLeagueType = String(league["type"] ?? "").trim();
-        const leagueType = scanScope === "global"
-          ? rawHistoryLeagueType
-            ? rawHistoryLeagueType.toLowerCase() === "cup" ? "Cup" : "League"
-            : getGlobalCompetitionTypeFromName(competition)
-          : rawHistoryLeagueType || lookup.leagueType;
-        const sameRequestedCompetition = scanScope !== "global" || !lookup.genericCountry ||
-          (Number(league["id"]) === lookup.leagueId &&
-            Number(league["season"]) === lookup.season &&
-            competition.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() ===
-              lookup.competition.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
-        const eligibleCompetition = scanScope === "global"
-          ? isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType)
-          : isEuropeanFootballCountry(country) &&
-            isEligibleApiFootballSeniorCompetition(country, competition, "league");
-        if (!externalId || !home || !away || !country || !competition ||
-            !requestedTeamParticipates || !sameCountry || !sameRequestedCompetition ||
-            !Number.isFinite(kickoff.getTime()) || kickoff.getTime() >= Date.now() ||
-            (scanScope === "global" && !isEligibleGlobalTeamHistoryTimestamp(kickoff.getTime())) ||
-            !["FT", "AET", "PEN"].includes(status) || !Number.isInteger(hs) || !Number.isInteger(as) ||
-            !eligibleCompetition || isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
-            isWomensTeam(home + " " + away + " " + competition)) continue;
+      storage()?.setItem(TEAM_HISTORY_CACHE_PREFIX + work.lookup.cacheKey, JSON.stringify({
+        cachedAt: Date.now(),
+        rows: [...work.rows.values()],
+        complete,
+        needsRecent: work.needsRecent,
+        nextSeason: work.nextSeason,
+      }));
+    } catch {
+      // A blocked/full localStorage cannot stop the scan; this team will be retried.
+    }
+  };
 
-        accepted.push({
-          external_id: externalId,
-          team_id: String(lookup.teamId),
-          competition,
-          league_type: leagueType,
-          country,
-          home_team: home,
-          away_team: away,
-          kickoff_at: kickoff.toISOString(),
-          home_score: hs,
-          away_score: as,
-        });
+  const parseHistoryResponse = (
+    rawResponse: unknown[],
+    lookup: TeamHistoryLookup,
+    requestedSeason: number | null,
+  ): Array<Record<string, unknown>> => {
+    const accepted: Array<Record<string, unknown>> = [];
+    for (const raw of rawResponse) {
+      if (!asFixtureRecord(raw)) continue;
+      const fixture: Record<string, unknown> = asFixtureRecord(raw["fixture"]) ? raw["fixture"] as Record<string, unknown> : {};
+      const league: Record<string, unknown> = asFixtureRecord(raw["league"]) ? raw["league"] as Record<string, unknown> : {};
+      const sides: Record<string, unknown> = asFixtureRecord(raw["teams"]) ? raw["teams"] as Record<string, unknown> : {};
+      const homeTeam = asFixtureRecord(sides["home"]) ? sides["home"] as Record<string, unknown> : {};
+      const awayTeam = asFixtureRecord(sides["away"]) ? sides["away"] as Record<string, unknown> : {};
+      const home = String(homeTeam["name"] ?? "").trim();
+      const away = String(awayTeam["name"] ?? "").trim();
+      const goals: Record<string, unknown> = asFixtureRecord(raw["goals"]) ? raw["goals"] as Record<string, unknown> : {};
+      const status = asFixtureRecord(fixture["status"]) ? String((fixture["status"] as Record<string, unknown>)["short"] ?? "") : "";
+      const kickoff = new Date(String(fixture["date"] ?? ""));
+      const country = String(league["country"] ?? "").trim();
+      const competition = String(league["name"] ?? "").trim();
+      const externalId = String(fixture["id"] ?? "").trim();
+      const homeScore = Number(goals["home"]);
+      const awayScore = Number(goals["away"]);
+      const homeId = Number(homeTeam["id"]);
+      const awayId = Number(awayTeam["id"]);
+      const requestedTeamParticipates = homeId === lookup.teamId || awayId === lookup.teamId;
+      const rowCountryKey = normalizeGlobalHistoryCountry(country);
+      const sameCountry = rowCountryKey === lookup.countryKey;
+      const providerSeason = Number(league["season"]);
+      const sameRequestedSeason = requestedSeason == null ||
+        !Number.isSafeInteger(providerSeason) || providerSeason === requestedSeason;
+      const rawHistoryLeagueType = String(league["type"] ?? "").trim();
+      const leagueType = scanScope === "global"
+        ? rawHistoryLeagueType
+          ? rawHistoryLeagueType.toLowerCase() === "cup" ? "Cup" : "League"
+          : getGlobalCompetitionTypeFromName(competition)
+        : rawHistoryLeagueType || lookup.leagueType;
+      const sameRequestedCompetition = scanScope !== "global" || !lookup.genericCountry ||
+        (Number(league["id"]) === lookup.leagueId &&
+          providerSeason === lookup.season &&
+          competition.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() ===
+            lookup.competition.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+      const eligibleCompetition = scanScope === "global"
+        ? isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType)
+        : isEuropeanFootballCountry(country) &&
+          isEligibleApiFootballSeniorCompetition(country, competition, "league");
+      const historyStartAt = scanScope === "global"
+        ? Date.parse(GLOBAL_TEAM_HISTORY_START_AT)
+        : Date.parse(EUROPEAN_TEAM_HISTORY_START_AT);
+      if (!externalId || !home || !away || !country || !competition ||
+          !requestedTeamParticipates || !sameCountry || !sameRequestedSeason || !sameRequestedCompetition ||
+          !Number.isFinite(kickoff.getTime()) || kickoff.getTime() >= Date.now() ||
+          kickoff.getTime() < historyStartAt ||
+          (scanScope === "global" && !isEligibleGlobalTeamHistoryTimestamp(kickoff.getTime())) ||
+          !["FT", "AET", "PEN"].includes(status) ||
+          !Number.isInteger(homeScore) || homeScore < 0 ||
+          !Number.isInteger(awayScore) || awayScore < 0 ||
+          !eligibleCompetition || isExcludedSeniorTeam(home) || isExcludedSeniorTeam(away) ||
+          isWomensTeam(home + " " + away + " " + competition)) continue;
+
+      accepted.push({
+        external_id: externalId,
+        team_id: String(lookup.teamId),
+        competition,
+        league_type: leagueType,
+        country,
+        home_team: home,
+        away_team: away,
+        kickoff_at: kickoff.toISOString(),
+        home_score: homeScore,
+        away_score: awayScore,
+      });
+    }
+    return accepted;
+  };
+
+  let pendingTeams = 0;
+  let stopAfterProviderError = false;
+  for (let index = 0; index < missing.length; index += 1) {
+    const work = missing[index]!;
+    if (stopAfterProviderError || requested >= budget) {
+      pendingTeams += 1;
+      if (scanScope === "europe") persistEuropeWork(work, false);
+      continue;
+    }
+
+    const lookup = work.lookup;
+    try {
+      if (work.needsRecent) {
+        if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+        requested++;
+        requestsUsed++;
+        const recentPath = scanScope === "global"
+          ? "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
+            (lookup.genericCountry
+              ? "&league=" + encodeURIComponent(String(lookup.leagueId)) +
+                "&season=" + encodeURIComponent(String(lookup.season))
+              : "") +
+            "&last=" + GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM +
+            "&timezone=" + encodeURIComponent("Europe/Brussels")
+          : "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
+            "&last=" + EUROPE_TEAM_HISTORY_MATCHES_PER_TEAM +
+            "&timezone=" + encodeURIComponent("Europe/Brussels");
+        const body = await requestProviderPayload(key, recentPath);
+        const accepted = parseHistoryResponse(body.response as unknown[], lookup, null);
+        received += (body.response as unknown[]).length;
+        for (const row of accepted) work.rows.set(String(row["external_id"]), row);
+        work.needsRecent = false;
+        work.nextSeason = scanScope === "europe" && lookup.season != null
+          ? lookup.season - 1
+          : null;
       }
-      received += (body.response as unknown[]).length;
-      for (const row of accepted) {
-        const fixtureId = String(row["external_id"]);
-        if (fixtureId) rows.set(fixtureId, row);
-      }
-      completed++;
-      try {
-        // EUROPA must not freeze a short eligible sample for twelve hours:
-        // the next scan should retry it and may find older eligible league games
-        // beyond cups/other filtered fixtures. GLOBAL retains its original cache
-        // behavior and isolated cache namespace without any policy change.
-        const shouldCache = scanScope === "global" || accepted.length >= 10;
-        if (shouldCache) {
-          const cachePrefix = scanScope === "global" ? GLOBAL_TEAM_HISTORY_CACHE_PREFIX : TEAM_HISTORY_CACHE_PREFIX;
-          storage()?.setItem(cachePrefix + lookup.cacheKey, JSON.stringify({ cachedAt: Date.now(), rows: accepted }));
+
+      if (scanScope === "europe") {
+        let fallbacks = 0;
+        while (work.rows.size < 10 && work.nextSeason != null &&
+            work.nextSeason >= 2025 &&
+            fallbacks < MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS &&
+            requested < budget) {
+          const season = work.nextSeason;
+          if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+          requested++;
+          requestsUsed++;
+          const seasonPath = "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
+            "&season=" + encodeURIComponent(String(season)) +
+            "&timezone=" + encodeURIComponent("Europe/Brussels");
+          const body = await requestProviderPayload(key, seasonPath);
+          const accepted = parseHistoryResponse(body.response as unknown[], lookup, season);
+          received += (body.response as unknown[]).length;
+          for (const row of accepted) work.rows.set(String(row["external_id"]), row);
+          work.nextSeason = season - 1;
+          fallbacks++;
         }
-      } catch {
-        // A blocked/full localStorage cannot stop the scan; this team/competition will be retried.
+      }
+
+      const complete = scanScope === "global" ||
+        work.rows.size >= 10 ||
+        work.nextSeason == null ||
+        work.nextSeason < 2025 ||
+        (scanScope === "europe" && work.nextSeason != null && work.nextSeason < 2025);
+      if (scanScope === "global") {
+        for (const row of work.rows.values()) rows.set(String(row["external_id"]), row);
+        try {
+          storage()?.setItem(GLOBAL_TEAM_HISTORY_CACHE_PREFIX + lookup.cacheKey, JSON.stringify({
+            cachedAt: Date.now(), rows: [...work.rows.values()],
+          }));
+        } catch {
+          // A blocked/full localStorage cannot stop the scan; this team/competition will be retried.
+        }
+      } else {
+        for (const row of work.rows.values()) rows.set(String(row["external_id"]), row);
+        persistEuropeWork(work, complete);
+        if (!complete) pendingTeams += 1;
       }
     } catch (caught) {
       error = providerError(caught);
-      break;
+      stopAfterProviderError = true;
+      if (scanScope === "europe" && !work.needsRecent) persistEuropeWork(work, false);
+      pendingTeams += 1;
     }
   }
 
-  const pending = Math.max(0, missing.length - completed);
   return {
     rows: [...rows.values()],
     stats: {
       teams_total: lookups.size,
       teams_requested: requested,
-      teams_pending: pending,
+      teams_pending: pendingTeams,
       fixtures_received: received,
       cached_teams: cached,
-      complete: pending === 0 && !error,
+      complete: pendingTeams === 0 && !error,
       request_budget: budget,
       request_interval_ms: requestIntervalMs,
       account_plan: account?.plan ?? null,
