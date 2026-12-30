@@ -1548,7 +1548,10 @@ async function fetchRecentTeamHistory(
         const eligibleCompetition = scanScope === "global"
           ? isEligibleApiFootballGlobalTargetCompetition(country, competition, leagueType)
           : isEuropeanFootballCountry(country) &&
-            isEligibleApiFootballSeniorCompetition(country, competition, "league");
+            // Count verified senior men's domestic league and cup matches.
+            // Excluding cups here leaves many teams below the 10-match floor
+            // even though API-Football has enough completed eligible results.
+            isEligibleApiFootballSeniorCompetition(country, competition, leagueType);
         if (!externalId || !home || !away || !country || !competition ||
             !requestedTeamParticipates || !sameCountry || !sameRequestedCompetition ||
             !Number.isFinite(kickoff.getTime()) || kickoff.getTime() >= Date.now() ||
