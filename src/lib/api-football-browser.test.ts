@@ -1745,7 +1745,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_odds_fixture_probes).toMatchObject({ attempted: 1, returned: 1, bookmaker_rows: 1 });
   });
 
-  it("does not repeat a fixture-specific odds lookup during its three-hour cooldown", async () => {
+  it("does not repeat a fixture-specific odds lookup during its fifteen-minute cooldown", async () => {
     saveBrowserApiFootballKey(KEY);
     const date = brusselsDateKey();
     const futureKickoff = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
