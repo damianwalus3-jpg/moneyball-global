@@ -2447,7 +2447,7 @@ export default defineHandler(async(event)=>{
       api_football_odds_fixture_probes:browserFixtureOddsProbes,
       api_football_odds_complete:oddsPaginationComplete,
       ...(globalAnalysisOnly?{open_matchday_named_odds_import:openMatchdayOddsStats}:{}),
-      api_football_diagnostic:apiDiagnostic,api_football_account:apiAccount,
+      api_football_account:apiAccount,
       ...(historySync?{history_sync:historySync}:{}),
       api_football_account_error:browserApiAccountError?{code:String(browserApiAccountError["code"]??"PROVIDER_ERROR"),message:String(browserApiAccountError["message"]??"Nie udało się odczytać statusu konta."),http_status:nullableApiNumber(browserApiAccountError["http_status"])}:null,
       api_football_bookmaker_queries:browserBookmakerQueries,
