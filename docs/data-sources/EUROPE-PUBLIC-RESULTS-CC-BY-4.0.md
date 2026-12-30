@@ -8,7 +8,7 @@
 - Licencja: Creative Commons Attribution 4.0 International (CC BY 4.0).
 - Opis licencji: https://creativecommons.org/licenses/by/4.0/
 - Format: liga, kraj, sezon, kickoff UTC, gospodarze, goście, wynik HT i FT.
-- Zakres importu Moneyball: jawna lista lig seniorów w geograficznej Europie; tylko wyniki rozegrane od 2025-01-01 do chwili importu. Rekordy nieukończone, brakujące wyniki, drużyny żeńskie i pozaeuropejskie są odrzucane.
+- Zakres importu Moneyball: jawna lista lig seniorów w geograficznej Europie; tylko wyniki rozegrane od 2024-01-01 do chwili importu. Rekordy nieukończone, brakujące wyniki, drużyny żeńskie i pozaeuropejskie są odrzucane.
 
 ## Zasady bezpieczeństwa danych
 
