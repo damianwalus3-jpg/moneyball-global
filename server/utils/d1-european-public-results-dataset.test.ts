@@ -18,21 +18,21 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
     expect(manifest.some(league => /women|femen|female|ladies|youth|u\d{2}/i.test(
       league.competition + " " + league.file,
     ))).toBe(false);
-    expect(manifest.some(league => league.country === "Belgium" && league.file === "leagues/belgium-jupiler-pro-league.csv")).toBe(true);
+    expect(manifest.some(league => league.country === "Austria" && league.file === "leagues/belgium-jupiler-pro-league.csv")).toBe(true);
     expect(manifest.some(league => ["Turkey", "Cyprus", "Azerbaijan", "Israel"].includes(league.country))).toBe(false);
   });
 
   it("keeps only completed, valid, Europe-allow-listed results from 2025 onward and before now", () => {
     const csv = [
       "league,league_name,country,season,match_date,kickoff_utc,home_team,away_team,ht_result,home_goals,away_goals",
-      "belgium1,Jupiler Pro League,Belgium,2024-2025,2024-08-03,2024-08-03T18:45:00Z,Club Brugge,Genk,0:0,1,0",
-      "belgium1,Jupiler Pro League,Belgium,2025-2026,2025-08-03,2025-08-03T18:45:00Z,Club Brugge,Genk,0:0,2,1",
-      "belgium1,Jupiler Pro League,Belgium,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Union SG,Anderlecht,1:0,2,0",
-      "belgium1,Jupiler Pro League,Belgium,2025-2026,2027-02-01,2027-02-01T18:45:00Z,Future FC,Other FC,0:0,1,0",
+      "austria2,2. Liga,Austria,2024-2025,2024-08-03,2024-08-03T18:45:00Z,St. Polten,Admira Wacker,0:0,1,0",
+      "austria2,2. Liga,Austria,2025-2026,2025-08-03,2025-08-03T18:45:00Z,St. Polten,Admira Wacker,0:0,2,1",
+      "austria2,2. Liga,Austria,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Union SG,Anderlecht,1:0,2,0",
+      "austria2,2. Liga,Austria,2025-2026,2027-02-01,2027-02-01T18:45:00Z,Future FC,Other FC,0:0,1,0",
       "eng1,Premier League,England,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Wrong League FC,Other FC,0:0,1,0",
       "belgium1,Jupiler Pro League,Netherlands,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Wrong Country FC,Other FC,0:0,1,0",
-      "belgium1,Jupiler Pro League,Belgium,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Women FC,Senior FC,0:0,1,0",
-      "belgium1,Jupiler Pro League,Belgium,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Missing Score FC,Other FC,0:0,,0",
+      "austria2,2. Liga,Austria,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Women FC,Senior FC,0:0,1,0",
+      "austria2,2. Liga,Austria,2025-2026,2026-02-01,2026-02-01T18:45:00Z,Missing Score FC,Other FC,0:0,,0",
     ].join("\n");
     const rows = parseEuropeanPublicResultsCsv(csv, belgium, new Date("2026-12-30T12:00:00.000Z"));
     expect(rows).toHaveLength(2);
@@ -40,7 +40,7 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
       "2025-08-03T18:45:00.000Z",
       "2026-02-01T18:45:00.000Z",
     ]);
-    expect(rows.every(row => row.country === "Belgium")).toBe(true);
+    expect(rows.every(row => row.country === "Austria")).toBe(true);
     expect(rows.every(row => row.fulltime_home != null && row.fulltime_away != null)).toBe(true);
   });
 
@@ -74,7 +74,7 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
     };
     const csv = [
       "league,league_name,country,season,kickoff_utc,home_team,away_team,ht_result,home_goals,away_goals",
-      "belgium1,Jupiler Pro League,Belgium,2025-2026,2025-08-03T18:45:00Z,Club Brugge,Genk,0:0,2,1",
+      "austria2,2. Liga,Austria,2025-2026,2025-08-03T18:45:00Z,St. Polten,Admira Wacker,0:0,2,1",
     ].join("\n");
     const requested: string[] = [];
     const fetcher: typeof fetch = async input => {
