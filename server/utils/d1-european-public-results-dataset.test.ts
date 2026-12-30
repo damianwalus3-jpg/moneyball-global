@@ -8,6 +8,7 @@ import {
 import { isGeographicEuropeCountry } from "../../supabase/functions/_shared/geographic-europe";
 
 const austria = EUROPEAN_PUBLIC_RESULTS_LEAGUES.find(league => league.key === "austria2")!;
+const serbia = EUROPEAN_PUBLIC_RESULTS_LEAGUES.find(league => league.key === "serbia")!;
 
 describe("EUROPA CC BY 4.0 public historical results", () => {
   it("uses a unique geographic-Europe senior league allow-list only", () => {
@@ -19,6 +20,7 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
       league.competition + " " + league.file,
     ))).toBe(false);
     expect(manifest.some(league => league.country === "Belgium" && league.file === "leagues/belgium-jupiler-pro-league.csv")).toBe(true);
+    expect(manifest.find(league => league.key === "serbia")).toMatchObject({ source_league_key: "serbia1" });
     expect(manifest.some(league => ["Turkey", "Cyprus", "Azerbaijan", "Israel"].includes(league.country))).toBe(false);
   });
 
@@ -62,7 +64,7 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
     ].join("\n");
     const rows = parseEuropeanPublicResultsCsv(
       csv,
-      { key: "serbia", file: "leagues/serbia.csv", country: "Serbia", competition: "Serbia", source_league_key: "serbia1" },
+      serbia,
       new Date("2026-12-30T12:00:00.000Z"),
     );
     expect(rows).toHaveLength(1);
