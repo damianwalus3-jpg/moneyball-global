@@ -10,7 +10,7 @@ EUROPA only. GLOBAL, existing coupons, bankroll, settlements and stored odds wer
 - The browser-side API-Football history path requests up to 99 recent fixtures per team. If filtering leaves fewer than ten verified senior European results, it queries prior seasons with `/fixtures?team={teamId}&season={year}&from=2025-01-01`, starting from the previous season and checking provider season years down to 2024. API-Football season values are the starting year (so `2024` is 2024/25); both the API `from` parameter and local validation exclude every fixture before 2025-01-01.
 - API-Football's official Fixtures documentation lists both `team` and `season` as supported query parameters: https://www.api-football.com/documentation-v3.
 - History rows are merged per team by provider fixture ID; the request path validates exact team identity, matching country, European geography, finished FT/AET/PEN status, integer scores, competition scope, and excludes women's/youth/reserve teams.
-- EUROPA history uses a separate browser cache namespace v3. Partial progress stores the next season cursor; subsequent scans resume from that cursor instead of re-fetching `last=99`.
+- EUROPA history uses a separate browser cache namespace v4. The v4 namespace deliberately invalidates v3 terminal-short entries, since the old code could mark 7/10 complete before checking API season 2024/25. Partial progress stores the next season cursor; subsequent scans resume from that cursor instead of re-fetching `last=99`.
 - A terminal short sample (fewer than ten results after all permitted seasons were checked) is cached for one hour, allowing it to be rechecked sooner. A full sample is cached for twelve hours.
 - `teams_requested` reports unique teams attempted; `requests_made` reports actual API calls including season fallbacks. All calls use the same verified daily/minute quota and reserve budget for bookmaker odds.
 - The Matches screen's automatic EUROPA scan requests history when the option is enabled and an API-Football key is saved locally. If work remains, a same-day continuation marker schedules another attempt in a later 15-minute window while the authenticated page is open.
@@ -32,7 +32,7 @@ EUROPA only. GLOBAL, existing coupons, bankroll, settlements and stored odds wer
 
 ## Continuation regression
 - PR #794 adds an end-to-end transport test for a quota-interrupted history batch.
-- The test seeds one team with 7/10 results and a saved next-season cursor, verifies the first scan consumes only the quota left after the odds reserve, then resumes from season 2025 and season 2024. It does not repeat `last=99` or season 2026, deduplicates a repeated fixture ID, accepts a fixture from May 2025 returned under API season 2024, rejects fixtures dated in 2024, and reaches ten unique results.
+- The test seeds one team with 7/10 results and a saved next-season cursor plus a legacy v3 cache incorrectly marked complete at 7/10; it verifies v4 ignores that stale record, the first scan consumes only the quota left after the odds reserve, then resumes from season 2025 and season 2024. It does not repeat `last=99` or season 2026, deduplicates a repeated fixture ID, accepts a fixture from May 2025 returned under API season 2024, rejects fixtures dated in 2024, and reaches ten unique results.
 - Latest verified PR #794 CI: run `52731708125` SUCCESS; 144 test files and 1,690 tests PASS; typecheck, build, Cron handler validation and Wrangler dry-run PASS.
 
 ## Operational boundary
