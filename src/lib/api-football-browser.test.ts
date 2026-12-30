@@ -1160,6 +1160,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
       .toMatchObject({ complete: false, needsRecent: false, nextSeason: 2025 });
 
     vi.unstubAllGlobals();
+    // Force the second scan to observe the refreshed provider quota, not the 45-second status cache.
+    window.localStorage.removeItem("moneyball.apiFootball.accountStatus.v1");
     const season2025 = [
       teamHistoryMatch(9000, "England", "Premier League", "League",
         "Arsenal", "Cached Opponent 0", homeId, 8100,
