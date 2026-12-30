@@ -301,7 +301,7 @@ export default defineHandler(async (event) => {
           proposal_legs_saved: 0,
           status: "WAITING_FOR_ODDS",
           tracking_mode: trackingMode,
-          disclaimer: "Dzienne trzy miejsca na niezależne typy modelowe są już wykorzystane; brak nowych wpisów.",
+          disclaimer: "Wszystkie typy z tego skanu były już zapisane albo dzienny limit trzech różnych spotkań został wykorzystany; brak nowych wpisów.",
         }, 200);
       }
     }
