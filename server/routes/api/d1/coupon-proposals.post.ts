@@ -283,7 +283,7 @@ export default defineHandler(async (event) => {
       const existingMatchIds = new Set(
         (existingPredictionRows.results ?? []).map(row => String(row.match_id)),
       );
-      const selectedPredictionIds = new Set(selectEuropeanModelTrackingMatchIds(
+      const selectedMatchIds = new Set(selectEuropeanModelTrackingMatchIds(
         verifiedGroups.map(group => group.candidates[0]?.match.id ?? ""),
         [...existingMatchIds],
         3,
