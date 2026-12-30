@@ -1443,6 +1443,7 @@ async function fetchRecentTeamHistory(
     lookup: TeamHistoryLookup;
     rows: Map<string, Record<string, unknown>>;
     needsRecent: boolean;
+    needsSeasonDiscovery: boolean;
     nextSeason: number | null;
   };
   const lookups = new Map<string, TeamHistoryLookup>();
@@ -1565,6 +1566,9 @@ async function fetchRecentTeamHistory(
       lookup,
       rows: partialRows,
       needsRecent,
+      needsSeasonDiscovery: lookup.season == null && (
+        !parsedCache || parsedCache["needsSeasonDiscovery"] === true
+      ),
       nextSeason: needsRecent
         ? null
         : cachedNextSeason,
@@ -1610,6 +1614,7 @@ async function fetchRecentTeamHistory(
         rows: [...work.rows.values()],
         complete,
         needsRecent: work.needsRecent,
+        needsSeasonDiscovery: work.needsSeasonDiscovery,
         nextSeason: work.nextSeason,
       }));
     } catch {
@@ -1742,7 +1747,7 @@ async function fetchRecentTeamHistory(
         work.nextSeason = scanScope === "europe" && lookup.season != null
           ? lookup.season - 1
           : null;
-        if (scanScope === "europe" && lookup.season == null && work.rows.size < 10 && requested < budget) {
+        if (scanScope === "europe" && work.needsSeasonDiscovery && work.rows.size < 10 && requested < budget) {
           if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
           noteTeamRequest();
           requested++;
@@ -1752,6 +1757,7 @@ async function fetchRecentTeamHistory(
             "/teams/seasons?team=" + encodeURIComponent(String(lookup.teamId)),
           );
           work.nextSeason = getEuropeanTeamHistoryFallbackStartSeason(seasonsBody.response);
+          work.needsSeasonDiscovery = false;
         }
       }
 
@@ -1781,8 +1787,10 @@ async function fetchRecentTeamHistory(
 
       const complete = scanScope === "global" ||
         work.rows.size >= 10 ||
-        work.nextSeason == null ||
-        work.nextSeason < 2024;
+        (!work.needsSeasonDiscovery && (
+          work.nextSeason == null ||
+          work.nextSeason < 2024
+        ));
       if (work.rows.size >= 10) {
         teamsWithMinimumHistory++;
       } else if (complete) {
