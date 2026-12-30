@@ -10,6 +10,7 @@ import {
   summarizeOddsRelayG3SchedulerTelemetry,
 } from "../../../utils/d1-global-g3-oddsrelay-scheduler";
 import { D1_PAUSED_RESULT_PROVIDERS, D1_RESULT_PROVIDERS } from "../../../utils/d1-result-provider-list";
+import { readD1EuropeanPublicResultsDatasetStatus } from "../../../utils/d1-european-public-results-dataset";
 import { buildD1CouponFinanceIntegrityQuery, buildD1GlobalCouponSettlementIntegrityQuery } from "../../../utils/d1-coupon-finance";
 import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
 import {
@@ -76,6 +77,8 @@ const REQUIRED_MIGRATIONS = [
   "0032_provider_odds_observation_history.sql",
   "0033_open_matchday_global_results.sql",
   "0034_europe_pending_prediction_refresh_idx.sql",
+  "0035_coupon_legs_owner_prediction_idx.sql",
+  "0036_european_coupon_proposals_and_public_results.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -153,7 +156,8 @@ export default defineHandler(async (event) => {
       "moneyball_device_pairing_codes", "moneyball_auth_attempts", "mb_european_archive_catalog",
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
       "mb_european_archive_standings", "api_football_forecasts", "mb_european_archive_fixture_stats",
-      "mb_global_public_results", "mb_open_matchday_global_results",
+      "mb_global_public_results", "mb_open_matchday_global_results", "mb_european_public_results",
+      "coupon_proposals", "coupon_proposal_legs",
     ]),
     inspectDatabase(env.PREDICTIONS_A, databaseNames.predictionsA, [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
@@ -170,6 +174,7 @@ export default defineHandler(async (event) => {
   ]);
 
   const databases = { main, predictions_a: predictionsA, predictions_b: predictionsB, odds };
+  const europeanPublicResultsDataset = await readD1EuropeanPublicResultsDatasetStatus(env.DB);
 
   // Public health exposes only aggregate G3 archive-import progress. Owner
   // identifiers and the serialized D1 import plan are never returned.
@@ -506,6 +511,74 @@ export default defineHandler(async (event) => {
       }
     } catch {
       globalPropLineOddsScheduler = { status: "unavailable" };
+    }
+  }
+
+  // EUROPA-only PropLine scheduler health. Expose aggregate counters only.
+  let europePropLineOddsScheduler: Record<string, unknown> = {
+    status: "not_run",
+  };
+  if (env.DB) {
+    try {
+      const activeOwners = await env.DB.prepare(
+        "SELECT id FROM app_users WHERE disabled=0 ORDER BY id ASC LIMIT 2",
+      ).all<{ id: string }>();
+      const owners = activeOwners.results ?? [];
+      if (owners.length !== 1 || !owners[0]?.id) {
+        europePropLineOddsScheduler = {
+          status: "skipped",
+          reason: owners.length === 0 ? "no_active_owner" : "single_owner_safety_guard",
+          active_owners_seen: owners.length,
+        };
+      } else {
+        const dataset = "propline_europe_odds_scheduler_v1:" + owners[0].id;
+        const row = await env.DB.prepare(
+          "SELECT last_id,status,updated_at,imported_rows,expected_rows FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+        ).bind(dataset).first<{
+          last_id: string | null;
+          status: string;
+          updated_at: string | null;
+          imported_rows: number;
+          expected_rows: number;
+        }>();
+        let state: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(String(row?.last_id ?? "{}"));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            state = parsed as Record<string, unknown>;
+          }
+        } catch {
+          state = {};
+        }
+        europePropLineOddsScheduler = {
+          status: String(row?.status ?? "not_run"),
+          slot: Number(state["slot"] ?? 0),
+          cursor: Number(state["cursor"] ?? 0),
+          total_scopes: Number(state["total_scopes"] ?? 0),
+          scopes_queried: Number(state["scopes_queried"] ?? 0),
+          matches_seen: Number(state["matches_seen"] ?? 0),
+          matches_queried: Number(state["matches_queried"] ?? 0),
+          requests: Number(state["requests"] ?? 0),
+          quotes_saved: Number(state["quotes_saved"] ?? row?.imported_rows ?? 0),
+          provider_fixtures: Number(state["provider_fixtures"] ?? 0),
+          fixtures_with_quotes: Number(state["fixtures_with_quotes"] ?? 0),
+          bookmaker_names: Array.isArray(state["bookmaker_names"])
+            ? state["bookmaker_names"].slice(0, 20)
+            : [],
+          unsupported_scopes: Array.isArray(state["unsupported_scopes"])
+            ? state["unsupported_scopes"].slice(0, 40)
+            : [],
+          provider_status: state["provider_status"] ?? null,
+          request_ceiling_per_slot: 7,
+          daily_request_ceiling: 336,
+          combined_global_daily_ceiling: 960,
+          provider_free_daily_limit: 1000,
+          error: state["error"] ?? null,
+          updated_at: row?.updated_at ?? null,
+        };
+      }
+    } catch {
+      europePropLineOddsScheduler = { status: "unavailable" };
     }
   }
 
@@ -913,6 +986,7 @@ export default defineHandler(async (event) => {
     schema_ready: schemaReady,
     databases,
     openfootball_archive: openFootballArchive,
+    european_public_results_dataset: europeanPublicResultsDataset,
     global_public_results_dataset: globalPublicResultsDataset,
     global_open_matchday: openMatchdayGlobal,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
@@ -922,6 +996,7 @@ export default defineHandler(async (event) => {
     global_g3_fivedollar_community_scheduler: globalG3FiveDollarScheduler,
     global_g3_oddspapi_scheduler: globalG3OddsHistoryScheduler,
     global_propline_odds_scheduler: globalPropLineOddsScheduler,
+    europe_propline_odds_scheduler: europePropLineOddsScheduler,
     global_footynomad_fixture_scheduler: globalFootyNomadFixtureScheduler,
     automatic_results_sync: automaticResultsSync,
     automatic_results_recent_runs: automaticResultsRecentRuns,

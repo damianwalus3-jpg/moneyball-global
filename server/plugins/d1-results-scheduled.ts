@@ -4,6 +4,7 @@ import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-res
 import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
 import { runD1GlobalPublicResultsDatasetBatch } from "../utils/d1-global-public-results-dataset";
+import { runD1EuropeanPublicResultsDatasetBatch } from "../utils/d1-european-public-results-dataset";
 import { runD1OpenMatchdayGlobalBatch } from "../utils/d1-open-matchday-global";
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3ApiFootballOddsHistoryStep } from "../utils/d1-global-apifootball-odds-history-scheduler";
@@ -12,6 +13,7 @@ import {
   runD1ScheduledGlobalG3OddsRelayStep,
 } from "../utils/d1-global-g3-oddsrelay-scheduler";
 import { runD1ScheduledGlobalPropLineOddsStep } from "../utils/d1-global-propline-scheduler";
+import { runD1ScheduledEuropeanPropLineOddsStep } from "../utils/d1-european-propline-scheduler";
 import { isGlobalFootyNomadFixtureRefreshSlot, runD1ScheduledGlobalFootyNomadFixtureStep } from "../utils/d1-global-footynomad-fixture-scheduler";
 import type { D1WorkerEnv } from "../utils/d1-auth";
 
@@ -75,6 +77,16 @@ export default definePlugin((nitroApp) => {
           console.log("[moneyball-openfootball-archive] scheduled import disabled; GLOBAL independent feeds continue");
         }
 
+        // One free, CC BY 4.0 EUROPA-only results CSV per cycle.
+        // This isolated table is read only by EUROPA archive-history queries.
+        try {
+          const europeanPublicResults = await runD1EuropeanPublicResultsDatasetBatch(event.env);
+          console.log("[moneyball-european-public-results-dataset]", JSON.stringify(europeanPublicResults));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "EUROPEAN_PUBLIC_RESULTS_IMPORT_FAILED";
+          console.error("[moneyball-european-public-results-dataset] failed", reason.slice(0, 180));
+        }
+
         // Import one bounded CC BY 4.0 results CSV. Its separate table is
         // read only by GLOBAL; it contributes no bookmaker quotes.
         try {
@@ -126,11 +138,32 @@ export default definePlugin((nitroApp) => {
           );
           console.log("[moneyball-global-footynomad-fixtures-scheduled]", JSON.stringify(fixtureProgress));
         }
-        const progress = await runD1ScheduledGlobalPropLineOddsStep(
-          event.env,
-          event.controller.scheduledTime,
-        );
-        console.log("[moneyball-global-propline-scheduled]", JSON.stringify(progress));
+        try {
+          const progress = await runD1ScheduledGlobalPropLineOddsStep(
+            event.env,
+            event.controller.scheduledTime,
+          );
+          console.log("[moneyball-global-propline-scheduled]", JSON.stringify(progress));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "GLOBAL_PROPLINE_SCHEDULE_FAILED";
+          console.error("[moneyball-global-propline-scheduled] failed", reason.slice(0, 180));
+        }
+
+        // Keep a full 250 ms gap between GLOBAL's last possible request and
+        // EUROPA's /sports catalogue request so the shared API key stays below
+        // four requests/second. One scope failing must not starve the other.
+        await new Promise(resolve => setTimeout(resolve, 250));
+
+        try {
+          const europeanProgress = await runD1ScheduledEuropeanPropLineOddsStep(
+            event.env,
+            event.controller.scheduledTime,
+          );
+          console.log("[moneyball-europe-propline-scheduled]", JSON.stringify(europeanProgress));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "EUROPE_PROPLINE_SCHEDULE_FAILED";
+          console.error("[moneyball-europe-propline-scheduled] failed", reason.slice(0, 180));
+        }
       })().catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : "GLOBAL_ODDS_SCHEDULE_FAILED";
         console.error("[moneyball-global-odds-scheduled] failed", reason.slice(0, 180));

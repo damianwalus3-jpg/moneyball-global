@@ -816,6 +816,21 @@ export default defineHandler(async (event) => {
       ));
     }
 
+    // Mark an analytical proposal as promoted only when one newly-created
+    // active coupon contains every leg in that proposal. A few matching legs
+    // spread over separate coupons do not count as a promoted package.
+    if (input.options.scanScope === "europe" && couponIds.length > 0) {
+      statements.push(db.prepare(
+        "UPDATE coupon_proposals AS cp SET status='PROMOTED',updated_at=? " +
+        "WHERE cp.owner_id=? AND cp.status='WAITING_FOR_ODDS' AND cp.target_date=? " +
+        "AND EXISTS (SELECT 1 FROM coupons c WHERE c.owner_id=cp.owner_id " +
+        "AND c.id IN (" + couponIds.map(() => "?").join(",") + ") " +
+        "AND NOT EXISTS (SELECT 1 FROM coupon_proposal_legs pl WHERE pl.owner_id=cp.owner_id " +
+        "AND pl.proposal_id=cp.id AND NOT EXISTS (SELECT 1 FROM coupon_legs cl " +
+        "WHERE cl.owner_id=c.owner_id AND cl.coupon_id=c.id AND cl.prediction_id=pl.prediction_id)))",
+      ).bind(new Date().toISOString(), user.id, targetDateKey, ...couponIds));
+    }
+
     // The receipt is deliberately the last statement. If the key already
     // exists, D1 rolls back all statements above; a retry then reads the
     // first transaction's receipt and returns its original IDs.

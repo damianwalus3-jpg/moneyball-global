@@ -173,12 +173,51 @@ export async function fetchTrackerCategorySummary(): Promise<TrackerCategorySumm
 }
 
 
+export interface CouponProposal {
+  id: string;
+  owner_id: string;
+  scan_run_id: string | null;
+  target_date: string;
+  proposal_type: "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
+  status: "WAITING_FOR_ODDS" | "PROMOTED" | "EXPIRED" | "CANCELLED";
+  target_legs: 1 | 3;
+  fingerprint: string;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+}
+
+export interface CouponProposalLeg {
+  id: string;
+  owner_id: string;
+  proposal_id: string;
+  leg_number: number;
+  prediction_id: string;
+  match_id: string;
+  market: "1X2" | "DOUBLE_CHANCE" | "GOALS";
+  selection: string;
+  raw_probability: number;
+  calibrated_probability: number;
+  home_history_matches: number;
+  away_history_matches: number;
+  model_coverage_percent: number;
+  model_version: string;
+  kickoff_at: string;
+  home_team: string;
+  away_team: string;
+  competition: string;
+  country: string;
+  created_at: string;
+}
+
 export interface CouponPageData {
   matches: TableRows["matches"][];
   predictions: TableRows["predictions"][];
   coupons: TableRows["coupons"][];
   legs: TableRows["coupon_legs"][];
   results: TableRows["match_results"][];
+  proposals?: CouponProposal[];
+  proposal_legs?: CouponProposalLeg[];
 }
 
 /** Loads only today's candidate pool plus records referenced by saved coupons.

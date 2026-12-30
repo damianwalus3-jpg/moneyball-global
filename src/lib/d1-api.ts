@@ -1399,6 +1399,52 @@ export async function getD1Session(): Promise<{ id: string; email: string } | nu
   }
 }
 
+export type D1CouponProposalType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
+
+export interface D1CouponProposalInput {
+  proposalType: D1CouponProposalType;
+  predictionIds: string[];
+}
+
+export interface D1CouponProposalWriteResult {
+  targetDate: string;
+  proposalGroupsSaved: number;
+  proposalLegsSaved: number;
+  status: "WAITING_FOR_ODDS";
+}
+
+export async function saveD1CouponProposals(
+  proposals: D1CouponProposalInput[],
+  targetDate: string,
+  scanRunId?: string | null,
+): Promise<D1CouponProposalWriteResult> {
+  if (!proposals.length) {
+    return { targetDate, proposalGroupsSaved: 0, proposalLegsSaved: 0, status: "WAITING_FOR_ODDS" };
+  }
+  const result = await d1Request<D1ApiEnvelope & {
+    target_date: string;
+    proposal_groups_saved: number;
+    proposal_legs_saved: number;
+    status: "WAITING_FOR_ODDS";
+  }>("/api/d1/coupon-proposals", {
+    method: "POST",
+    body: JSON.stringify({
+      target_date: targetDate,
+      scan_run_id: scanRunId ?? null,
+      proposals: proposals.map(proposal => ({
+        proposal_type: proposal.proposalType,
+        prediction_ids: proposal.predictionIds,
+      })),
+    }),
+  });
+  return {
+    targetDate: result.target_date,
+    proposalGroupsSaved: Number(result.proposal_groups_saved ?? 0),
+    proposalLegsSaved: Number(result.proposal_legs_saved ?? 0),
+    status: result.status,
+  };
+}
+
 export async function createD1CouponBatch(
   batches: Prediction[][],
   options: D1CouponWriteOptions,
