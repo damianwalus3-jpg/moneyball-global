@@ -1,7 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { buildEuropeanCouponProposalPlan } from "./coupon-proposal-policy";
+import { buildEuropeanCouponProposalPlan, isEuropeanWaitingForFreshQuote } from "./coupon-proposal-policy";
 
 describe("EUROPA quote-free coupon proposal planner", () => {
+  it("waits only for true missing fresh-quote rejections, not a price that fails EV", () => {
+    expect(isEuropeanWaitingForFreshQuote({
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+    })).toBe(true);
+    expect(isEuropeanWaitingForFreshQuote({
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+    })).toBe(true);
+    expect(isEuropeanWaitingForFreshQuote({
+      verdict: "ODRZUCONY",
+      rejection_reason: "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
+    })).toBe(false);
+    expect(isEuropeanWaitingForFreshQuote({
+      verdict: "WYBRANY",
+      rejection_reason: null,
+    })).toBe(false);
+  });
+
   it("keeps qualified candidates when no bookmaker price exists", () => {
     const groups = buildEuropeanCouponProposalPlan([
       { predictionId: "p1", matchId: "m1", calibratedProbability: 79 },
