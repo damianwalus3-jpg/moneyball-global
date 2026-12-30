@@ -17,6 +17,7 @@ import { hasMinimumEuropeanTeamHistory } from "../../../../src/lib/european-hist
 import { calibrateCouponLegProbability } from "../../../../src/lib/coupon-market-calibration";
 import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
 import { brusselsDayKey, addCalendarDaysToDayKey } from "../../../../src/lib/time";
+import { selectEuropeanModelTrackingPredictionIds } from "../../../../src/lib/coupon-proposal-policy";
 import type { Match, Prediction } from "../../../../src/lib/types";
 
 type ProposalType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
@@ -282,15 +283,16 @@ export default defineHandler(async (event) => {
       const existingPredictionIds = new Set(
         (existingPredictionRows.results ?? []).map(row => String(row.prediction_id)),
       );
-      const selectedThisRequest = new Set<string>();
-      const newGroups = verifiedGroups.filter(group => {
-        const predictionId = group.input.prediction_ids[0];
-        if (!predictionId || existingPredictionIds.has(predictionId) || selectedThisRequest.has(predictionId)) return false;
-        selectedThisRequest.add(predictionId);
-        return true;
-      });
-      const remainingDailySlots = Math.max(0, 3 - existingPredictionIds.size);
-      verifiedGroups.splice(0, verifiedGroups.length, ...newGroups.slice(0, remainingDailySlots));
+      const selectedPredictionIds = new Set(selectEuropeanModelTrackingPredictionIds(
+        verifiedGroups.map(group => group.input.prediction_ids[0] ?? ""),
+        [...existingPredictionIds],
+        3,
+      ));
+      verifiedGroups.splice(
+        0,
+        verifiedGroups.length,
+        ...verifiedGroups.filter(group => selectedPredictionIds.has(group.input.prediction_ids[0] ?? "")),
+      );
       if (!verifiedGroups.length) {
         return jsonResponse({
           ok: true,
