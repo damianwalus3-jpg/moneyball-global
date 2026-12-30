@@ -581,6 +581,45 @@ describe("shared European archive history integration", () => {
     ]);
   });
 
+  it("passes stable API-Football team IDs through the bounded per-target fallback query", async () => {
+    let capturedSql = "";
+    let capturedBindings: unknown[] = [];
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            return { sql, values };
+          },
+        };
+      },
+      async batch(statements: Array<{ sql: string; values: unknown[] }>) {
+        capturedSql = statements[0]?.sql ?? "";
+        capturedBindings = statements[0]?.values ?? [];
+        return statements.map(() => ({ results: [], success: true }));
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await readD1EuropeanArchiveHistoryPerTarget(db, [{
+      fixture_id: 901,
+      country: "Belgium",
+      home_team: "Lommel United",
+      away_team: "Club Brugge",
+      kickoff_at: "2026-12-16T19:00:00.000Z",
+      home_team_provider_id: 12345,
+      away_team_provider_id: 67890,
+    }]);
+
+    expect(capturedSql).toContain("t.home_team_provider_id");
+    expect(capturedSql).toContain("f.home_team_id=t.home_team_provider_id");
+    const payload = JSON.parse(String(capturedBindings[0])) as Array<Record<string, unknown>>;
+    expect(payload[0]).toMatchObject({
+      fixture_id: 901,
+      home_team_provider_id: 12345,
+      away_team_provider_id: 67890,
+    });
+    expect(result.get(901)).toEqual([]);
+  });
+
   it("classifies D1 resource-window overloads without exposing target fixture IDs or retrying", async () => {
     let batchCalls = 0;
     const db = {
