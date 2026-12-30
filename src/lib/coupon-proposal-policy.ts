@@ -11,6 +11,22 @@ export interface EuropeanCouponProposalGroup {
   predictionIds: string[];
 }
 
+const EUROPEAN_MISSING_QUOTE_REASONS = new Set([
+  "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+  "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+]);
+
+/** Retain only rows rejected for a missing fresh exact-market price.
+ * A fresh quote with EV below +3% is a value failure, not a missing-odds case.
+ */
+export function isEuropeanWaitingForFreshQuote(candidate: {
+  verdict?: unknown;
+  rejection_reason?: unknown;
+}): boolean {
+  return candidate.verdict === "ODRZUCONY" &&
+    EUROPEAN_MISSING_QUOTE_REASONS.has(String(candidate.rejection_reason ?? ""));
+}
+
 function bestDistinctCandidates(
   candidates: readonly EuropeanCouponProposalCandidate[],
   minimumProbability: number,
