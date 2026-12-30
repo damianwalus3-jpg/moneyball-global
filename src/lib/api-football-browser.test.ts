@@ -1010,6 +1010,84 @@ describe("browser-direct API-Football full daily scan transport", () => {
     ]);
   });
 
+  it("discovers available team seasons when the upcoming fixture omits its season", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const homeId = 2010;
+    const awayId = 3010;
+    const target = fixture(10, "England", "Premier League", "Arsenal", "Chelsea");
+    delete (target["league"] as Record<string, unknown>)["season"];
+
+    const homeRecent = teamHistoryMatch(
+      7100, "England", "Premier League", "League",
+      "Arsenal", "Recent Home Opponent", homeId, 8100,
+      "2026-12-10T18:00:00+00:00", 39, 2026,
+    );
+    const awayRecent = teamHistoryMatch(
+      7101, "England", "Premier League", "League",
+      "Recent Away Opponent", "Chelsea", 8101, awayId,
+      "2026-12-10T18:00:00+00:00", 39, 2026,
+    );
+    const home2025 = Array.from({ length: 9 }, (_, index) =>
+      teamHistoryMatch(
+        7200 + index, "England", "Premier League", "League",
+        "Arsenal", "Home Opponent " + index, homeId, 8200 + index,
+        "2025-04-" + String(10 + index).padStart(2, "0") + "T18:00:00+00:00", 39, 2025,
+      ));
+    const away2025 = Array.from({ length: 9 }, (_, index) =>
+      teamHistoryMatch(
+        7300 + index, "England", "Premier League", "League",
+        "Away Opponent " + index, "Chelsea", 8300 + index, awayId,
+        "2025-04-" + String(10 + index).padStart(2, "0") + "T18:00:00+00:00", 39, 2025,
+      ));
+
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [target], paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [leagueEntry(39, "Premier League", "England", "League", true)],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(100, 100))
+      .mockResolvedValueOnce(response({ errors: [], response: [homeRecent] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [2024, 2025, 2026] }))
+      .mockResolvedValueOnce(response({ errors: [], response: home2025 }))
+      .mockResolvedValueOnce(response({ errors: [], response: [awayRecent] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [2024, 2025, 2026] }))
+      .mockResolvedValueOnce(response({ errors: [], response: away2025 }))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10))
+      .mockResolvedValueOnce(response({ errors: [], response: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
+
+    const historyUrls = fetchMock.mock.calls.map(([url]) => String(url))
+      .filter(url => url.includes("/fixtures?team=") || url.includes("/teams/seasons?team="));
+    expect(historyUrls).toHaveLength(6);
+    expect(historyUrls).toContain(expect.stringContaining("/teams/seasons?team=2010"));
+    expect(historyUrls).toContain(expect.stringContaining("/teams/seasons?team=3010"));
+    expect(historyUrls.some(url => url.includes("season=2025&from=2025-01-01"))).toBe(true);
+    expect(historyUrls.some(url => url.includes("season=2024&from=2025-01-01"))).toBe(false);
+    expect(result.api_football_history_stats).toMatchObject({
+      teams_total: 2,
+      teams_requested: 2,
+      requests_made: 6,
+      teams_pending: 0,
+      cached_teams: 0,
+      teams_with_minimum_history: 2,
+      teams_with_short_history: 0,
+      history_ready: true,
+      complete: true,
+    });
+    const homeRows = result.api_football_history?.filter(row => row["team_id"] === String(homeId)) ?? [];
+    const awayRows = result.api_football_history?.filter(row => row["team_id"] === String(awayId)) ?? [];
+    expect(homeRows).toHaveLength(10);
+    expect(awayRows).toHaveLength(10);
+    expect(new Set(homeRows.map(row => String(row["external_id"]))).size).toBe(10);
+    expect(new Set(awayRows.map(row => String(row["external_id"]))).size).toBe(10);
+    expect(JSON.stringify(result)).not.toContain(KEY);
+  });
+
   it("uses persistent D1 history by default without requesting per-team match history", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
