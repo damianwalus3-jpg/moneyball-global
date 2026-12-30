@@ -107,8 +107,11 @@ function getModelTrackingLegOutcome(
   result: MatchResult | undefined,
 ): "won" | "lost" | null {
   if (!result?.verified) return null;
-  const home = Number(result.home_goals ?? result.home_score);
-  const away = Number(result.away_goals ?? result.away_score);
+  const homeValue = result.home_goals ?? result.home_score;
+  const awayValue = result.away_goals ?? result.away_score;
+  if (homeValue == null || awayValue == null) return null;
+  const home = Number(homeValue);
+  const away = Number(awayValue);
   if (!Number.isSafeInteger(home) || !Number.isSafeInteger(away) || home < 0 || away < 0) return null;
   return leg.market === "GOALS"
     ? settleGoalsPick(leg.selection as Selection, home, away)
