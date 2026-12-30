@@ -86,6 +86,19 @@ function couponSelection(market: unknown, selection: unknown) {
   return formatCouponSelection(market, selection);
 }
 
+function whenProposalKickoff(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Godzina nieznana"
+    : date.toLocaleString("pl-BE", {
+        timeZone: "Europe/Brussels",
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+}
+
 function Kupony() {
   const { couponType: navigationCouponType, couponDate: navigationCouponDate } = Route.useSearch();
   const client = useQueryClient();
@@ -101,6 +114,8 @@ function Kupony() {
   const allCoupons = query.data?.coupons ?? [];
   const legs = query.data?.legs ?? [];
   const results = query.data?.results ?? [];
+  const proposals = query.data?.proposals ?? [];
+  const proposalLegs = query.data?.proposal_legs ?? [];
 
   const cleanCoupons = allCoupons.filter(isCouponInCleanHistory);
   const todayKey = brusselsDayKey(new Date());
@@ -427,6 +442,80 @@ function Kupony() {
           >
             {query.isFetching ? "Ponawiam…" : "Spróbuj ponownie"}
           </Button>
+        </section>
+      )}
+
+      {!query.isPending && !query.isError && (
+        <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Propozycje kuponów oczekujące na kurs">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="eyebrow text-primary">EUROPA · analiza bez kursów</div>
+              <h2 className="mt-1 font-display text-xl font-bold">Propozycje oczekujące na kurs</h2>
+              <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
+                Te typy nie znikają, gdy dostawca nie zwróci ceny. To propozycje analityczne, a nie aktywne kupony:
+                nie mają kursu, EV, stawki ani potencjalnej wypłaty i nie zmieniają bankrolla.
+              </p>
+            </div>
+            <Badge variant={proposals.length ? "secondary" : "outline"}>
+              {proposals.length} propozycji
+            </Badge>
+          </div>
+          {proposals.length === 0 ? (
+            <EmptyState
+              icon={Ticket}
+              title="Brak propozycji oczekujących na kurs"
+              description="Po skanie EUROPA pojawią się tu typy spełniające P po kalibracji, historię 10/10 dla obu drużyn i pokrycie modelu minimum 55% — niezależnie od dostępności kursu."
+            />
+          ) : (
+            <div className="grid gap-3">
+              {proposals.map((proposal) => {
+                const legsForProposal = proposalLegs
+                  .filter((leg) => leg.proposal_id === proposal.id)
+                  .sort((left, right) => left.leg_number - right.leg_number);
+                const typeLabel = proposal.proposal_type === "JACKPOT"
+                  ? "JACKPOT PRIME · propozycja"
+                  : proposal.proposal_type === "TADZIA"
+                    ? "TADZIA · propozycja"
+                    : proposal.proposal_type === "MEGA"
+                      ? "MEGA · propozycja"
+                      : "MAIN · propozycja";
+                return (
+                  <article key={proposal.id} className="rounded-xl border border-border bg-background/60 p-3 sm:p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold">{typeLabel}</div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          {proposal.target_date} · {legsForProposal.length}/{proposal.target_legs} zdarzeń · ważna do {new Date(proposal.expires_at).toLocaleString("pl-BE", { timeZone: "Europe/Brussels" })}
+                        </div>
+                      </div>
+                      <Badge variant="outline">OCZEKUJE NA KURS</Badge>
+                    </div>
+                    <div className="mt-3 grid gap-2">
+                      {legsForProposal.map((leg) => (
+                        <div key={leg.id} className="rounded-lg border border-border/80 bg-background p-3">
+                          <div className="text-sm font-semibold">
+                            {leg.home_team} – {leg.away_team}
+                          </div>
+                          <div className="mt-1 text-xs text-muted-foreground">
+                            {leg.competition} · {whenProposalKickoff(leg.kickoff_at)} · {couponMarketLabel(leg.market)} · {couponSelection(leg.market, leg.selection)}
+                          </div>
+                          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                            <span>P modelu <strong>{Number(leg.raw_probability).toFixed(1)}%</strong></span>
+                            <span>P po kalibracji <strong>{Number(leg.calibrated_probability).toFixed(1)}%</strong></span>
+                            <span>Historia <strong>{leg.home_history_matches}/10 · {leg.away_history_matches}/10</strong></span>
+                            <span>Pokrycie <strong>{Number(leg.model_coverage_percent).toFixed(0)}%</strong></span>
+                          </div>
+                          <div className="mt-2 text-[11px] text-muted-foreground">
+                            Kurs: brak potwierdzonej oferty · EV i wypłata nie są obliczane
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 
