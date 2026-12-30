@@ -828,7 +828,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     saveBrowserApiFootballKey(KEY);
     const homeId = 2810;
     const awayId = 3810;
-    const old = Date.now() - 2 * 60 * 60 * 1000;
+    const old = Date.now() - 7 * 60 * 60 * 1000;
     const makeRows = (teamId: number, team: string, count: number) => Array.from({ length: count }, (_, index) => ({
       external_id: String(8400 + teamId + index),
       team_id: String(teamId),
