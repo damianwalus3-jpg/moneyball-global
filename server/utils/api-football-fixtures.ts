@@ -10,6 +10,8 @@ export interface ApiFootballDailyFixture {
   gender: "men";
   home_team: string;
   away_team: string;
+  home_team_provider_id?: number | null;
+  away_team_provider_id?: number | null;
   kickoff_at: string;
   kickoff_date: string;
   status: string;
@@ -78,6 +80,12 @@ export function mapApiFootballFixtures(
       gender: "men",
       home_team: homeName,
       away_team: awayName,
+      ...(Number.isSafeInteger(Number(home?.["id"])) && Number(home?.["id"]) > 0
+        ? { home_team_provider_id: Number(home?.["id"]) }
+        : {}),
+      ...(Number.isSafeInteger(Number(away?.["id"])) && Number(away?.["id"]) > 0
+        ? { away_team_provider_id: Number(away?.["id"]) }
+        : {}),
       kickoff_at: kickoff.toISOString(),
       kickoff_date: kickoffDate,
       status,

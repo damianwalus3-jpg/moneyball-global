@@ -80,6 +80,38 @@ describe("API-Football daily European fixture mapping", () => {
     expect(rows.map(row => row.external_id)).toEqual(["205", "206"]);
   });
 
+  it("preserves stable API-Football home and away team IDs for history lookup", () => {
+    const raw = makeFixture(901, "Belgium", "Challenger Pro League", {
+      home: "Lommel SK",
+      away: "Club Brugge",
+    });
+    const teams = raw["teams"] as Record<string, Record<string, unknown>>;
+    teams["home"] = { id: 12345, name: "Lommel SK" };
+    teams["away"] = { id: 98765, name: "Club Brugge" };
+    const [mapped] = mapApiFootballFixtures([raw], "2026-12-16");
+    expect(mapped).toMatchObject({
+      external_id: "901",
+      home_team_provider_id: 12345,
+      away_team_provider_id: 98765,
+    });
+  });
+
+  it("preserves stable API-Football home and away team IDs for history lookup", () => {
+    const raw = makeFixture(901, "Belgium", "Challenger Pro League", {
+      home: "Lommel SK",
+      away: "Club Brugge",
+    });
+    const teams = raw["teams"] as Record<string, Record<string, unknown>>;
+    teams["home"] = { id: 12345, name: "Lommel SK" };
+    teams["away"] = { id: 98765, name: "Club Brugge" };
+    const [mapped] = mapApiFootballFixtures([raw], "2026-12-16");
+    expect(mapped).toMatchObject({
+      external_id: "901",
+      home_team_provider_id: 12345,
+      away_team_provider_id: 98765,
+    });
+  });
+
   it("maps provider status and keeps the stable API fixture ID", () => {
     const rows = mapApiFootballFixtures([
       makeFixture(11, "Belgium", "Jupiler Pro League", { status: "NS" }),

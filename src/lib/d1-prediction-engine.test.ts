@@ -551,6 +551,47 @@ describe("D1 Poisson prediction engine", () => {
     expect(summarizeTeamForm(aliasRows, "United").matches).toBe(0);
   });
 
+  it("uses exact API-Football team IDs to match historic club aliases without relaxing public name matching", () => {
+    const rows: HistoricalMatchRow[] = [
+      {
+        id: "api-alias",
+        home_team: "Lommel SK",
+        away_team: "Club Brugge",
+        country: "Belgium",
+        competition: "Challenger Pro League",
+        kickoff_at: "2026-12-02T18:00:00.000Z",
+        home_score: 2,
+        away_score: 1,
+        source_type: "EUROPEAN_ARCHIVE",
+        home_team_provider_id: 12345,
+        away_team_provider_id: 98765,
+      },
+      {
+        id: "api-conflicting-name",
+        home_team: "Lommel United",
+        away_team: "Royal Antwerp",
+        country: "Belgium",
+        competition: "Challenger Pro League",
+        kickoff_at: "2026-12-01T18:00:00.000Z",
+        home_score: 1,
+        away_score: 0,
+        source_type: "EUROPEAN_ARCHIVE",
+        home_team_provider_id: 54321,
+      },
+    ];
+    const byExactProviderId = summarizeTeamForm(
+      rows, "Lommel United", "2026-12-30T18:00:00.000Z", undefined, "Belgium", 80, undefined, 12345,
+    );
+    expect(byExactProviderId.matches).toBe(1);
+    expect(byExactProviderId.recent_matches[0]?.source_match_id).toBe("api-alias");
+
+    const withoutProviderId = summarizeTeamForm(
+      rows, "Lommel United", "2026-12-30T18:00:00.000Z", undefined, "Belgium", 80,
+    );
+    expect(withoutProviderId.matches).toBe(1);
+    expect(withoutProviderId.recent_matches[0]?.source_match_id).toBe("api-conflicting-name");
+  });
+
   it("does not mix archive form from another country when club names are identical", () => {
     const rows: HistoricalMatchRow[] = [
       {

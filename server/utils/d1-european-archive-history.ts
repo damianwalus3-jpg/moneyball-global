@@ -10,6 +10,9 @@ export interface EuropeanArchiveHistoryTarget {
   kickoff_at: string | null;
   /** Exact competition label for GLOBAL same-competition history filtering. */
   competition?: string | null;
+  /** Stable API-Football team IDs; public result feeds may not have these IDs. */
+  home_team_provider_id?: number | null;
+  away_team_provider_id?: number | null;
 }
 
 export interface EuropeanArchiveHistoryRead {
@@ -144,15 +147,22 @@ function validExpectedGoals(value: unknown): number | null {
 
 /**
  * Search terms are deliberately broad enough to find conservative aliases
- * (e.g. "Metalac GM" -> "Metalac Gornji Milanovac"). The final team match is
- * always rechecked with teamNamesMatch before a row can influence a forecast.
+ * (e.g. "Metalac GM" -> "Metalac Gornji Milanovac"). Name matches are rechecked
+ * with teamNamesMatch; exact positive API-Football team IDs are an additional
+ * identity path restricted to API-Football archive rows and the same country.
  */
 export function buildEuropeanArchiveHistorySearchPlan(
   targets: EuropeanArchiveHistoryTarget[],
-): { countries: string[]; search_terms: string[]; search_entries: Array<{ country: string; term: string }> } {
+): {
+  countries: string[];
+  search_terms: string[];
+  search_entries: Array<{ country: string; term: string }>;
+  identity_entries: Array<{ country: string; team_id: number }>;
+} {
   const countries = new Set<string>();
   const terms = new Set<string>();
   const entries = new Map<string, { country: string; term: string }>();
+  const identityEntries = new Map<string, { country: string; team_id: number }>();
 
   for (const target of targets) {
     const rawCountry = validString(target.country);
@@ -169,6 +179,12 @@ export function buildEuropeanArchiveHistorySearchPlan(
     if (genericCountry && !approvedGlobalCup) continue;
     const country = canonicalArchiveCountry(rawCountry);
     countries.add(country);
+    for (const providerTeamId of [target.home_team_provider_id, target.away_team_provider_id]) {
+      const teamId = Number(providerTeamId);
+      if (Number.isSafeInteger(teamId) && teamId > 0) {
+        identityEntries.set(country.toLowerCase() + "|" + teamId, { country, team_id: teamId });
+      }
+    }
 
     for (const teamName of [target.home_team, target.away_team]) {
       for (const token of new Set(buildEuropeanArchiveTeamSearchVariants(teamName).flat())) {
@@ -183,6 +199,7 @@ export function buildEuropeanArchiveHistorySearchPlan(
     countries: [...countries].sort((a, b) => a.localeCompare(b)),
     search_terms: [...terms].sort((a, b) => a.localeCompare(b)),
     search_entries: [...entries.values()].sort((a, b) => a.country.localeCompare(b.country) || a.term.localeCompare(b.term)),
+    identity_entries: [...identityEntries.values()].sort((a, b) => a.country.localeCompare(b.country) || a.team_id - b.team_id),
   };
 }
 
@@ -198,6 +215,7 @@ function archiveHistorySql(
     ? " UNION ALL " +
       "SELECT -3000000000000-p.id AS fixture_id,-3000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country IN (" + countryPlaceholders + ") " +
@@ -214,6 +232,7 @@ function archiveHistorySql(
     ? " UNION ALL " +
       "SELECT -1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country IN (" + countryPlaceholders + ") " +
@@ -228,6 +247,7 @@ function archiveHistorySql(
       " UNION ALL " +
       "SELECT -2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country," +
       "o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx " +
       "WHERE o.season>=2024 AND o.country IN (" + countryPlaceholders + ") " +
@@ -249,6 +269,7 @@ function archiveHistorySql(
     "WITH eligible AS (" +
       "SELECT f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
+      "f.source AS fixture_source,f.home_team_id AS home_team_provider_id,f.away_team_id AS away_team_provider_id," +
       "xg.home_expected_goals,xg.away_expected_goals " +
       "FROM mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_league_idx " +
       "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
@@ -259,25 +280,32 @@ function archiveHistorySql(
       "AND f.kickoff_at>=? AND f.kickoff_at<? " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
-      "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
+      "AND (EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
         "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(s.country) " +
         "AND (instr(lower(f.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
         "OR instr(f.home_team,json_extract(search_entry.value,'$.term'))>0 " +
         "OR instr(lower(f.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
-        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0))" +
+        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0)) " +
+        "OR (f.source='API-Football' AND EXISTS (SELECT 1 FROM json_each(?) AS identity_entry " +
+          "WHERE lower(json_extract(identity_entry.value,'$.country'))=lower(s.country) " +
+          "AND (CAST(json_extract(identity_entry.value,'$.team_id') AS INTEGER)=f.home_team_id " +
+          "OR CAST(json_extract(identity_entry.value,'$.team_id') AS INTEGER)=f.away_team_id))))" +
       publicResults +
     "), appearances AS (" +
       "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
-      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
+      "fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+       "home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
       "UNION ALL " +
       "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
-      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
+      "fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+       "home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
     "), ranked AS (" +
       "SELECT *,ROW_NUMBER() OVER (PARTITION BY country,tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
       "FROM appearances" +
     ") " +
     "SELECT DISTINCT fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
-      "home_team,away_team,fulltime_home,fulltime_away,home_expected_goals,away_expected_goals " +
+      "home_team,away_team,fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+       "home_expected_goals,away_expected_goals " +
     "FROM ranked WHERE team_rank<=" + safeMaxMatches + " " +
     "ORDER BY kickoff_at DESC,fixture_id DESC"
   );
@@ -301,6 +329,7 @@ function archiveHistoryTargetsSql(
     ? " UNION ALL " +
       "SELECT t.target_id,-3000000000000-p.id AS fixture_id,-3000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country=t.target_country AND p.kickoff_at>=? " +
@@ -317,6 +346,7 @@ function archiveHistoryTargetsSql(
     ? " UNION ALL " +
       "SELECT t.target_id,-1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country=t.target_country AND lower(trim(p.country))<>'egypt' " +
@@ -331,6 +361,7 @@ function archiveHistoryTargetsSql(
       " UNION ALL " +
       "SELECT t.target_id,-2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country," +
       "o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away," +
+      "NULL AS fixture_source,NULL AS home_team_provider_id,NULL AS away_team_provider_id," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx " +
       "WHERE o.season>=2024 AND o.country=t.target_country AND lower(trim(o.country))<>'egypt' " +
@@ -353,11 +384,14 @@ function archiveHistoryTargetsSql(
       "SELECT CAST(json_extract(t.value,'$.fixture_id') AS INTEGER) AS target_id," +
       "json_extract(t.value,'$.country') AS target_country," +
       "json_extract(t.value,'$.kickoff_at') AS target_kickoff_at," +
-      "json_extract(t.value,'$.search_entries') AS search_entries " +
+      "json_extract(t.value,'$.search_entries') AS search_entries," +
+       "CAST(json_extract(t.value,'$.home_team_provider_id') AS INTEGER) AS home_team_provider_id," +
+       "CAST(json_extract(t.value,'$.away_team_provider_id') AS INTEGER) AS away_team_provider_id " +
       "FROM json_each(?) AS t" +
     "), eligible AS (" +
       "SELECT t.target_id,f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
+      "f.source AS fixture_source,f.home_team_id AS home_team_provider_id,f.away_team_id AS away_team_provider_id," +
       "xg.home_expected_goals,xg.away_expected_goals " +
       "FROM targets t " +
       "CROSS JOIN mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_league_idx " +
@@ -369,25 +403,32 @@ function archiveHistoryTargetsSql(
       "AND f.kickoff_at>=? AND f.kickoff_at<t.target_kickoff_at " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
-      "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
+      "AND (EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
         "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(s.country) " +
         "AND (instr(lower(f.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
         "OR instr(f.home_team,json_extract(search_entry.value,'$.term'))>0 " +
         "OR instr(lower(f.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
-        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0))" +
+        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0)) " +
+        "OR (f.source='API-Football' AND ((t.home_team_provider_id>0 AND " +
+          "(f.home_team_id=t.home_team_provider_id OR f.away_team_id=t.home_team_provider_id)) " +
+        "OR (t.away_team_provider_id>0 AND " +
+          "(f.home_team_id=t.away_team_provider_id OR f.away_team_id=t.away_team_provider_id)))))" +
       publicResults +
     "), appearances AS (" +
       "SELECT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
-      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
+      "fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+       "home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
       "UNION ALL " +
       "SELECT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
-      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
+      "fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+       "home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
     "), ranked AS (" +
       "SELECT *,ROW_NUMBER() OVER (PARTITION BY target_id,country,tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
       "FROM appearances" +
     ") " +
     "SELECT DISTINCT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
-      "home_team,away_team,fulltime_home,fulltime_away,home_expected_goals,away_expected_goals " +
+      "home_team,away_team,fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+       "home_expected_goals,away_expected_goals " +
     "FROM ranked WHERE team_rank<=" + safeMaxMatches + " " +
     "ORDER BY target_id,kickoff_at DESC,fixture_id DESC"
   );
@@ -424,6 +465,14 @@ function parseArchiveHistoryRow(
     id: sourceType + ":" + fixtureId,
     home_team: homeTeam,
     away_team: awayTeam,
+    ...(String(value["fixture_source"] ?? "") === "API-Football" &&
+        Number.isSafeInteger(Number(value["home_team_provider_id"])) && Number(value["home_team_provider_id"]) > 0
+      ? { home_team_provider_id: Number(value["home_team_provider_id"]) }
+      : {}),
+    ...(String(value["fixture_source"] ?? "") === "API-Football" &&
+        Number.isSafeInteger(Number(value["away_team_provider_id"])) && Number(value["away_team_provider_id"]) > 0
+      ? { away_team_provider_id: Number(value["away_team_provider_id"]) }
+      : {}),
     competition,
     country: validString(value["country"]),
     league_id: Number.isSafeInteger(Number(value["league_id"])) ? Number(value["league_id"]) : null,
@@ -559,17 +608,23 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
       country: string;
       kickoff_at: string;
       search_entries: Array<{ country: string; term: string }>;
+      home_team_provider_id: number | null;
+      away_team_provider_id: number | null;
     }> = [];
 
     for (const target of targetBatch) {
       const plan = buildEuropeanArchiveHistorySearchPlan([target]);
       const cutoff = Date.parse(String(target.kickoff_at ?? ""));
-      if (!plan.countries.length || !plan.search_entries.length || !Number.isFinite(cutoff)) continue;
+      if (!plan.countries.length || (!plan.search_entries.length && !plan.identity_entries.length) || !Number.isFinite(cutoff)) continue;
       payload.push({
         fixture_id: target.fixture_id,
         country: plan.countries[0]!,
         kickoff_at: new Date(cutoff).toISOString(),
         search_entries: plan.search_entries,
+        home_team_provider_id: Number.isSafeInteger(target.home_team_provider_id) && Number(target.home_team_provider_id) > 0
+          ? Number(target.home_team_provider_id) : null,
+        away_team_provider_id: Number.isSafeInteger(target.away_team_provider_id) && Number(target.away_team_provider_id) > 0
+          ? Number(target.away_team_provider_id) : null,
       });
     }
     if (!payload.length) continue;
@@ -650,7 +705,7 @@ export async function readD1EuropeanArchiveHistory(
     history_start_date: historyStartDate,
     max_matches_per_team: Number.isSafeInteger(maxMatchesPerTeam) ? Math.max(1, Math.min(80, maxMatchesPerTeam)) : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
   };
-  if (!plan.countries.length || !plan.search_entries.length) return empty;
+  if (!plan.countries.length || (!plan.search_entries.length && !plan.identity_entries.length)) return empty;
 
   const kickoffs = targets
     .map((target) => Date.parse(String(target.kickoff_at ?? "")))
@@ -662,7 +717,9 @@ export async function readD1EuropeanArchiveHistory(
   const before = new Date(latestKickoff).toISOString();
   const includeGlobalPublicResults = sourceType === "GLOBAL_ARCHIVE";
   const includeEuropeanPublicResults = sourceType === "EUROPEAN_ARCHIVE";
-  const historyBindings: Array<string | number | null> = [...plan.countries, from, before, JSON.stringify(plan.search_entries)];
+  const historyBindings: Array<string | number | null> = [
+    ...plan.countries, from, before, JSON.stringify(plan.search_entries), JSON.stringify(plan.identity_entries),
+  ];
   if (includeGlobalPublicResults) {
     historyBindings.push(
       ...plan.countries, from, before, JSON.stringify(plan.search_entries),

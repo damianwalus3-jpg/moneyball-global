@@ -11,6 +11,7 @@ import {
   parseEuropeanArchiveFixtureStatistics,
   EUROPEAN_ARCHIVE_CRON,
   EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN,
+  EUROPEAN_ARCHIVE_CATALOG_ORDER,
   EUROPEAN_ARCHIVE_SEASON_IMPORT_ORDER,
   EUROPEAN_ARCHIVE_STANDINGS_IMPORT_ORDER,
 } from "./d1-european-season-archive";
@@ -78,6 +79,9 @@ describe("European league season archive parsing", () => {
     expect(EUROPEAN_ARCHIVE_CRON).toBe("5,20,35,50 * * * *");
     expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN).toBe(5);
     expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN * 4 * 24).toBe(480);
+  });
+  it("prioritizes newest catalog season before older catalog backlog", () => {
+    expect(EUROPEAN_ARCHIVE_CATALOG_ORDER).toBe("season DESC");
   });
   it("prioritizes current and newest league seasons before older archive backlog", () => {
     expect(EUROPEAN_ARCHIVE_SEASON_IMPORT_ORDER).toBe("is_current DESC,season DESC,COALESCE(last_synced_at,''),league_id");
