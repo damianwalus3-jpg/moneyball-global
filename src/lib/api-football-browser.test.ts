@@ -634,7 +634,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     expect(result.api_football_odds).toHaveLength(1);
     expect(result.api_football_history).toMatchObject([{ external_id: "5001", team_id: "2010", home_team: "Arsenal", away_team: "Tottenham", home_score: 2, away_score: 1 }]);
-    expect(result.api_football_history_stats).toMatchObject({ teams_total: 10, teams_requested: 2, requests_made: 4, teams_pending: 8, fixtures_received: 1, cached_teams: 0, complete: false });
+    expect(result.api_football_history_stats).toMatchObject({ teams_total: 10, teams_requested: 2, requests_made: 4, teams_pending: 9, fixtures_received: 1, cached_teams: 0, complete: false });
     expect(result.api_football_odds_pages_fetched).toBe(1);
     expect(result.api_football_odds_pages_total).toBe(1);
     expect(result.api_football_odds_complete).toBe(true);
@@ -985,20 +985,22 @@ describe("browser-direct API-Football full daily scan transport", () => {
         teams: { home: { id: 2010, name: "Arsenal" }, away: { id: 9000, name: "Tottenham" } },
         goals: { home: 2, away: 1 },
       }] }))
-      .mockResolvedValueOnce(response({ errors: [], response: [] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [] })) // home API season 2025
+      .mockResolvedValueOnce(response({ errors: [], response: [] })) // home API season 2024
       .mockResolvedValueOnce(response({ errors: [], response: [{
         fixture: { id: 7002, date: "2026-12-10T20:00:00+01:00", status: { short: "FT" } },
         league: { id: 39, season: 2026, name: "Premier League", country: "England", type: "League" },
         teams: { home: { id: 9001, name: "Tottenham" }, away: { id: 3010, name: "Chelsea" } },
         goals: { home: 0, away: 1 },
       }] }))
-      .mockResolvedValueOnce(response({ errors: [], response: [] }))
+      .mockResolvedValueOnce(response({ errors: [], response: [] })) // away API season 2025
+      .mockResolvedValueOnce(response({ errors: [], response: [] })) // away API season 2024
       .mockResolvedValueOnce(response({ errors: [], response: [], paging: { current: 1, total: 1 } }));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
 
-    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(fetchMock).toHaveBeenCalledTimes(10);
     expect(result.api_football_account?.requests_per_minute_remaining).toBeNull();
     expect(result.api_football_scan_scope).toBe("europe");
     expect(result.api_football_history).toMatchObject([
@@ -1006,13 +1008,15 @@ describe("browser-direct API-Football full daily scan transport", () => {
       { external_id: "7002", team_id: "3010", home_team: "Tottenham", away_team: "Chelsea", home_score: 0, away_score: 1 },
     ]);
     expect(result.api_football_history_stats).toMatchObject({
-      teams_total: 2, teams_requested: 2, requests_made: 4, fixtures_received: 2, cached_teams: 0, complete: true,
+      teams_total: 2, teams_requested: 2, requests_made: 6, fixtures_received: 2, cached_teams: 0, complete: true,
     });
     expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=99");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2010&season=2025");
-    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3010&last=99");
-    expect(String(fetchMock.mock.calls[6]?.[0])).toContain("/fixtures?team=3010&season=2025");
-    // All supported seasons from 2025 onward were checked. The terminal short
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2010&season=2025&from=2025-01-01");
+    expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=2010&season=2024&from=2025-01-01");
+    expect(String(fetchMock.mock.calls[6]?.[0])).toContain("/fixtures?team=3010&last=99");
+    expect(String(fetchMock.mock.calls[7]?.[0])).toContain("/fixtures?team=3010&season=2025&from=2025-01-01");
+    expect(String(fetchMock.mock.calls[8]?.[0])).toContain("/fixtures?team=3010&season=2024&from=2025-01-01");
+    // Both provider season years are checked. The terminal short
     // sample is cached to avoid repeating billable queries, but stays below
     // the 10-match coupon gate in the model.
     expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.2010") ?? "{}"))
@@ -1080,7 +1084,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       fixtures_received: 22,
       cached_teams: 0,
       complete: true,
-      request_budget: 8,
+      request_budget: 6,
     });
     const homeIds = result.api_football_history
       ?.filter(row => row["team_id"] === String(homeId))
