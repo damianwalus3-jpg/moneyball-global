@@ -560,7 +560,7 @@ export interface OpenFootballArchiveBatchSummary {
 }
 
 /**
- * Imports up to three public JSON season files per scheduled run.
+ * Imports up to three public JSON or Football.TXT source files per scheduled run.
  * This path uses direct HTTPS from Cloudflare Workers: no API key, proxy, or user network.
  */
 export async function runD1OpenFootballArchiveBatch(
