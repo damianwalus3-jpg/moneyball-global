@@ -12,7 +12,7 @@ const austria = EUROPEAN_PUBLIC_RESULTS_LEAGUES.find(league => league.key === "a
 describe("EUROPA CC BY 4.0 public historical results", () => {
   it("uses a unique geographic-Europe senior league allow-list only", () => {
     const manifest = getEuropeanPublicResultsManifest();
-    expect(manifest.length).toBeGreaterThan(40);
+    expect(manifest).toHaveLength(68);
     expect(new Set(manifest.map(league => league.key)).size).toBe(manifest.length);
     expect(manifest.every(league => isGeographicEuropeCountry(league.country))).toBe(true);
     expect(manifest.some(league => /women|femen|female|ladies|youth|u\d{2}/i.test(
