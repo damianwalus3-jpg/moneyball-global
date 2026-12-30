@@ -36,6 +36,7 @@ import { classifyD1ApiFootballCooldownReadError, getSafeD1ApiFootballCooldownErr
 import { buildD1ScanExistingFixturesQuery } from "../../../../utils/d1-scan-fixture-query";
 import { GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN, groupUpcomingGlobalOddsFixtures } from "../../../../utils/d1-global-worker-odds-window";
 import { mapApiFootballOddsSelection } from "../../../../../src/lib/api-football-odds-mapping";
+import { getApiFootballAllMatchedFixturesStartedDiagnostic } from "../../../../utils/d1-europa-odds-diagnostic";
 
 type Fixture = {
   external_id:string; source:string; competition:string|null; country:string; gender:string;
@@ -1670,6 +1671,10 @@ export default defineHandler(async(event)=>{
         else if(imported>0)apiDiagnostic={code:"ODDS_IMPORTED",message:(globalAnalysisOnly?"GLOBAL: ":"")+"Terminarz API-Football objął "+matches.length+" meczów. Kursy dopasowano po niezmiennym ID wydarzenia; zaimportowano "+imported+" kursów.",http_status:200};
         else if(importDiagnostic.provider_fixtures===0&&browserBookmakerQueries.some(query=>query.status==="skipped_quota"))apiDiagnostic={code:"BOOKMAKER_QUERIES_SKIPPED_QUOTA",message:"Zapytania o kursy bukmacherów pominięto z powodu limitu lub braku potwierdzenia planu API-Football. Sprawdź pakiet i pozostały limit; nie ponawiaj skanu.",http_status:200};
         else if(importDiagnostic.provider_fixtures===0)apiDiagnostic={code:"NO_PREMATCH_ODDS_RETURNED",message:"Terminarz "+matches.length+" meczów został pobrany, ale API-Football nie udostępniło kursów przedmeczowych na tę datę.",http_status:200};
+        else if(getApiFootballAllMatchedFixturesStartedDiagnostic(importDiagnostic)){
+          const diagnostic=getApiFootballAllMatchedFixturesStartedDiagnostic(importDiagnostic)!;
+          apiDiagnostic={...diagnostic,http_status:200};
+        }
         else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.team_names_matched>0)apiDiagnostic={code:"FIXTURE_TIME_MISMATCH",message:"Kraj i liga pasowały, ale godzina rozpoczęcia różniła się dla "+importDiagnostic.team_names_matched+" par drużyn.",http_status:200};
         else if(importDiagnostic.matched_fixtures===0&&importDiagnostic.scope_mismatch_fixtures>0)apiDiagnostic={code:"FIXTURE_SCOPE_MISMATCH",message:"Nazwy drużyn pasowały, ale kraj lub rozgrywki dostawcy nie odpowiadały meczu w terminarzu. Takich kursów celowo nie przypisano.",http_status:200};
         else if(importDiagnostic.matched_fixtures===0)apiDiagnostic={code:"NO_FIXTURE_MATCH",message:"Kursy API-Football nie wskazywały żadnego wydarzenia z dziennego terminarza. Przykładowe pozycje API: "+importDiagnostic.unmatched_samples.join("; ")+".",http_status:200};
@@ -2336,7 +2341,7 @@ export default defineHandler(async(event)=>{
         (apiAccount?"; pakiet: "+String(apiAccount.plan??"nieznany")
           +"; subskrypcja aktywna: "+String(apiAccount.subscription_active)
           +"; zapytania dzienne pozostałe: "+String(apiAccount.requests_remaining??"n/d"):"")+
-        +(oddsProviderStats?"; zapasowe kursy OddsPapi/wielu bukmacherów: "+oddsProviderStats.status
+        (oddsProviderStats?"; zapasowe kursy OddsPapi/wielu bukmacherów: "+oddsProviderStats.status
           +"; wydarzenia dostawcy: "+oddsProviderStats.provider_fixtures
           +"; dopasowane mecze: "+oddsProviderStats.matched_fixtures
           +"; sprawdzone mecze: "+oddsProviderStats.fixtures_queried
