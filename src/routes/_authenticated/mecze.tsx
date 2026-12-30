@@ -1922,7 +1922,7 @@ async function importGlobalG3ManualCsv(){
        :<p className="mt-1 text-[11px] text-muted-foreground">Za mało prognoz development, aby dobrać parametr ECE.</p>}
       <p className="mt-1 text-[10px] text-muted-foreground">Parametr wybiera wyłącznie development; to nadal eksperyment shadow, nie produkcyjna zmiana modelu.</p>
      </div>
-    <p className="mt-2 text-[11px] leading-5 text-muted-foreground">Warunki modelu: minimum 4 wcześniejsze mecze każdej drużyny, ten sam kraj i dokładne rozgrywki, wyłącznie historia sprzed kickoffu, maksymalnie {globalG3.policy.team_history_max} ostatnich spotkań na drużynę. Publiczne archiwum nie zwiększa liczby właścicielskich celów ani nie zastępuje wyników do rozliczenia.</p>
+    <p className="mt-2 text-[11px] leading-5 text-muted-foreground">G3 benchmark kalibracyjny: minimum 4 wcześniejsze mecze każdej drużyny w tej samej próbce testowej; jest to osobny próg diagnostyki G3, a nie próg aktualnej prognozy Global Beta. Bieżąca prognoza GLOBAL wymaga 10/10 i co najmniej 55% pokrycia. Publiczne archiwum nie zwiększa liczby właścicielskich celów ani nie zastępuje wyników do rozliczenia.</p>
     <p className="mt-1 text-[11px] text-muted-foreground">Raport odświeżony: {when(globalValidationQuery.data.generated_at)} · źródła kursów historycznych: tylko zapisane wcześniej kursy właściciela.</p>
    </div>}
    <div className="mt-3 grid gap-2 sm:grid-cols-2">
