@@ -32,10 +32,14 @@ const EUROPEAN_HISTORY_CONTINUATION_KEY = "moneyball.europe.historyContinuation.
 // allowed a full refresh cycle to pass while qualified EUROPA candidates stayed unpriced.
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 15 * 60 * 1000;
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 15;
+// Increase bounded fixture-specific recovery to 30 candidates per scan;
+// provider minute/day quota checks still cap actual requests.
+const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 30;
 const MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN = 25;
 const MAX_GLOBAL_ODDS_PAGES_PER_SCAN = 10;
-const MAX_FRESH_BOOKMAKER_ODDS_AGE_MS = 6 * 60 * 60 * 1000;
+// Never use a stale six-hour-old line as a decision quote; proposal retention
+// remains available when no sufficiently fresh bookmaker quote exists.
+const MAX_FRESH_BOOKMAKER_ODDS_AGE_MS = 3 * 60 * 60 * 1000;
 const API_FOOTBALL_PREDICTION_CACHE_PREFIX = "moneyball.apiFootball.prediction.v1.";
 const API_FOOTBALL_PREDICTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_API_FOOTBALL_PREDICTIONS_PER_SCAN = 8;
