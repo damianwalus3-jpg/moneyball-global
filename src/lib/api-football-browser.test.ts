@@ -10,6 +10,7 @@ import {
   parseApiFootballQuotaStatus,
   shouldRequestGlobalTeamHistory,
   getGlobalTeamHistoryRequestIntervalMs,
+  getApiFootballRequestIntervalMs,
   isGlobalHistoryTargetFixture,
   isEligibleGlobalTeamHistoryTimestamp,
   clearBrowserApiFootballKey,
@@ -542,6 +543,11 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(calculateGlobalTeamHistoryRequestBudget(74_510, null, 110, "Pro")).toBe(100);
     expect(calculateGlobalTeamHistoryRequestBudget(74_510, null, 100, "Free")).toBe(8);
     expect(calculateGlobalTeamHistoryRequestBudget(74_510, null, 100, null)).toBe(8);
+    expect(getApiFootballRequestIntervalMs("Pro")).toBe(500);
+    expect(getApiFootballRequestIntervalMs("Ultra")).toBe(500);
+    expect(getApiFootballRequestIntervalMs("Mega")).toBe(500);
+    expect(getApiFootballRequestIntervalMs("Free")).toBe(7_500);
+    expect(getApiFootballRequestIntervalMs(null)).toBe(7_500);
     expect(getGlobalTeamHistoryRequestIntervalMs("Pro")).toBe(500);
     expect(getGlobalTeamHistoryRequestIntervalMs("Ultra")).toBe(500);
     expect(getGlobalTeamHistoryRequestIntervalMs("Mega")).toBe(500);
@@ -1091,6 +1097,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       teams_with_short_history: 1,
       history_ready: false,
       complete: true,
+      request_interval_ms: 500,
     });
     expect(result.api_football_history_stats?.short_history_samples).toEqual([
       expect.objectContaining({ team_id: String(homeId), team: "Arsenal", matches: 7 }),
