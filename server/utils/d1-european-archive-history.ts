@@ -192,14 +192,14 @@ function archiveHistorySql(
 ): string {
   const safeMaxMatches = Number.isSafeInteger(maxMatchesPerTeam) ? Math.max(1, Math.min(80, maxMatchesPerTeam)) : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM;
   const countryPlaceholders = Array.from({ length: countryCount }, () => "?").join(",");
-  const publicResults = includeEuropeanPublicResults
+  const europeanPublicResults = includeEuropeanPublicResults
     ? " UNION ALL " +
       "SELECT -3000000000000-p.id AS fixture_id,-3000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country IN (" + countryPlaceholders + ") " +
-      "AND p.kickoff_at>=? AND p.kickoff_at<? AND p.kickoff_at<? " +
+      "AND p.kickoff_at>=? AND p.kickoff_at<? " +
       "AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
       "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
         "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(p.country) " +
@@ -207,9 +207,42 @@ function archiveHistorySql(
         "OR instr(p.home_team,json_extract(search_entry.value,'$.term'))>0 " +
         "OR instr(lower(p.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
         "OR instr(p.away_team,json_extract(search_entry.value,'$.term'))>0))"
-    : includeGlobalPublicResults
-      ? "  const publicResults = includeGlobalPublicResults\n    ? \" UNION ALL \" +\n      \"SELECT -1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country,\" +\n      \"p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away,\" +\n      \"NULL AS home_expected_goals,NULL AS away_expected_goals \" +\n      \"FROM mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx \" +\n      \"WHERE p.season>=2024 AND p.country IN (\" + countryPlaceholders + \") \" +\n      \"AND lower(trim(p.country))<>'egypt' AND p.kickoff_at>=? AND p.kickoff_at<? \" +\n      \"AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL \" +\n      \"AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry \" +\n        \"WHERE lower(json_extract(search_entry.value,'$.country'))=lower(p.country) \" +\n        \"AND (instr(lower(p.home_team),lower(json_extract(search_entry.value,'$.term')))>0 \" +\n        \"OR instr(p.home_team,json_extract(search_entry.value,'$.term'))>0 \" +\n        \"OR instr(lower(p.away_team),lower(json_extract(search_entry.value,'$.term')))>0 \" +\n        \"OR instr(p.away_team,json_extract(search_entry.value,'$.term'))>0))\" +\n      \" UNION ALL \" +\n      \"SELECT -2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country,\" +\n      \"o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away,\" +\n      \"NULL AS home_expected_goals,NULL AS away_expected_goals \" +\n      \"FROM mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx \" +\n      \"WHERE o.season>=2024 AND o.country IN (\" + countryPlaceholders + \") \" +\n      \"AND lower(trim(o.country))<>'egypt' AND o.kickoff_at>=? AND o.kickoff_at<? \" +\n      \"AND o.status_short='FT' AND o.fulltime_home IS NOT NULL AND o.fulltime_away IS NOT NULL \" +\n      \"AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry \" +\n        \"WHERE lower(json_extract(search_entry.value,'$.country'))=lower(o.country) \" +\n        \"AND (instr(lower(o.home_team),lower(json_extract(search_entry.value,'$.term')))>0 \" +\n        \"OR instr(o.home_team,json_extract(search_entry.value,'$.term'))>0 \" +\n        \"OR instr(lower(o.away_team),lower(json_extract(search_entry.value,'$.term')))>0 \" +\n        \"OR instr(o.away_team,json_extract(search_entry.value,'$.term'))>0))\" +\n      \" AND NOT EXISTS (SELECT 1 FROM mb_global_public_results prior \" +\n        \"WHERE lower(trim(prior.country))=lower(trim(o.country)) \" +\n        \"AND lower(prior.home_team)=lower(o.home_team) AND lower(prior.away_team)=lower(o.away_team) \" +\n        \"AND abs(strftime('%s',prior.kickoff_at)-strftime('%s',o.kickoff_at))<=14400)\"\n    : \"\";"
-      : "";
+    : "";
+  const globalPublicResults = includeGlobalPublicResults
+    ? " UNION ALL " +
+      "SELECT -1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country," +
+      "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS home_expected_goals,NULL AS away_expected_goals " +
+      "FROM mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx " +
+      "WHERE p.season>=2024 AND p.country IN (" + countryPlaceholders + ") " +
+      "AND lower(trim(p.country))<>'egypt' AND p.kickoff_at>=? AND p.kickoff_at<? " +
+      "AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
+      "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
+        "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(p.country) " +
+        "AND (instr(lower(p.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(p.home_team,json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(p.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(p.away_team,json_extract(search_entry.value,'$.term'))>0))" +
+      " UNION ALL " +
+      "SELECT -2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country," +
+      "o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away," +
+      "NULL AS home_expected_goals,NULL AS away_expected_goals " +
+      "FROM mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx " +
+      "WHERE o.season>=2024 AND o.country IN (" + countryPlaceholders + ") " +
+      "AND lower(trim(o.country))<>'egypt' AND o.kickoff_at>=? AND o.kickoff_at<? " +
+      "AND o.status_short='FT' AND o.fulltime_home IS NOT NULL AND o.fulltime_away IS NOT NULL " +
+      "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
+        "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(o.country) " +
+        "AND (instr(lower(o.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(o.home_team,json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(o.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(o.away_team,json_extract(search_entry.value,'$.term'))>0))" +
+      " AND NOT EXISTS (SELECT 1 FROM mb_global_public_results prior " +
+        "WHERE lower(trim(prior.country))=lower(trim(o.country)) " +
+        "AND lower(prior.home_team)=lower(o.home_team) AND lower(prior.away_team)=lower(o.away_team) " +
+        "AND abs(strftime('%s',prior.kickoff_at)-strftime('%s',o.kickoff_at))<=14400)"
+    : "";
+  const publicResults = europeanPublicResults || globalPublicResults;
   return (
     "WITH eligible AS (" +
       "SELECT f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
@@ -247,6 +280,7 @@ function archiveHistorySql(
     "ORDER BY kickoff_at DESC,fixture_id DESC"
   );
 }
+
 /**
  * Target-batched archive query. Each target retains its own kickoff cutoff,
  * while one SQL statement handles up to twenty targets. This avoids hundreds
@@ -256,28 +290,62 @@ function archiveHistorySql(
 function archiveHistoryTargetsSql(
   maxMatchesPerTeam: number,
   includeGlobalPublicResults = false,
+  includeEuropeanPublicResults = false,
 ): string {
   const safeMaxMatches = Number.isSafeInteger(maxMatchesPerTeam)
     ? Math.max(1, Math.min(80, maxMatchesPerTeam))
     : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM;
-  const publicResults = includeEuropeanPublicResults
+  const europeanPublicResults = includeEuropeanPublicResults
     ? " UNION ALL " +
       "SELECT t.target_id,-3000000000000-p.id AS fixture_id,-3000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country=t.target_country AND p.kickoff_at>=? " +
-      "AND p.kickoff_at<t.target_kickoff_at AND p.kickoff_at<? " +
-      "AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
+      "AND p.kickoff_at<t.target_kickoff_at AND p.status_short='FT' " +
+      "AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
       "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
         "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(p.country) " +
         "AND (instr(lower(p.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
         "OR instr(p.home_team,json_extract(search_entry.value,'$.term'))>0 " +
         "OR instr(lower(p.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
         "OR instr(p.away_team,json_extract(search_entry.value,'$.term'))>0))"
-    : includeGlobalPublicResults
-      ? "\" UNION ALL \" +\n      \"SELECT t.target_id,-1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country,\" +\n      \"p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away,\" +\n      \"NULL AS home_expected_goals,NULL AS away_expected_goals \" +\n      \"FROM targets t CROSS JOIN mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx \" +\n      \"WHERE p.season>=2024 AND p.country=t.target_country AND lower(trim(p.country))<>'egypt' \" +\n      \"AND p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at \" +\n      \"AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL \" +\n      \"AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry \" +\n        \"WHERE lower(json_extract(search_entry.value,'$.country'))=lower(p.country) \" +\n        \"AND (instr(lower(p.home_team),lower(json_extract(search_entry.value,'$.term')))>0 \" +\n        \"OR instr(p.home_team,json_extract(search_entry.value,'$.term'))>0 \" +\n        \"OR instr(lower(p.away_team),lower(json_extract(search_entry.value,'$.term')))>0 \" +\n        \"OR instr(p.away_team,json_extract(search_entry.value,'$.term'))>0))\" +\n      \" UNION ALL \" +\n      \"SELECT t.target_id,-2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country,\" +\n      \"o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away,\" +\n      \"NULL AS home_expected_goals,NULL AS away_expected_goals \" +\n      \"FROM targets t CROSS JOIN mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx \" +\n      \"WHERE o.season>=2024 AND o.country=t.target_country AND lower(trim(o.country))<>'egypt' \" +\n      \"AND o.kickoff_at>=? AND o.kickoff_at<t.target_kickoff_at \" +\n      \"AND o.status_short='FT' AND o.fulltime_home IS NOT NULL AND o.fulltime_away IS NOT NULL \" +\n      \"AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry \" +\n        \"WHERE lower(json_extract(search_entry.value,'$.country'))=lower(o.country) \" +\n        \"AND (instr(lower(o.home_team),lower(json_extract(search_entry.value,'$.term')))>0 \" +\n        \"OR instr(o.home_team,json_extract(search_entry.value,'$.term'))>0 \" +\n        \"OR instr(lower(o.away_team),lower(json_extract(search_entry.value,'$.term')))>0 \" +\n        \"OR instr(o.away_team,json_extract(search_entry.value,'$.term'))>0))\" +\n      \" AND NOT EXISTS (SELECT 1 FROM mb_global_public_results prior \" +\n        \"WHERE lower(trim(prior.country))=lower(trim(o.country)) \" +\n        \"AND lower(prior.home_team)=lower(o.home_team) AND lower(prior.away_team)=lower(o.away_team) \" +\n        \"AND abs(strftime('%s',prior.kickoff_at)-strftime('%s',o.kickoff_at))<=14400)\""
-      : "";
+    : "";
+  const globalPublicResults = includeGlobalPublicResults
+    ? " UNION ALL " +
+      "SELECT t.target_id,-1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country," +
+      "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+      "NULL AS home_expected_goals,NULL AS away_expected_goals " +
+      "FROM targets t CROSS JOIN mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx " +
+      "WHERE p.season>=2024 AND p.country=t.target_country AND lower(trim(p.country))<>'egypt' " +
+      "AND p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at " +
+      "AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
+      "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
+        "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(p.country) " +
+        "AND (instr(lower(p.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(p.home_team,json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(p.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(p.away_team,json_extract(search_entry.value,'$.term'))>0))" +
+      " UNION ALL " +
+      "SELECT t.target_id,-2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country," +
+      "o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away," +
+      "NULL AS home_expected_goals,NULL AS away_expected_goals " +
+      "FROM targets t CROSS JOIN mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx " +
+      "WHERE o.season>=2024 AND o.country=t.target_country AND lower(trim(o.country))<>'egypt' " +
+      "AND o.kickoff_at>=? AND o.kickoff_at<t.target_kickoff_at " +
+      "AND o.status_short='FT' AND o.fulltime_home IS NOT NULL AND o.fulltime_away IS NOT NULL " +
+      "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
+        "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(o.country) " +
+        "AND (instr(lower(o.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(o.home_team,json_extract(search_entry.value,'$.term'))>0 " +
+        "OR instr(lower(o.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
+        "OR instr(o.away_team,json_extract(search_entry.value,'$.term'))>0))" +
+      " AND NOT EXISTS (SELECT 1 FROM mb_global_public_results prior " +
+        "WHERE lower(trim(prior.country))=lower(trim(o.country)) " +
+        "AND lower(prior.home_team)=lower(o.home_team) AND lower(prior.away_team)=lower(o.away_team) " +
+        "AND abs(strftime('%s',prior.kickoff_at)-strftime('%s',o.kickoff_at))<=14400)"
+    : "";
+  const publicResults = europeanPublicResults || globalPublicResults;
   return (
     "WITH targets AS (" +
       "SELECT CAST(json_extract(t.value,'$.fixture_id') AS INTEGER) AS target_id," +
@@ -322,6 +390,7 @@ function archiveHistoryTargetsSql(
     "ORDER BY target_id,kickoff_at DESC,fixture_id DESC"
   );
 }
+
 function parseArchiveHistoryRow(
   value: Record<string, unknown>,
   sourceType: SharedArchiveSourceType = "EUROPEAN_ARCHIVE",
