@@ -147,8 +147,9 @@ function validExpectedGoals(value: unknown): number | null {
 
 /**
  * Search terms are deliberately broad enough to find conservative aliases
- * (e.g. "Metalac GM" -> "Metalac Gornji Milanovac"). The final team match is
- * always rechecked with teamNamesMatch before a row can influence a forecast.
+ * (e.g. "Metalac GM" -> "Metalac Gornji Milanovac"). Name matches are rechecked
+ * with teamNamesMatch; exact positive API-Football team IDs are an additional
+ * identity path restricted to API-Football archive rows and the same country.
  */
 export function buildEuropeanArchiveHistorySearchPlan(
   targets: EuropeanArchiveHistoryTarget[],
@@ -614,7 +615,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
     for (const target of targetBatch) {
       const plan = buildEuropeanArchiveHistorySearchPlan([target]);
       const cutoff = Date.parse(String(target.kickoff_at ?? ""));
-      if (!plan.countries.length || !plan.search_entries.length || !Number.isFinite(cutoff)) continue;
+      if (!plan.countries.length || (!plan.search_entries.length && !plan.identity_entries.length) || !Number.isFinite(cutoff)) continue;
       payload.push({
         fixture_id: target.fixture_id,
         country: plan.countries[0]!,
@@ -704,7 +705,7 @@ export async function readD1EuropeanArchiveHistory(
     history_start_date: historyStartDate,
     max_matches_per_team: Number.isSafeInteger(maxMatchesPerTeam) ? Math.max(1, Math.min(80, maxMatchesPerTeam)) : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
   };
-  if (!plan.countries.length || !plan.search_entries.length) return empty;
+  if (!plan.countries.length || (!plan.search_entries.length && !plan.identity_entries.length)) return empty;
 
   const kickoffs = targets
     .map((target) => Date.parse(String(target.kickoff_at ?? "")))
