@@ -1853,7 +1853,9 @@ function nextBrusselsDayKey(day: string): string {
 
 export async function runD1DailyScan(
  scanScope:"europe"|"global"="europe",
- includeTeamHistory=false,
+ // EUROPA now supplements D1 history automatically when a browser API key
+ // is available. GLOBAL remains isolated and does not inherit this fallback.
+ includeTeamHistory=scanScope==="europe",
  forceIndependentGlobal=false,
  targetDate=brusselsDateKey(),
 ):Promise<D1ScanResult>{
