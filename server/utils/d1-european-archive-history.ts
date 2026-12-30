@@ -665,7 +665,7 @@ export async function readD1EuropeanArchiveHistory(
       ...plan.countries, from, before, JSON.stringify(plan.search_entries),
     );
   } else if (includeEuropeanPublicResults) {
-    historyBindings.push(...plan.countries, from, before, before, JSON.stringify(plan.search_entries));
+    historyBindings.push(...plan.countries, from, before, JSON.stringify(plan.search_entries));
   }
   const statement = db.prepare(archiveHistorySql(
     plan.countries.length, maxMatchesPerTeam, includeGlobalPublicResults, includeEuropeanPublicResults,
