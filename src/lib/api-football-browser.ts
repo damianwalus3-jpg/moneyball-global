@@ -319,7 +319,7 @@ export interface BrowserOddsInput {
   api_football_predictions?: ApiFootballPredictionSnapshot[];
   api_football_prediction_stats?: ApiFootballPredictionStats;
   api_football_history?: Array<Record<string, unknown>>;
-  api_football_history_stats?: { teams_total: number; teams_requested: number; requests_made: number; teams_pending: number; fixtures_received: number; cached_teams: number; complete: boolean; error?: BrowserOddsError };
+  api_football_history_stats?: { teams_total: number; teams_requested: number; requests_made: number; teams_pending: number; fixtures_received: number; cached_teams: number; teams_with_minimum_history: number; teams_with_short_history: number; short_history_samples: Array<{ team_id: string; team: string; country: string; competition: string; matches: number; next_season: number | null }>; history_ready: boolean; complete: boolean; error?: BrowserOddsError };
   api_football_bookmakers_catalog: Array<{ id: number; name: string }>;
   api_football_bookmakers_catalog_total: number;
   api_football_bookmakers_catalog_status: "fresh" | "cached" | "stale" | "unavailable" | "not_checked";
@@ -1401,6 +1401,10 @@ async function fetchRecentTeamHistory(
     teams_pending: number;
     fixtures_received: number;
     cached_teams: number;
+    teams_with_minimum_history: number;
+    teams_with_short_history: number;
+    short_history_samples: Array<{ team_id: string; team: string; country: string; competition: string; matches: number; next_season: number | null }>;
+    history_ready: boolean;
     complete: boolean;
     request_budget: number;
     request_interval_ms: number;
@@ -1480,6 +1484,9 @@ async function fetchRecentTeamHistory(
   let received = 0;
   let cached = 0;
   let requestsUsed = 0;
+  let teamsWithMinimumHistory = 0;
+  let teamsWithShortHistory = 0;
+  const shortHistorySamples: Array<{ team_id: string; team: string; country: string; competition: string; matches: number; next_season: number | null }> = [];
   let error: BrowserOddsError | undefined;
   const missing: TeamHistoryWork[] = [];
 
@@ -1505,7 +1512,24 @@ async function fetchRecentTeamHistory(
 
     if (parsedCache && (scanScope === "global" || parsedCache["complete"] === true)) {
       cached++;
-      for (const row of parsedCache["rows"] as Record<string, unknown>[]) {
+      const cachedHistoryRows = parsedCache["rows"] as Record<string, unknown>[];
+      if (cachedHistoryRows.length >= 10) {
+        teamsWithMinimumHistory++;
+      } else {
+        teamsWithShortHistory++;
+        if (shortHistorySamples.length < 50) {
+          const nextSeasonValue = Number(parsedCache["nextSeason"]);
+          shortHistorySamples.push({
+            team_id: String(lookup.teamId),
+            team: lookup.teamName,
+            country: lookup.country,
+            competition: lookup.competition,
+            matches: cachedHistoryRows.length,
+            next_season: Number.isSafeInteger(nextSeasonValue) ? nextSeasonValue : null,
+          });
+        }
+      }
+      for (const row of cachedHistoryRows) {
         const fixtureId = String(row["external_id"] ?? "");
         if (fixtureId) rows.set(fixtureId, row);
       }
@@ -1730,6 +1754,21 @@ async function fetchRecentTeamHistory(
         work.rows.size >= 10 ||
         work.nextSeason == null ||
         work.nextSeason < 2024;
+      if (work.rows.size >= 10) {
+        teamsWithMinimumHistory++;
+      } else if (complete) {
+        teamsWithShortHistory++;
+        if (shortHistorySamples.length < 50) {
+          shortHistorySamples.push({
+            team_id: String(lookup.teamId),
+            team: lookup.teamName,
+            country: lookup.country,
+            competition: lookup.competition,
+            matches: work.rows.size,
+            next_season: work.nextSeason,
+          });
+        }
+      }
       if (scanScope === "global") {
         for (const row of work.rows.values()) rows.set(String(row["external_id"]), row);
         try {
@@ -1761,6 +1800,10 @@ async function fetchRecentTeamHistory(
       teams_pending: pendingTeams,
       fixtures_received: received,
       cached_teams: cached,
+      teams_with_minimum_history: teamsWithMinimumHistory,
+      teams_with_short_history: teamsWithShortHistory,
+      short_history_samples: shortHistorySamples,
+      history_ready: pendingTeams === 0 && !error && teamsWithShortHistory === 0 && teamsWithMinimumHistory === lookups.size,
       complete: pendingTeams === 0 && !error,
       request_budget: budget,
       request_interval_ms: requestIntervalMs,
