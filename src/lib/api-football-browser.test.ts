@@ -1989,18 +1989,51 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
-  it("reports fixture endpoint failures separately and does not request odds", async () => {
+  it("retries one transient 503 on the fixture endpoint and proceeds when the provider recovers", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: { message: "temporarily unavailable" },
+        response: [],
+      }, 503))
+      .mockResolvedValueOnce(response({ errors: [], response: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.api_football_fixture_error).toBeUndefined();
+    expect(result.api_football_fixtures_total).toBe(0);
+    expect(result.api_football_odds_complete).toBe(true);
+  });
+
+  it("stops after one retry when the API-Football fixture endpoint remains unavailable", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const fetchMock = vi.fn()
+      .mockResolvedValue(response({
+        errors: { message: "temporarily unavailable" },
+        response: [],
+      }, 503));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.api_football_fixture_error?.code).toBe("PROVIDER_ERROR");
+    expect(result.api_football_fixture_error?.http_status).toBe(503);
+    expect(result.api_football_fixtures).toEqual([]);
+  });
+
+  it("does not retry API-Football quota responses", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn().mockResolvedValueOnce(response({
-      errors: { message: "temporarily unavailable" },
+      errors: ["Too many requests"],
       response: [],
-    }, 503));
+    }, 429));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(result.api_football_fixture_error?.code).toBe("PROVIDER_ERROR");
-    expect(result.api_football_fixtures).toEqual([]);
+    expect(result.api_football_fixture_error?.code).toBe("RATE_LIMIT");
+    expect(result.api_football_fixture_error?.http_status).toBe(429);
   });
 
   it("fails safely when the user has not saved a key", async () => {
