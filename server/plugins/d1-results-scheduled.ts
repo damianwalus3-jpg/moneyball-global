@@ -4,6 +4,7 @@ import { handleD1HighlightlyScheduledResults } from "../utils/d1-highlightly-res
 import { EUROPEAN_ARCHIVE_CRON, runD1EuropeanArchiveBatch } from "../utils/d1-european-season-archive";
 import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from "../utils/d1-openfootball-archive";
 import { runD1GlobalPublicResultsDatasetBatch } from "../utils/d1-global-public-results-dataset";
+import { runD1EuropeanPublicResultsDatasetBatch } from "../utils/d1-european-public-results-dataset";
 import { runD1OpenMatchdayGlobalBatch } from "../utils/d1-open-matchday-global";
 import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3ApiFootballOddsHistoryStep } from "../utils/d1-global-apifootball-odds-history-scheduler";
@@ -73,6 +74,16 @@ export default definePlugin((nitroApp) => {
           }
         } else {
           console.log("[moneyball-openfootball-archive] scheduled import disabled; GLOBAL independent feeds continue");
+        }
+
+        // One free, CC BY 4.0 EUROPA-only results CSV per cycle.
+        // This isolated table is read only by EUROPA archive-history queries.
+        try {
+          const europeanPublicResults = await runD1EuropeanPublicResultsDatasetBatch(event.env);
+          console.log("[moneyball-european-public-results-dataset]", JSON.stringify(europeanPublicResults));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "EUROPEAN_PUBLIC_RESULTS_IMPORT_FAILED";
+          console.error("[moneyball-european-public-results-dataset] failed", reason.slice(0, 180));
         }
 
         // Import one bounded CC BY 4.0 results CSV. Its separate table is
