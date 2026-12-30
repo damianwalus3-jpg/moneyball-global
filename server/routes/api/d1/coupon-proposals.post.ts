@@ -20,6 +20,7 @@ import { brusselsDayKey, addCalendarDaysToDayKey } from "../../../../src/lib/tim
 import type { Match, Prediction } from "../../../../src/lib/types";
 
 type ProposalType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
+type ProposalTrackingMode = "WAITING_FOR_ODDS" | "MODEL_TRACKING";
 interface ProposalInput {
   proposal_type: ProposalType;
   prediction_ids: string[];
@@ -76,6 +77,13 @@ function safeProposalType(value: unknown): ProposalType | null {
     : null;
 }
 
+function safeTrackingMode(value: unknown): ProposalTrackingMode | null {
+  const normalized = String(value ?? "WAITING_FOR_ODDS").trim().toUpperCase();
+  return normalized === "WAITING_FOR_ODDS" || normalized === "MODEL_TRACKING"
+    ? normalized
+    : null;
+}
+
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
   if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
@@ -101,6 +109,8 @@ export default defineHandler(async (event) => {
     if (targetDate !== today && targetDate !== tomorrow) {
       return jsonResponse({ ok: false, error: "PROPOSAL_TARGET_DATE_OUT_OF_RANGE" }, 400);
     }
+    const trackingMode = safeTrackingMode(body["tracking_mode"]);
+    if (!trackingMode) return jsonResponse({ ok: false, error: "INVALID_PROPOSAL_TRACKING_MODE" }, 400);
 
     const rawGroups = Array.isArray(body["proposals"]) ? body["proposals"] : [];
     if (!rawGroups.length || rawGroups.length > 8) {
@@ -252,25 +262,26 @@ export default defineHandler(async (event) => {
           modelCoveragePercent,
         });
       }
-      const fingerprint = group.prediction_ids.slice().sort().join("|");
+      const fingerprint = trackingMode + "|" + group.prediction_ids.slice().sort().join("|");
       verifiedGroups.push({ input: group, candidates, fingerprint });
     }
 
     const createdAt = new Date(now).toISOString();
-    const expiresAt = new Date(now + 48 * 60 * 60 * 1000).toISOString();
+    const retentionMs = trackingMode === "MODEL_TRACKING" ? 90 * 24 * 60 * 60 * 1000 : 48 * 60 * 60 * 1000;
+    const expiresAt = new Date(now + retentionMs).toISOString();
     await db.prepare(
       "UPDATE coupon_proposals SET status='EXPIRED',updated_at=? " +
-      "WHERE owner_id=? AND status='WAITING_FOR_ODDS' AND expires_at<=?",
+      "WHERE owner_id=? AND status='WAITING_FOR_ODDS' AND tracking_mode='WAITING_FOR_ODDS' AND expires_at<=?",
     ).bind(createdAt, user.id, createdAt).run();
 
     const proposalInserts = verifiedGroups.map(({ input, fingerprint }) => db.prepare(
       "INSERT OR IGNORE INTO coupon_proposals " +
-      "(id,owner_id,scan_run_id,target_date,proposal_type,status,target_legs,fingerprint,created_at,updated_at,expires_at) " +
-      "VALUES(?,?,?,?,?,'WAITING_FOR_ODDS',?,?,?,?,?)",
+      "(id,owner_id,scan_run_id,target_date,proposal_type,status,tracking_mode,target_legs,fingerprint,created_at,updated_at,expires_at) " +
+      "VALUES(?,?,?,?,?,'WAITING_FOR_ODDS',?,?,?,?,?,?)",
     ).bind(
       crypto.randomUUID(), user.id,
       typeof body["scan_run_id"] === "string" ? body["scan_run_id"] : null,
-      targetDate, input.proposal_type, input.prediction_ids.length, fingerprint,
+      targetDate, input.proposal_type, trackingMode, input.prediction_ids.length, fingerprint,
       createdAt, createdAt, expiresAt,
     ));
     const insertResults = await db.batch(proposalInserts);
@@ -280,9 +291,9 @@ export default defineHandler(async (event) => {
 
     const proposalRows = await Promise.all(verifiedGroups.map(({ input, fingerprint }) =>
       db.prepare(
-        "SELECT id,status FROM coupon_proposals WHERE owner_id=? AND target_date=? AND proposal_type=? AND fingerprint=? LIMIT 1",
-      ).bind(user.id, targetDate, input.proposal_type, fingerprint)
-        .first<{ id: string; status: string }>(),
+        "SELECT id,status,tracking_mode FROM coupon_proposals WHERE owner_id=? AND target_date=? AND proposal_type=? AND tracking_mode=? AND fingerprint=? LIMIT 1",
+      ).bind(user.id, targetDate, input.proposal_type, trackingMode, fingerprint)
+        .first<{ id: string; status: string; tracking_mode: string }>(),
     ));
     const legInserts = verifiedGroups.flatMap((group, groupIndex) => {
       const proposal = proposalRows[groupIndex];
@@ -313,7 +324,10 @@ export default defineHandler(async (event) => {
       proposal_groups_saved: verifiedGroups.length,
       proposal_legs_saved: legInserts.length,
       status: "WAITING_FOR_ODDS",
-      disclaimer: "Propozycje analityczne nie zawierają kursów ani stawek; nie są aktywnymi kuponami i nie zmieniają bankrolla.",
+      tracking_mode: trackingMode,
+      disclaimer: trackingMode === "MODEL_TRACKING"
+        ? "Kupony modelowe służą do niezależnego pomiaru skuteczności; nie zawierają kursów ani stawek i nie zmieniają bankrolla."
+        : "Propozycje analityczne nie zawierają kursów ani stawek; nie są aktywnymi kuponami i nie zmieniają bankrolla.",
     }, 201);
   } catch (error) {
     console.error("[coupon-proposals] write failed", error instanceof Error ? error.message.slice(0, 180) : "unknown");
