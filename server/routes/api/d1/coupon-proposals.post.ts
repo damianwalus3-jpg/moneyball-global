@@ -16,7 +16,7 @@ import {
 import { hasMinimumEuropeanTeamHistory } from "../../../../src/lib/european-history-policy";
 import { calibrateCouponLegProbability } from "../../../../src/lib/coupon-market-calibration";
 import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
-import { brusselsDateKey, addCalendarDaysToDayKey } from "../../../../src/lib/time";
+import { brusselsDayKey, addCalendarDaysToDayKey } from "../../../../src/lib/time";
 import type { Match, Prediction } from "../../../../src/lib/types";
 
 type ProposalType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
@@ -95,7 +95,7 @@ export default defineHandler(async (event) => {
     const body = await parseJson<Record<string, unknown>>(request);
     if (!body) return jsonResponse({ ok: false, error: "INVALID_JSON_BODY" }, 400);
 
-    const today = brusselsDateKey(new Date());
+    const today = brusselsDayKey(new Date());
     const tomorrow = addCalendarDaysToDayKey(today, 1);
     const targetDate = String(body["target_date"] ?? today);
     if (targetDate !== today && targetDate !== tomorrow) {
@@ -194,13 +194,15 @@ export default defineHandler(async (event) => {
             !isEligibleEuropeanMatch(match) ||
             !isCouponCandidateForFreshQuote(prediction, match, now) ||
             !hasSufficientPredictionEvidence(prediction) ||
+            !Number.isInteger(homeHistoryMatches) || homeHistoryMatches < 10 ||
+            !Number.isInteger(awayHistoryMatches) || awayHistoryMatches < 10 ||
             !hasMinimumEuropeanTeamHistory(homeHistoryMatches, awayHistoryMatches) ||
-            rawProbability == null || rawProbability <= 65 ||
-            modelCoveragePercent == null || modelCoveragePercent < 55 ||
+            rawProbability == null || rawProbability <= 65 || rawProbability > 100 ||
+            modelCoveragePercent == null || modelCoveragePercent < 55 || modelCoveragePercent > 100 ||
             !prediction.rationale?.trim() || !prediction.data_source?.trim() ||
             prediction.settlement_status !== "pending" ||
             String(match.status ?? "").toLowerCase() !== "scheduled" ||
-            !match.kickoff_at || brusselsDateKey(new Date(match.kickoff_at)) !== targetDate ||
+            !match.kickoff_at || brusselsDayKey(new Date(match.kickoff_at)) !== targetDate ||
             !isValidPick(prediction.market, prediction.selection)) {
           return jsonResponse({
             ok: false,
@@ -231,7 +233,7 @@ export default defineHandler(async (event) => {
               "EUROPA",
             ).effective_probability
           : rawProbability;
-        if (!Number.isFinite(calibrated) || calibrated <= 65 ||
+        if (!Number.isFinite(calibrated) || calibrated <= 65 || calibrated > 100 ||
             (group.proposal_type === "JACKPOT" && calibrated < 80)) {
           return jsonResponse({
             ok: false,
