@@ -1620,11 +1620,29 @@ async function fetchRecentTeamHistory(
     : Math.min(dailyAvailable ?? MAX_TEAM_HISTORY_REQUESTS_PER_SCAN + MAX_ODDS_PAGES,
         minuteAvailable ?? MAX_TEAM_HISTORY_REQUESTS_PER_SCAN + MAX_ODDS_PAGES);
   const globalSubscriptionVerified = scanScope !== "global" || account?.subscription_active === true;
-  const maximumRequestsPerEuropeTeam = 1 + MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS;
   const requestSlots = scanScope === "global"
     ? missing.length
-    : missing.reduce((total, work) =>
-        total + maximumRequestsPerEuropeTeam + (work.lookup.season == null ? 1 : 0), 0);
+    : missing.reduce((total, work) => {
+        const cachedSeasons = work.lookup.season == null
+          ? readCachedEuropeanTeamSeasons(work.lookup.teamId)
+          : null;
+        const needsDiscoveryRequest = work.needsSeasonDiscovery && cachedSeasons == null;
+        const nextFallbackSeason = work.needsSeasonDiscovery
+          ? cachedSeasons == null
+            ? null
+            : getEuropeanTeamHistoryFallbackStartSeason(cachedSeasons)
+          : work.needsRecent && work.lookup.season != null
+            ? work.lookup.season - 1
+            : work.nextSeason;
+        const fallbackRequests = nextFallbackSeason == null
+          ? (needsDiscoveryRequest ? MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS : 0)
+          : Math.min(
+              MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS,
+              Math.max(0, nextFallbackSeason - 2024 + 1),
+            );
+        return total + (work.needsRecent ? 1 : 0) +
+          (needsDiscoveryRequest ? 1 : 0) + fallbackRequests;
+      }, 0);
   const budget = scanScope === "global"
     ? globalSubscriptionVerified
       ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length, account?.plan ?? null)
