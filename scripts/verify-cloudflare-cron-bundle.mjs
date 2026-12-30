@@ -12,7 +12,7 @@ const crons = config.triggers?.crons ?? [];
 const expectedCron = "*/30 * * * *";
 const highlightlyCron = "15,45 * * * *";
 const archiveCron = "5,20,35,50 * * * *";
-const openFootballArchiveCron = "10,25,40,55 * * * *";
+const europeanPublicResultsCron = "* * * * *";
 if (!crons.includes(expectedCron)) {
   throw new Error("Generated Worker is missing the expected Cron Trigger " + expectedCron + "; found: " + JSON.stringify(crons));
 }
@@ -22,8 +22,8 @@ if (!crons.includes(highlightlyCron)) {
 if (!crons.includes(archiveCron)) {
   throw new Error("Generated Worker is missing the European archive Cron Trigger " + archiveCron + "; found: " + JSON.stringify(crons));
 }
-if (!crons.includes(openFootballArchiveCron)) {
-  throw new Error("Generated Worker is missing the OpenFootball archive Cron Trigger " + openFootballArchiveCron + "; found: " + JSON.stringify(crons));
+if (!crons.includes(europeanPublicResultsCron)) {
+  throw new Error("Generated Worker is missing the EUROPA public-results fast-backfill Cron Trigger " + europeanPublicResultsCron + "; found: " + JSON.stringify(crons));
 }
 
 const main = String(config.main ?? "");
@@ -61,6 +61,8 @@ for (const marker of [
   "runD1EuropeanArchiveBatch",
   "moneyball-openfootball-archive",
   "runD1OpenFootballArchiveBatch",
+  "moneyball-european-public-results-fast-backfill",
+  "runD1EuropeanPublicResultsDatasetBatch",
   "isOpenFootballArchiveCronEnabled",
   "HIGHLIGHTLY_API_KEY",
   "FootyNomad",
@@ -74,6 +76,6 @@ for (const marker of [
 console.log("PASS generated Cron Trigger: " + expectedCron);
 console.log("PASS Highlightly results Cron Trigger: " + highlightlyCron);
 console.log("PASS API-Football European archive Cron Trigger: " + archiveCron);
-console.log("PASS OpenFootball archive Cron Trigger: " + openFootballArchiveCron);
+console.log("PASS EUROPA public-results fast-backfill Cron Trigger: " + europeanPublicResultsCron);
 console.log("PASS Worker main entry contains scheduled handler: " + main);
 console.log("PASS scheduled result-sync and European archive code markers are present in " + jsFiles.length + " bundle files");
