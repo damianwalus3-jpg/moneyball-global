@@ -103,10 +103,10 @@ describe("Global Beta analysis-only result handling", () => {
 describe("Global Beta country history coverage diagnostics", () => {
   it("counts model-ready and insufficient-history fixtures per exact country", () => {
     expect(summarizeGlobalBetaCountryHistoryCoverage([
-      { country: "Brazil", competition: "Serie A", home: "A", away: "B", homeMatches: 4, awayMatches: 5, coveragePercent: 60, hasHistory: true },
+      { country: "Brazil", competition: "Serie A", home: "A", away: "B", homeMatches: 10, awayMatches: 11, coveragePercent: 60, hasHistory: true },
       { country: "Brazil", competition: "Serie B", home: "C", away: "D", homeMatches: 2, awayMatches: 0, coveragePercent: 15, hasHistory: false },
       { country: "Japan", competition: "J1 League", home: "E", away: "F", homeMatches: 0, awayMatches: 0, coveragePercent: 0, hasHistory: false },
-      { country: "brazil", competition: "Serie C", home: "G", away: "H", homeMatches: 4, awayMatches: 4, coveragePercent: 56, hasHistory: true },
+      { country: "brazil", competition: "Serie C", home: "G", away: "H", homeMatches: 10, awayMatches: 10, coveragePercent: 56, hasHistory: true },
     ])).toEqual([
       { country: "Brazil", fixtures: 3, fixtures_with_history: 2, fixtures_without_history: 1 },
       { country: "Japan", fixtures: 1, fixtures_with_history: 0, fixtures_without_history: 1 },
