@@ -592,7 +592,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       .mockResolvedValueOnce(response({ errors: [], response: [{
         fixture: { id: 5001, date: "2026-12-10T20:00:00+01:00", status: { short: "FT" } },
         league: { id: 39, name: "Premier League", country: "England" },
-        teams: { home: { id: 2000, name: "Arsenal" }, away: { id: 9000, name: "Tottenham" } },
+        teams: { home: { id: 2010, name: "Arsenal" }, away: { id: 9000, name: "Tottenham" } },
         goals: { home: 2, away: 1 },
       }] }))
       .mockResolvedValueOnce(response({ errors: [], response: [] }))
@@ -1054,7 +1054,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
-        errors: [], response: [leagueEntry(39, "Premier League", "England", "League", true)],
+        errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(7_490, 20))
