@@ -1668,7 +1668,7 @@ export interface D1ScanResult {
   history_source?:string;
   stake_per_coupon:number;
  history_sync?:{
-  teams_total:number;teams_requested:number;teams_pending:number;fixtures_received:number;cached_teams:number;
+  teams_total:number;teams_requested:number;requests_made?:number;teams_pending:number;fixtures_received:number;cached_teams:number;
   results_saved:number;fixtures_skipped?:number;
   persistence_warnings?:Array<{external_fixture_id:string;stage:"MATCHES"|"RESULTS";code:string;statement_offset?:number;detail?:string}>;
   complete:boolean;skipped_reason:string|null;error:{code:string;message:string}|null;
