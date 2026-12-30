@@ -28,7 +28,9 @@ const API_FOOTBALL_GLOBAL_ODDS_CURSOR_KEY = "moneyball.apiFootball.globalOddsCur
 const API_FOOTBALL_EUROPE_TOMORROW_ODDS_CURSOR_KEY = "moneyball.apiFootball.europeTomorrowOddsCursor.v1";
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_KEY = "moneyball.apiFootball.fixtureOddsProbe.v1";
 const EUROPEAN_HISTORY_CONTINUATION_KEY = "moneyball.europe.historyContinuation.v1";
-const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 3 * 60 * 60 * 1000;
+// Retry missing/stale fixture prices on subsequent scans; the prior 3h cooldown
+// allowed a full refresh cycle to pass while qualified EUROPA candidates stayed unpriced.
+const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 15 * 60 * 1000;
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 15;
 const MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN = 25;
