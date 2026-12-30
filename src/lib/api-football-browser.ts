@@ -1187,7 +1187,8 @@ async function fetchAllBookmakerOdds(
   };
 }
 
-const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v3.";
+// v4 invalidates v3 terminal-short entries that treated provider season 2024 as out of range.
+const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v4.";
 const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v4.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const EUROPEAN_SHORT_HISTORY_CACHE_TTL_MS = 60 * 60 * 1000;
