@@ -239,10 +239,10 @@ describe("owner-verified history source and date policy", () => {
     ]);
   });
 
-  it("uses the approved 2024 start date for GLOBAL while preserving Europe's 2025 cutoff", () => {
+  it("uses the 2024 start date for both EUROPA and GLOBAL history", () => {
     expect(getOwnerVerifiedHistoryStartAt("global")).toBe(GLOBAL_ARCHIVE_HISTORY_START_AT);
     expect(getOwnerVerifiedHistoryStartAt("europe")).toBe(EUROPEAN_ARCHIVE_HISTORY_START_AT);
     expect(getOwnerVerifiedHistoryStartAt("global")).toBe("2024-01-01T00:00:00.000Z");
-    expect(getOwnerVerifiedHistoryStartAt("europe")).toBe("2025-01-01T00:00:00.000Z");
+    expect(getOwnerVerifiedHistoryStartAt("europe")).toBe("2024-01-01T00:00:00.000Z");
   });
 });
