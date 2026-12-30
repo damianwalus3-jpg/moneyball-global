@@ -34,9 +34,7 @@ import {
   parseCouponCurrentOddsEvidence,
 } from "@/lib/coupon-display";
 import { getCouponLedgerFinancials, isSettledCouponStatus, normalizeCouponStatus } from "@/lib/coupon-analytics";
-import { outcomeFromScore, settleGoalsPick, settlePick } from "@/lib/domain";
-import type { CouponProposalLeg } from "@/lib/db";
-import type { MatchResult, Market, Selection } from "@/lib/types";
+import { getEuropeanModelTrackingOutcome } from "@/lib/coupon-proposal-policy";
 import { useAction } from "@/lib/use-action";
 import { filterCouponsByBrusselsDay, getCouponEffectiveBrusselsDay, normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
 import { addCalendarDaysToDayKey, brusselsDayKey } from "@/lib/time";
@@ -102,22 +100,6 @@ function whenProposalKickoff(value: string) {
       });
 }
 
-function getModelTrackingLegOutcome(
-  leg: CouponProposalLeg,
-  result: MatchResult | undefined,
-): "won" | "lost" | null {
-  if (!result?.verified) return null;
-  const homeValue = result.home_goals ?? result.home_score;
-  const awayValue = result.away_goals ?? result.away_score;
-  if (homeValue == null || awayValue == null) return null;
-  const home = Number(homeValue);
-  const away = Number(awayValue);
-  if (!Number.isSafeInteger(home) || !Number.isSafeInteger(away) || home < 0 || away < 0) return null;
-  return leg.market === "GOALS"
-    ? settleGoalsPick(leg.selection as Selection, home, away)
-    : settlePick(leg.market as Market, leg.selection as Selection, outcomeFromScore(home, away));
-}
-
 function Kupony() {
   const { couponType: navigationCouponType, couponDate: navigationCouponDate } = Route.useSearch();
   const client = useQueryClient();
@@ -141,10 +123,10 @@ function Kupony() {
     proposalLegs.filter(leg => leg.proposal_id === proposal.id),
   );
   const settledModelTrackingLegs = modelTrackingLegs.filter(leg =>
-    getModelTrackingLegOutcome(leg, results.find(result => result.match_id === leg.match_id)) != null,
+    getEuropeanModelTrackingOutcome(leg, results.find(result => result.match_id === leg.match_id)) != null,
   );
   const modelTrackingWins = settledModelTrackingLegs.filter(leg =>
-    getModelTrackingLegOutcome(leg, results.find(result => result.match_id === leg.match_id)) === "won",
+    getEuropeanModelTrackingOutcome(leg, results.find(result => result.match_id === leg.match_id)) === "won",
   ).length;
   const modelTrackingHitRate = settledModelTrackingLegs.length
     ? modelTrackingWins / settledModelTrackingLegs.length * 100
@@ -531,16 +513,16 @@ function Kupony() {
                         </div>
                       </div>
                       <Badge variant="outline">
-                        {legsForProposal.some(leg => getModelTrackingLegOutcome(leg, results.find(result => result.match_id === leg.match_id)) === "lost")
+                        {legsForProposal.some(leg => getEuropeanModelTrackingOutcome(leg, results.find(result => result.match_id === leg.match_id)) === "lost")
                           ? "PRZEGRANY"
-                          : legsForProposal.length > 0 && legsForProposal.every(leg => getModelTrackingLegOutcome(leg, results.find(result => result.match_id === leg.match_id)) === "won")
+                          : legsForProposal.length > 0 && legsForProposal.every(leg => getEuropeanModelTrackingOutcome(leg, results.find(result => result.match_id === leg.match_id)) === "won")
                             ? "WYGRANY"
                             : "OCZEKUJE NA WYNIK"}
                       </Badge>
                     </div>
                     <div className="mt-3 grid gap-2">
                       {legsForProposal.map(leg => {
-                        const outcome = getModelTrackingLegOutcome(leg, results.find(result => result.match_id === leg.match_id));
+                        const outcome = getEuropeanModelTrackingOutcome(leg, results.find(result => result.match_id === leg.match_id));
                         return (
                           <div key={leg.id} className="rounded-lg border border-border/80 bg-background p-3">
                             <div className="text-sm font-semibold">{leg.home_team} – {leg.away_team}</div>
