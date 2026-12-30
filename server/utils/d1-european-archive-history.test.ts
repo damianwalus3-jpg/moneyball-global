@@ -111,7 +111,6 @@ describe("shared European archive history integration", () => {
 
   it("includes safe provider team identities alongside conservative name search tokens", () => {
     const plan = buildEuropeanArchiveHistorySearchPlan([{
-      fixture_id: 901,
       country: "Belgium",
       home_team: "Lommel United",
       away_team: "Club Brugge",
