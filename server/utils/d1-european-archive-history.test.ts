@@ -109,6 +109,23 @@ describe("shared European archive history integration", () => {
     expect(plan.search_entries.some((entry) => entry.country === "Belgium" && entry.term === "manchester")).toBe(false);
   });
 
+  it("includes safe provider team identities alongside conservative name search tokens", () => {
+    const plan = buildEuropeanArchiveHistorySearchPlan([{
+      fixture_id: 901,
+      country: "Belgium",
+      home_team: "Lommel United",
+      away_team: "Club Brugge",
+      kickoff_at: "2026-12-16T19:00:00.000Z",
+      home_team_provider_id: 12345,
+      away_team_provider_id: 98765,
+    }]);
+    expect(plan.identity_entries).toEqual([
+      { country: "Belgium", team_id: 12345 },
+      { country: "Belgium", team_id: 98765 },
+    ]);
+    expect(plan.search_entries.length).toBeGreaterThan(0);
+  });
+
   it("retains native diacritics and Cyrillic terms alongside normalized team aliases", () => {
     const plan = buildEuropeanArchiveHistorySearchPlan([
       {
