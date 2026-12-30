@@ -2463,7 +2463,7 @@ async function importGlobalG3ManualCsv(){
        <div>Brak historii / pokrycia: {result.market_rejection_breakdown.INSUFFICIENT_HISTORY}</div>
        <div>Model nie wyliczył prognozy: {result.market_rejection_breakdown.MODEL_NOT_CALCULATED}</div>
        <div>Prawdopodobieństwo ≤65%: {result.market_rejection_breakdown.PROBABILITY_BELOW_THRESHOLD}</div>
-       <div>Brak świeżego kursu: {result.market_rejection_breakdown.NO_FRESH_QUOTE}</div>
+       <div>Kandydaci oczekujący na kurs (po historii i P): {result.market_rejection_breakdown.NO_FRESH_QUOTE}</div>
        <div>EV poniżej +3%: {result.market_rejection_breakdown.EV_BELOW_THRESHOLD}</div>
       </div>
       <p className="mt-1 text-muted-foreground">Brak kursu nie oznacza błędu modelu. Żaden próg zatwierdzania nie został obniżony.</p>
@@ -2657,9 +2657,13 @@ async function importGlobalG3ManualCsv(){
        const cov=(p["data_coverage"]&&typeof p["data_coverage"]==="object"?p["data_coverage"]:{}) as R;
        const odds=num(p["odds"]),prob=num(p["probability"]);
         const isGlobalAnalysis=cov["global_analysis_only"]===true||String(cov["global_analysis_only"]??"").toLowerCase()==="true";
+        const modelCalibration=String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.data
+         ?calibrateCouponLegProbability(Number(prob??0),String(p["market"]??""),String(p["selection"]??""),marketCalibrationQuery.data,String(match?.["competition"]??""))
+         :null;
         const quotePresentation=buildPredictionQuotePresentation({
          globalAnalysis:isGlobalAnalysis,
          probability:prob,
+         couponProbability:modelCalibration?.effective_probability??null,
          odds,
          market:p["market"],
          selection:p["selection"],
@@ -2672,9 +2676,6 @@ async function importGlobalG3ManualCsv(){
         const evLabel=quotePresentation.evLabel;
         const returnLabel=quotePresentation.returnLabel;
         const gross=quotePresentation.potentialReturn;
-       const modelCalibration=String(p["model_version"]??"")==="MONEYBALL D1 POISSON 1.0"&&marketCalibrationQuery.data
-        ?calibrateCouponLegProbability(Number(prob??0),String(p["market"]??""),String(p["selection"]??""),marketCalibrationQuery.data,String(match?.["competition"]??""))
-        :null;
        const calibratedDecisionEv=modelCalibration&&decisionOdds!=null
         ?calculateQuoteMetrics(modelCalibration.effective_probability,decisionOdds,5).ev_percent
         :null;

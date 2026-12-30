@@ -6,6 +6,7 @@ type Coverage = Record<string, unknown>;
 export interface PredictionQuotePresentationInput {
   globalAnalysis: boolean;
   probability: unknown;
+  couponProbability?: unknown;
   odds: unknown;
   dataCoverage: unknown;
   market: unknown;
@@ -24,6 +25,7 @@ export interface PredictionQuotePresentation {
   returnLabel: string;
   badgeLabel: string;
   badgeVariant: "outline" | "success" | "destructive";
+  waitingForOdds: boolean;
   quoteDetail: string | null;
   warning: string | null;
   researchNote: string | null;
@@ -100,6 +102,16 @@ export function buildPredictionQuotePresentation(
     (reportedQuoteStatus === "FRESH_CONFIRMED" && !freshConfirmed);
   const decisionQuoteStatus = freshConfirmed ? "FRESH_CONFIRMED"
     : noFreshQuote ? "NO_FRESH_QUOTE" : reportedQuoteStatus;
+  // Only a model candidate that already clears the calibrated probability
+  // and verified-history gates waits for a price. Low-P or incomplete-history
+  // rows remain rejected; a missing quote must not hide those other failures.
+  const couponProbability = finiteNumber(input.couponProbability);
+  const homeHistoryMatches = finiteNumber(coverage["home_history_matches"]) ?? 0;
+  const awayHistoryMatches = finiteNumber(coverage["away_history_matches"]) ?? 0;
+  const modelCoverage = finiteNumber(coverage["model_coverage"]) ?? 0;
+  const waitingForOdds = !globalAnalysis && noFreshQuote &&
+    couponProbability !== null && couponProbability > 65 && couponProbability <= 100 &&
+    homeHistoryMatches >= 10 && awayHistoryMatches >= 10 && modelCoverage >= 55;
   const storedDecisionOdds = finiteNumber(coverage["decision_quote_odds"]);
   const historicalOdds = finiteNumber(input.odds);
   const decisionOdds = freshConfirmed
@@ -147,7 +159,9 @@ export function buildPredictionQuotePresentation(
         : "ANALIZA · STATUS KURSU N/D"
     : verdict === "WYBRANY"
       ? "ZATWIERDZONY"
-      : "ODRZUCONY";
+      : waitingForOdds
+        ? "OCZEKUJE NA KURS"
+        : "ODRZUCONY";
 
   const bookmaker = String(coverage["decision_quote_bookmaker"] ?? "").trim();
   const provider = String(coverage["decision_quote_source"] ?? "").trim();
@@ -157,7 +171,9 @@ export function buildPredictionQuotePresentation(
     : null;
 
   const warning = noFreshQuote
-    ? "Brak aktualnego potwierdzonego kursu dla dokładnego rynku i selekcji. Zachowany pierwszy kurs jest wyłącznie dowodem historycznym i nie może zatwierdzić nowego typu."
+    ? waitingForOdds
+      ? "Kandydat został zachowany. Spełnia już progi skalibrowanego P i historii, ale czeka na świeży kurs dla dokładnego rynku i selekcji. Przy następnym pełnym skanie kursy zostaną sprawdzone ponownie. Do tego czasu typ nie może wejść do kuponu; kurs historyczny nie jest używany."
+      : "Brak aktualnego potwierdzonego kursu dla dokładnego rynku i selekcji. Zachowany pierwszy kurs jest wyłącznie dowodem historycznym i nie może zatwierdzić nowego typu."
     : null;
 
   const researchNote = globalAnalysis
@@ -174,7 +190,8 @@ export function buildPredictionQuotePresentation(
     evLabel,
     returnLabel,
     badgeLabel,
-    badgeVariant: globalAnalysis ? "outline" : verdict === "WYBRANY" ? "success" : "destructive",
+    badgeVariant: globalAnalysis || waitingForOdds ? "outline" : verdict === "WYBRANY" ? "success" : "destructive",
+    waitingForOdds,
     quoteDetail,
     warning,
     researchNote,

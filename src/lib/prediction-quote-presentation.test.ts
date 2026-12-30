@@ -181,6 +181,71 @@ describe("prediction quote presentation", () => {
     expect(view.badgeVariant).toBe("success");
   });
 
+  it("keeps a qualified European candidate visible while waiting for an exact fresh quote", () => {
+    const view = buildPredictionQuotePresentation({
+      globalAnalysis: false,
+      probability: 78,
+      couponProbability: 70,
+      odds: 1.85,
+      market: "1X2",
+      selection: "1",
+      verdict: "ODRZUCONY",
+      dataCoverage: {
+        decision_quote_status: "NO_FRESH_QUOTE",
+        home_history_matches: 10,
+        away_history_matches: 12,
+        model_coverage: 75,
+      },
+    }, 5, now);
+
+    expect(view.waitingForOdds).toBe(true);
+    expect(view.badgeLabel).toBe("OCZEKUJE NA KURS");
+    expect(view.badgeVariant).toBe("outline");
+    expect(view.decisionOdds).toBeNull();
+    expect(view.evPercent).toBeNull();
+    expect(view.potentialReturn).toBeNull();
+    expect(view.warning).toContain("Kandydat został zachowany");
+    expect(view.warning).toContain("nie może wejść do kuponu");
+  });
+
+  it("does not label low-probability or history-blocked picks as waiting candidates", () => {
+    const lowProbability = buildPredictionQuotePresentation({
+      globalAnalysis: false,
+      probability: 72,
+      couponProbability: 64.9,
+      odds: 1.85,
+      market: "1X2",
+      selection: "1",
+      verdict: "ODRZUCONY",
+      dataCoverage: {
+        decision_quote_status: "NO_FRESH_QUOTE",
+        home_history_matches: 10,
+        away_history_matches: 10,
+        model_coverage: 75,
+      },
+    }, 5, now);
+    const incompleteHistory = buildPredictionQuotePresentation({
+      globalAnalysis: false,
+      probability: 78,
+      couponProbability: 70,
+      odds: 1.85,
+      market: "1X2",
+      selection: "1",
+      verdict: "ODRZUCONY",
+      dataCoverage: {
+        decision_quote_status: "NO_FRESH_QUOTE",
+        home_history_matches: 7,
+        away_history_matches: 10,
+        model_coverage: 75,
+      },
+    }, 5, now);
+
+    expect(lowProbability.waitingForOdds).toBe(false);
+    expect(lowProbability.badgeLabel).toBe("ODRZUCONY");
+    expect(incompleteHistory.waitingForOdds).toBe(false);
+    expect(incompleteHistory.badgeLabel).toBe("ODRZUCONY");
+  });
+
   it("retains historic-only metrics for legacy European predictions without a decision snapshot", () => {
     const view = buildPredictionQuotePresentation({
       globalAnalysis: false,
