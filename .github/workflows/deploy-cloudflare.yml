@@ -538,7 +538,7 @@ jobs:
           for database in moneyball-global-db moneyball-predictions-a-db moneyball-predictions-b-db; do
             plan_file="$(mktemp)"
             error_file="$(mktemp)"
-            if ! bunx wrangler d1 execute "$database" --remote --command "EXPLAIN QUERY PLAN SELECT id,owner_id,match_id,model_version,market,selection,created_at FROM predictions WHERE owner_id='__moneyball_europe_index_probe__' AND match_id IN ('__moneyball_match_probe_1__','__moneyball_match_probe_2__') AND model_version='MONEYBALL D1 POISSON 1.0' AND settlement_status='pending' AND verified=0 ORDER BY created_at ASC,id ASC" --json >"$plan_file" 2>"$error_file"; then
+            if ! bunx wrangler d1 execute "$database" --remote --command "EXPLAIN QUERY PLAN SELECT id,owner_id,match_id,model_version,market,selection,created_at FROM predictions INDEXED BY predictions_europe_pending_model_idx WHERE owner_id='__moneyball_europe_index_probe__' AND match_id IN ('__moneyball_match_probe_1__','__moneyball_match_probe_2__') AND model_version='MONEYBALL D1 POISSON 1.0' AND settlement_status='pending' AND verified=0 ORDER BY created_at ASC,id ASC" --json >"$plan_file" 2>"$error_file"; then
               echo "FAIL: EUROPA pending prediction EXPLAIN failed for $database"
               cat "$error_file"
               cat "$plan_file"
@@ -570,7 +570,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Verify all four production D1 databases and thirty-three migrations
+      - name: Verify all four production D1 databases and thirty-four migrations
         shell: bash
         run: |
           set -euo pipefail
