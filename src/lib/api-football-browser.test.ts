@@ -3,6 +3,7 @@ import {
   brusselsDateKey,
   calculateApiFootballPredictionRequestBudget,
   calculateTeamHistoryRequestBudget,
+  getEuropeanTeamHistoryFallbackStartSeason,
   calculateGlobalTeamHistoryRequestBudget,
   getGlobalTeamHistoryBudgetBlockError,
   parseApiFootballQuotaStatus,
@@ -122,6 +123,16 @@ function teamHistoryMatch(
     goals: { home: 2, away: 1 },
   };
 }
+
+describe("EUROPA history season discovery", () => {
+  it("uses the season before the newest provider season for missing fixture metadata", () => {
+    expect(getEuropeanTeamHistoryFallbackStartSeason([2026, 2025, 2024])).toBe(2025);
+    expect(getEuropeanTeamHistoryFallbackStartSeason(["2025", "2024"])).toBe(2024);
+    expect(getEuropeanTeamHistoryFallbackStartSeason([2023, 2022])).toBe(2023);
+    expect(getEuropeanTeamHistoryFallbackStartSeason([])).toBeNull();
+    expect(getEuropeanTeamHistoryFallbackStartSeason(null)).toBeNull();
+  });
+});
 
 describe("API-Football fixture request windows", () => {
   it("requests only today's Brussels fixtures for GLOBAL and EUROPA", () => {
@@ -934,6 +945,69 @@ describe("browser-direct API-Football full daily scan transport", () => {
       teams_total: 2, teams_requested: 0, teams_pending: 2, cached_teams: 0,
       complete: false, error: { code: "PLAN_ACCESS" },
     });
+  });
+
+  it("reports terminal short team caches separately from transport completion", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const homeId = 2010;
+    const awayId = 3010;
+    const makeRows = (teamId: number, team: string, count: number) => Array.from({ length: count }, (_, index) => ({
+      external_id: String(8000 + teamId + index),
+      team_id: String(teamId),
+      competition: "Premier League",
+      league_type: "League",
+      country: "England",
+      home_team: team,
+      away_team: "Opponent " + index,
+      kickoff_at: "2026-08-" + String(10 + index).padStart(2, "0") + "T18:00:00.000Z",
+      home_score: 2,
+      away_score: 1,
+    }));
+    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v4." + homeId, JSON.stringify({
+      cachedAt: Date.now(),
+      rows: makeRows(homeId, "Arsenal", 7),
+      complete: true,
+      needsRecent: false,
+      nextSeason: 2023,
+    }));
+    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v4." + awayId, JSON.stringify({
+      cachedAt: Date.now(),
+      rows: makeRows(awayId, "Chelsea", 10),
+      complete: true,
+      needsRecent: false,
+      nextSeason: 2023,
+    }));
+
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(7_490, 7))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/fixtures?team="))).toBe(false);
+    expect(result.api_football_history_stats).toMatchObject({
+      teams_total: 2,
+      teams_requested: 0,
+      teams_pending: 0,
+      cached_teams: 2,
+      teams_with_minimum_history: 1,
+      teams_with_short_history: 1,
+      history_ready: false,
+      complete: true,
+    });
+    expect(result.api_football_history_stats?.short_history_samples).toEqual([
+      expect.objectContaining({ team_id: String(homeId), team: "Arsenal", matches: 7 }),
+    ]);
   });
 
   it("uses persistent D1 history by default without requesting per-team match history", async () => {
