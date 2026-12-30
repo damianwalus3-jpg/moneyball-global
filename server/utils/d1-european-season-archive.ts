@@ -681,7 +681,7 @@ export async function runD1EuropeanArchiveBatch(
       ).bind(nowIso).first<RecordValue>();
       if (!standingsRow) {
         // After catalogue, fixture pages and standings are complete, backfill one
-        // finished fixture's xG per cron run. All catalogue, fixture, standings and xG calls share the 384/day ceiling.
+        // finished fixture's xG per cron run. All catalogue, fixture, standings and xG calls share the 768/day ceiling.
         const statsFixture = await db.prepare(
           "SELECT f.fixture_id,f.home_team_id,f.away_team_id FROM mb_european_archive_fixtures f " +
           "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id " +
