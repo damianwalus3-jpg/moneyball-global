@@ -87,7 +87,7 @@ export const EUROPEAN_PUBLIC_RESULTS_LEAGUES: EuropeanPublicResultsLeague[] = [
   { key: "scot1", file: "leagues/scotland-league-one.csv", country: "Scotland", competition: "League One" },
   { key: "scot2", file: "leagues/scotland-league-two.csv", country: "Scotland", competition: "League Two" },
   { key: "scot-premier", file: "leagues/scotland-premiership.csv", country: "Scotland", competition: "Premiership" },
-  { key: "serbia", file: "leagues/serbia.csv", country: "Serbia", competition: "Serbia" },
+  { key: "serbia", file: "leagues/serbia.csv", country: "Serbia", competition: "Serbia", source_league_key: "serbia1" },
   { key: "slovenia1", file: "leagues/slovenia-prva-liga.csv", country: "Slovenia", competition: "Prva liga" },
   { key: "spain1", file: "leagues/spain-la-liga.csv", country: "Spain", competition: "La Liga" },
   { key: "spain2", file: "leagues/spain-la-liga2.csv", country: "Spain", competition: "La Liga2" },
