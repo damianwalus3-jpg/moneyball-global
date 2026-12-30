@@ -106,6 +106,7 @@ export default defineHandler(async (event) => {
     }
 
     const nowIso = new Date().toISOString();
+    const modelTrackingStartDay = addCalendarDaysToDayKey(day, -90);
     const [matchesResult, couponsResult, legsResult, couponLedgerResult, proposalsResult] = await Promise.all([
       atStage("load_today_and_tomorrow_matches", db.prepare(
         "SELECT * FROM matches WHERE owner_id = ? AND " +
@@ -127,10 +128,12 @@ export default defineHandler(async (event) => {
           "FROM bankroll_transactions WHERE owner_id = ? AND coupon_id IS NOT NULL " +
           "AND lower(COALESCE(transaction_type, '')) IN ('stake','return') GROUP BY coupon_id",
       ).bind(user.id).all<D1CouponLedgerAggregate>()),
-      atStage("load_waiting_coupon_proposals", db.prepare(
-        "SELECT * FROM coupon_proposals WHERE owner_id=? AND target_date IN (?,?) " +
-          "AND status='WAITING_FOR_ODDS' AND expires_at>? ORDER BY target_date ASC,created_at DESC",
-      ).bind(user.id, day, tomorrow, nowIso).all<Record<string, unknown>>()),
+      atStage("load_coupon_proposals_for_tracking_and_odds", db.prepare(
+        "SELECT * FROM coupon_proposals WHERE owner_id=? AND status='WAITING_FOR_ODDS' AND expires_at>? AND (" +
+          "(tracking_mode='MODEL_TRACKING' AND target_date>=?) OR " +
+          "(tracking_mode='WAITING_FOR_ODDS' AND target_date IN (?,?))) " +
+          "ORDER BY target_date ASC,created_at DESC LIMIT 300",
+      ).bind(user.id, nowIso, modelTrackingStartDay, day, tomorrow).all<Record<string, unknown>>()),
     ]);
 
     // The coupon generator needs both today's and tomorrow's fixtures so it can
@@ -184,11 +187,21 @@ export default defineHandler(async (event) => {
       allPredictionRows.set(String(row["id"]), row);
     }
 
+    const proposalRows = proposalsResult.results ?? [];
+    const proposalIds = proposalRows.map(row => String(row["id"] ?? "")).filter(Boolean);
+    const proposalLegRows = proposalIds.length
+      ? await atStage("load_coupon_proposal_legs", db.prepare(
+          "SELECT * FROM coupon_proposal_legs WHERE owner_id=? AND proposal_id IN (" +
+            proposalIds.map(() => "?").join(",") + ") ORDER BY proposal_id ASC,leg_number ASC",
+        ).bind(user.id, ...proposalIds).all<Record<string, unknown>>())
+      : { results: [] as Record<string, unknown>[], success: true };
+
     const allMatchIds = [...new Set([
       ...todayMatchIds,
-      // Saved coupon legs carry a canonical match fallback even when an old
-      // linked prediction row has already disappeared from the main/shard data.
+      // Saved coupon legs and model-tracking picks need their match and verified result
+      // loaded even after the fixture's target day has passed.
       ...legs.map((leg) => String(leg["match_id"] ?? "")),
+      ...(proposalLegRows.results ?? []).map((leg) => String(leg["match_id"] ?? "")),
       ...[...allPredictionRows.values()].map((row) => String(row["match_id"] ?? "")),
     ].filter(Boolean))];
 
@@ -196,14 +209,6 @@ export default defineHandler(async (event) => {
       atStage("load_historical_matches", selectByIds(db, "matches", "id", user.id, allMatchIds)),
       atStage("load_match_results", selectByIds(db, "match_results", "match_id", user.id, allMatchIds)),
     ]);
-    const proposalRows = proposalsResult.results ?? [];
-    const proposalIds = proposalRows.map(row => String(row["id"] ?? "")).filter(Boolean);
-    const proposalLegRows = proposalIds.length
-      ? await atStage("load_waiting_coupon_proposal_legs", db.prepare(
-          "SELECT * FROM coupon_proposal_legs WHERE owner_id=? AND proposal_id IN (" +
-            proposalIds.map(() => "?").join(",") + ") ORDER BY proposal_id ASC,leg_number ASC",
-        ).bind(user.id, ...proposalIds).all<Record<string, unknown>>())
-      : { results: [] as Record<string, unknown>[], success: true };
 
     const data = buildD1CouponPageData({
       todayMatches,
