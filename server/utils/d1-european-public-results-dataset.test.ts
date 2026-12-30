@@ -69,15 +69,13 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
 
   it("retries a prior no-eligible-rows error immediately after a source-key correction", async () => {
     const now = new Date("2026-12-30T12:00:00.000Z");
-    const sqlCalls: string[] = [];
     const requested: string[] = [];
     const serbiaCsv = [
       "league,league_name,country,season,kickoff_utc,home_team,away_team,ht_result,home_goals,away_goals",
       "serbia1,Serbia,Serbia,2024-2025,2024-08-03T18:45:00Z,Crvena Zvezda,Partizan,0:0,1,0",
     ].join("\n");
     const db = {
-      prepare(sql: string) {
-        sqlCalls.push(sql);
+      prepare() {
         return {
           bind(...values: unknown[]) {
             return {
