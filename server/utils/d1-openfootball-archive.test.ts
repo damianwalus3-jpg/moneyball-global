@@ -101,6 +101,88 @@ describe("OpenFootball public archive importer", () => {
     expect(rows[0]?.league_id).toBeLessThan(0);
   });
 
+  it("parses official Europe Football.TXT score-before-team rows with full-time and half-time scores", () => {
+    const rows = parseOpenFootballTextMatches(
+      [
+        "= Czech Republic | First League 2026/27",
+        "",
+        "  Sat Jul 25 2026",
+        "    FC Fastav Zlín  0-1 (0-0)  Baník Ostrava",
+        "    Viktoria Plzeň  1-3 (0-1)  Slovan Liberec",
+        "    Sparta Prague  2-1  Slavia Prague",
+      ].join("\n"),
+      {
+        path: "czech-republic/2026-27_cz1.txt",
+        repository: "europe",
+        country: "Czech Republic",
+        league: "Czech First League",
+        season: 2026,
+        current: true,
+      },
+    );
+
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatchObject({
+      home_team: "FC Fastav Zlín",
+      away_team: "Baník Ostrava",
+      home_score: 0,
+      away_score: 1,
+      halftime_home: 0,
+      halftime_away: 0,
+      kickoff_at: "2026-07-25T23:59:59.999Z",
+    });
+    expect(rows[2]).toMatchObject({
+      home_team: "Sparta Prague",
+      away_team: "Slavia Prague",
+      home_score: 2,
+      away_score: 1,
+      halftime_home: null,
+      halftime_away: null,
+    });
+  });
+
+  it("parses DD.MM. Football.TXT dates and advances the season year across December to January", () => {
+    const rows = parseOpenFootballTextMatches(
+      [
+        "= Nigeria National League 2024/2025",
+        "",
+        "▪ NNL",
+        "▪▪ Matchday 1",
+        "  06.12.",
+        "    15:00  Adamawa United FC        v Kada Warriors FC         1-2",
+        "  08.12.",
+        "    15:00  1472 FC                  v Igbajo FC                 1-0",
+        "▪▪ Matchday 4",
+        "  04.01.",
+        "    15:00  Beyond Limits FC         v Dakkada FC                2-0",
+        "  29.01.",
+        "    10:00  Inter Lagos FC           v Crown FC                  0-0",
+      ].join("\n"),
+      {
+        path: "africa/nigeria/2024-25_ng2.txt",
+        repository: "world",
+        country: "Nigeria",
+        league: "Nigeria National League",
+        season: 2024,
+        current: false,
+      },
+    );
+
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toMatchObject({
+      home_team: "Adamawa United FC",
+      away_team: "Kada Warriors FC",
+      home_score: 1,
+      away_score: 2,
+      kickoff_at: "2024-12-06T23:59:59.999Z",
+    });
+    expect(rows[2]).toMatchObject({
+      home_team: "Beyond Limits FC",
+      away_team: "Dakkada FC",
+      kickoff_at: "2025-01-04T23:59:59.999Z",
+    });
+  });
+
   it("accepts OpenFootball's top-level score pair used by several worldwide leagues", () => {
     const rows = parseOpenFootballMatches({
       name: "Brasileirao Serie A 2025",
