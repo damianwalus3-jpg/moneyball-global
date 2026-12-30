@@ -4,8 +4,10 @@ export interface D1CouponLinkedPredictionsQuery {
 }
 
 /**
- * Owner-scoped, covering-index lookup used by the EUROPA evidence refresh.
- * The caller chunks IDs and uses a Set to deduplicate links in memory, avoiding
+ * Owner-scoped, selective-index lookup used by the EUROPA evidence refresh.
+ * On production's current schema SQLite uses coupon_legs_prediction_idx;
+ * after optional migration 0035 it can choose the composite owner/prediction
+ * index. The caller chunks IDs and deduplicates results in memory, avoiding
  * a DISTINCT temp sort over coupon_legs.
  */
 export function buildD1CouponLinkedPredictionsQuery(
