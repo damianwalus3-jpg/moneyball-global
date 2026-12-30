@@ -292,7 +292,9 @@ async function readPredictionRows(
         scan_run_id: row["scan_run_id"] == null ? null : String(row["scan_run_id"]),
         storage: store.name,
       })) as Array<PredictionRow & { storage: PredictionStore["name"] }>);
-      if (storeIndex < stores.length - 1) await new Promise(resolve => setTimeout(resolve, 80));
+      if (storeIndex < stores.length - 1 || offset + chunk.length < matchIds.length) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
     }
   }
   return output;
