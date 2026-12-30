@@ -9,11 +9,12 @@ import {
 } from "./d1-global-beta-analysis";
 
 describe("Global Beta analysis-only result handling", () => {
-  it("uses the same minimum verified-history floor as production model evidence", () => {
-    expect(hasGlobalBetaModelHistory({ homeMatches: 4, awayMatches: 4, coveragePercent: 55 })).toBe(true);
-    expect(hasGlobalBetaModelHistory({ homeMatches: 3, awayMatches: 8, coveragePercent: 75 })).toBe(false);
-    expect(hasGlobalBetaModelHistory({ homeMatches: 10, awayMatches: 4, coveragePercent: 54.9 })).toBe(false);
-    expect(hasGlobalBetaModelHistory({ homeMatches: 4.5, awayMatches: 4, coveragePercent: 75 })).toBe(false);
+  it("requires ten verified prior matches for each GLOBAL team and at least 55% coverage", () => {
+    expect(hasGlobalBetaModelHistory({ homeMatches: 10, awayMatches: 10, coveragePercent: 55 })).toBe(true);
+    expect(hasGlobalBetaModelHistory({ homeMatches: 9, awayMatches: 12, coveragePercent: 75 })).toBe(false);
+    expect(hasGlobalBetaModelHistory({ homeMatches: 10, awayMatches: 9, coveragePercent: 75 })).toBe(false);
+    expect(hasGlobalBetaModelHistory({ homeMatches: 10, awayMatches: 10, coveragePercent: 54.9 })).toBe(false);
+    expect(hasGlobalBetaModelHistory({ homeMatches: 10.5, awayMatches: 10, coveragePercent: 75 })).toBe(false);
   });
 
   it("accepts only real finite market probabilities, never placeholder rows", () => {
@@ -30,7 +31,7 @@ describe("Global Beta analysis-only result handling", () => {
       { market: "GOALS", selection: "OVER_2_5", probability: 62 },
     ];
     expect(selectGlobalBetaAnalysisPicks(picks, {
-      homeMatches: 3, awayMatches: 9, coveragePercent: 75,
+      homeMatches: 9, awayMatches: 10, coveragePercent: 75,
     })).toEqual([]);
   });
 
@@ -41,7 +42,7 @@ describe("Global Beta analysis-only result handling", () => {
       { market: "GOALS", selection: "—", probability: null },
     ];
     expect(selectGlobalBetaAnalysisPicks(picks, {
-      homeMatches: 4, awayMatches: 5, coveragePercent: 60,
+      homeMatches: 10, awayMatches: 11, coveragePercent: 60,
     })).toEqual(picks.slice(0, 2));
   });
 
