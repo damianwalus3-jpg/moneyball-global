@@ -150,6 +150,8 @@ export function getOpenFootballArchiveManifest(): OpenFootballLeagueFile[] {
 }
 
 const OPENFOOTBALL_IMPORT_DATASET = "openfootball_global_archive_v4";
+const OPENFOOTBALL_PARSER_VERSION_DATASET = "openfootball_global_archive_parser_version_v1";
+const OPENFOOTBALL_PARSER_VERSION = "score-before-teams-and-numeric-dates-v2";
 const OPENFOOTBALL_RAW_BASE = "https://raw.githubusercontent.com/openfootball/football.json/master/";
 const OPENFOOTBALL_WORLD_RAW_BASE = "https://raw.githubusercontent.com/openfootball/world/master/";
 const OPENFOOTBALL_EUROPE_RAW_BASE = "https://raw.githubusercontent.com/openfootball/europe/master/";
@@ -344,17 +346,21 @@ export function parseOpenFootballTextMatches(text: string, file: OpenFootballLea
       round = roundMatch[1].trim().slice(0, 120);
       continue;
     }
-    const dateMatch = line.match(/^\s{2}[A-Z][a-z]{2}\s+([A-Z][a-z]{2})\s+(\d{1,2})(?:\s+(\d{4}))?\s*$/);
-    if (dateMatch) {
-      const month = monthNumbers[dateMatch[1] ?? ""];
-      const day = Number(dateMatch[2]);
-      if (!month || !Number.isInteger(day) || day < 1 || day > 31) {
+    const namedDate = line.match(/^\s{2}[A-Z][a-z]{2}\s+([A-Z][a-z]{2})\s+(\d{1,2})(?:\s+(\d{4}))?\s*$/);
+    const numericDate = line.match(/^\s{2}(\d{1,2})\.(\d{1,2})\.\s*$/);
+    if (namedDate || numericDate) {
+      const day = Number(namedDate?.[2] ?? numericDate?.[1]);
+      const month = namedDate
+        ? monthNumbers[namedDate[1] ?? ""]
+        : String(Number(numericDate?.[2])).padStart(2, "0");
+      if (!month || !Number.isInteger(day) || day < 1 || day > 31 ||
+          !Number.isInteger(Number(month)) || Number(month) < 1 || Number(month) > 12) {
         currentDate = "";
         continue;
       }
       const monthIndex = Number(month);
-      if (dateMatch[3]) {
-        currentYear = Number(dateMatch[3]);
+      if (namedDate?.[3]) {
+        currentYear = Number(namedDate[3]);
       } else if (previousMonth >= 0 && monthIndex < previousMonth - 6) {
         currentYear += 1;
       }
@@ -366,16 +372,38 @@ export function parseOpenFootballTextMatches(text: string, file: OpenFootballLea
       continue;
     }
     if (!currentDate) continue;
+
     const fixtureMatch = line.match(/^\s{4,}(?:(?:\d{1,2}:\d{2})\s+)?(.+?)\s+v\s+(.+?)\s+(\d{1,2})\s*-\s*(\d{1,2})(?:\s+\((\d{1,2})\s*-\s*(\d{1,2})\))?\s*$/);
-    if (!fixtureMatch) continue;
+    if (fixtureMatch) {
+      matches.push({
+        date: currentDate,
+        team1: fixtureMatch[1]?.trim(),
+        team2: fixtureMatch[2]?.trim(),
+        score: {
+          ft: [Number(fixtureMatch[3]), Number(fixtureMatch[4])],
+          ...(fixtureMatch[5] != null && fixtureMatch[6] != null
+            ? { ht: [Number(fixtureMatch[5]), Number(fixtureMatch[6])] }
+            : {}),
+        },
+        round,
+      });
+      continue;
+    }
+
+    // Some official Europe Football.TXT sources place the score between the
+    // home and away names: "Home Team 2-1 (1-0) Away Team". The prior parser
+    // only accepted the "Home v Away 2-1" convention and silently imported
+    // zero rows from these otherwise valid current-season files.
+    const scoreBeforeTeams = line.match(/^\s{4,}(?:(?:\d{1,2}:\d{2})\s+)?(.+?)\s+(\d{1,2})\s*-\s*(\d{1,2})(?:\s+\((\d{1,2})\s*-\s*(\d{1,2})\))?\s+(.+?)\s*$/);
+    if (!scoreBeforeTeams) continue;
     matches.push({
       date: currentDate,
-      team1: fixtureMatch[1]?.trim(),
-      team2: fixtureMatch[2]?.trim(),
+      team1: scoreBeforeTeams[1]?.trim(),
+      team2: scoreBeforeTeams[6]?.trim(),
       score: {
-        ft: [Number(fixtureMatch[3]), Number(fixtureMatch[4])],
-        ...(fixtureMatch[5] != null && fixtureMatch[6] != null
-          ? { ht: [Number(fixtureMatch[5]), Number(fixtureMatch[6])] }
+        ft: [Number(scoreBeforeTeams[2]), Number(scoreBeforeTeams[3])],
+        ...(scoreBeforeTeams[4] != null && scoreBeforeTeams[5] != null
+          ? { ht: [Number(scoreBeforeTeams[4]), Number(scoreBeforeTeams[5])] }
           : {}),
       },
       round,
@@ -481,6 +509,35 @@ function retryAt(error: unknown, now: Date): string {
   return new Date(now.getTime() + delay).toISOString();
 }
 
+/**
+ * Requeue only rows that failed because the older parser could not recognize
+ * valid Football.TXT formats. The version marker makes this a one-time,
+ * idempotent retry after a parser upgrade; existing result rows are preserved
+ * and upserted by their stable source IDs during the normal bounded cron run.
+ */
+async function requeueRowsFailedByPreviousParser(
+  db: D1DatabaseBinding,
+  nowIso: string,
+): Promise<void> {
+  const marker = await db.prepare(
+    "SELECT last_id FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+  ).bind(OPENFOOTBALL_PARSER_VERSION_DATASET).first<{ last_id: string | null }>();
+  if (marker?.last_id === OPENFOOTBALL_PARSER_VERSION) return;
+
+  await db.prepare(
+    "UPDATE mb_european_archive_seasons SET status='queued',next_attempt_at=NULL," +
+    "last_error_code=NULL,last_error_detail=NULL,updated_at=? " +
+    "WHERE archive_source='OpenFootball' AND status='error' " +
+    "AND last_error_detail='INVALID_OR_EMPTY_SEASON_FILE'",
+  ).bind(nowIso).run();
+
+  await db.prepare(
+    "INSERT INTO moneyball_import_state (dataset,last_id,imported_rows,expected_rows,status,updated_at) " +
+    "VALUES (?,?,0,0,'complete',?) " +
+    "ON CONFLICT(dataset) DO UPDATE SET last_id=excluded.last_id,status='complete',updated_at=excluded.updated_at",
+  ).bind(OPENFOOTBALL_PARSER_VERSION_DATASET, OPENFOOTBALL_PARSER_VERSION, nowIso).run();
+}
+
 function currentEuropeanSeasonStart(now: Date): number {
   const month = Number(new Intl.DateTimeFormat("en-US", {
     timeZone: "Europe/Brussels",
@@ -503,7 +560,7 @@ export interface OpenFootballArchiveBatchSummary {
 }
 
 /**
- * Imports up to three public JSON season files per scheduled run.
+ * Imports up to three public JSON or Football.TXT source files per scheduled run.
  * This path uses direct HTTPS from Cloudflare Workers: no API key, proxy, or user network.
  */
 export async function runD1OpenFootballArchiveBatch(
@@ -525,6 +582,7 @@ export async function runD1OpenFootballArchiveBatch(
     errors: [],
   };
   const nowIso = now.toISOString();
+  await requeueRowsFailedByPreviousParser(db, nowIso);
   const seasonStart = currentEuropeanSeasonStart(now);
   const eligibleFiles = OPENFOOTBALL_ALL_FILES.filter((file) => !file.current || file.season === seasonStart);
   const cursor = await db.prepare(
