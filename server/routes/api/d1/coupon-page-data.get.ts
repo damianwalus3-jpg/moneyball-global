@@ -22,6 +22,18 @@ import type { Gender } from "../../../../src/lib/types";
 // Every IN query also binds owner_id, so the ID chunk must leave one slot free.
 const QUERY_CHUNK = D1_QUERY_CHUNK_SIZE;
 
+function subtractCalendarDaysFromDayKey(dayKey: string, days: number): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey) || !Number.isSafeInteger(days) || days < 0 || days > 366) {
+    throw new Error("Nieprawidłowa data lub zakres dni.");
+  }
+  const date = new Date(dayKey + "T00:00:00.000Z");
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== dayKey) {
+    throw new Error("Nieprawidłowy dzień kalendarza.");
+  }
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
 class CouponPageQueryError extends Error {
   constructor(readonly stage: string, readonly diagnosticCode: string) {
     super("Coupon page query failed at " + stage + " (" + diagnosticCode + ")");
@@ -106,7 +118,7 @@ export default defineHandler(async (event) => {
     }
 
     const nowIso = new Date().toISOString();
-    const modelTrackingStartDay = addCalendarDaysToDayKey(day, -90);
+    const modelTrackingStartDay = subtractCalendarDaysFromDayKey(day, 90);
     const [matchesResult, couponsResult, legsResult, couponLedgerResult, proposalsResult] = await Promise.all([
       atStage("load_today_and_tomorrow_matches", db.prepare(
         "SELECT * FROM matches WHERE owner_id = ? AND " +
