@@ -33,7 +33,7 @@ Branch: `fix/europa-prioritize-current-archive-20261230`
 
 Branch comparison:
 - Base: `main`
-- Ahead: 18 commits
+- Ahead: 21 commits
 - Behind: 0
 - Changed source/test/checkpoint files: 8
 
@@ -60,7 +60,7 @@ The current API-Football documentation confirms that `/teams/seasons` accepts a 
 
 ## Tests added, not yet executed
 - Unit test for selecting supported fallback seasons and rejecting values below the permitted 2024 season label.
-- Cache test for short terminal team samples: transport may be complete while history readiness is false.
+- Cache test for short terminal team samples: transport may be complete while history readiness is false; duplicate fixture rows must not count twice.
 - Integration-style mock test for a fixture whose season field is absent: the flow should request the team seasons list, resume with 2025 season fixtures, and count distinct verified history rows.
 - Unit test for the 24-hour team-season cache.
 - Import-priority assertions for current/newest fixtures and standings archive work.
