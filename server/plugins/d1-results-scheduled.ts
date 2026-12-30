@@ -138,24 +138,32 @@ export default definePlugin((nitroApp) => {
           );
           console.log("[moneyball-global-footynomad-fixtures-scheduled]", JSON.stringify(fixtureProgress));
         }
-        const progress = await runD1ScheduledGlobalPropLineOddsStep(
-          event.env,
-          event.controller.scheduledTime,
-        );
-        console.log("[moneyball-global-propline-scheduled]", JSON.stringify(progress));
+        try {
+          const progress = await runD1ScheduledGlobalPropLineOddsStep(
+            event.env,
+            event.controller.scheduledTime,
+          );
+          console.log("[moneyball-global-propline-scheduled]", JSON.stringify(progress));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "GLOBAL_PROPLINE_SCHEDULE_FAILED";
+          console.error("[moneyball-global-propline-scheduled] failed", reason.slice(0, 180));
+        }
 
-        // Keep a full 250 ms gap between the last GLOBAL request and EUROPA's
-        // /sports catalogue request so the shared key stays below four req/s.
+        // Keep a full 250 ms gap between GLOBAL's last possible request and
+        // EUROPA's /sports catalogue request so the shared API key stays below
+        // four requests/second. One scope failing must not starve the other.
         await new Promise(resolve => setTimeout(resolve, 250));
 
-        // Poll the EUROPA allow-list after GLOBAL's requests. Keeping the calls
-        // sequential respects PropLine's four-request/second client pacing while
-        // the combined daily ceiling stays at 624 GLOBAL + 336 EUROPA = 960/1,000.
-        const europeanProgress = await runD1ScheduledEuropeanPropLineOddsStep(
-          event.env,
-          event.controller.scheduledTime,
-        );
-        console.log("[moneyball-europe-propline-scheduled]", JSON.stringify(europeanProgress));
+        try {
+          const europeanProgress = await runD1ScheduledEuropeanPropLineOddsStep(
+            event.env,
+            event.controller.scheduledTime,
+          );
+          console.log("[moneyball-europe-propline-scheduled]", JSON.stringify(europeanProgress));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "EUROPE_PROPLINE_SCHEDULE_FAILED";
+          console.error("[moneyball-europe-propline-scheduled] failed", reason.slice(0, 180));
+        }
       })().catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : "GLOBAL_ODDS_SCHEDULE_FAILED";
         console.error("[moneyball-global-odds-scheduled] failed", reason.slice(0, 180));
