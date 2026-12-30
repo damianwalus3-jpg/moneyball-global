@@ -66,7 +66,7 @@ export async function readD1EuropeanApiFootballArchiveHealth(
       db.prepare(
         "SELECT season,country,league_name,last_error_code " +
         "FROM mb_european_archive_seasons WHERE archive_source='API-Football' AND status='error' " +
-        "ORDER BY season DESC,country,league_name LIMIT 10",
+        "ORDER BY season DESC,country,league_name",
       ).all<ArchiveHealthRow>(),
     ]);
 
@@ -92,7 +92,7 @@ export async function readD1EuropeanApiFootballArchiveHealth(
     ]);
     const status = total === 0 ? "not_started"
       : queued > 0 || running > 0 ? "active"
-      : failed > 0 ? "partial"
+      : failed > 0 || unsupported > 0 ? "partial"
       : "complete";
 
     return {
@@ -114,7 +114,7 @@ export async function readD1EuropeanApiFootballArchiveHealth(
       imported_fixtures: sum(europeanFixtures, "fixtures_count"),
       imported_results: sum(europeanFixtures, "results_count"),
       last_import_at: latestImport,
-      failed_seasons: europeanFailures.map(row => ({
+      failed_seasons: europeanFailures.slice(0, 10).map(row => ({
         season: Number(row.season ?? 0),
         country: String(row.country ?? "").slice(0, 100),
         competition: String(row.league_name ?? "").slice(0, 120),
