@@ -1426,7 +1426,10 @@ async function importGlobalG3ManualCsv(){
    const queryUpdate=query.dataUpdatedAt;
    if(queryUpdate>0&&autoCouponEvidenceRefreshAttemptedAt.current!==queryUpdate){
     autoCouponEvidenceRefreshAttemptedAt.current=queryUpdate;
-    void runAutomaticCouponGeneration(europeScan.id);
+    // Scan/run.post has already rebuilt today's EUROPA predictions and stored
+    // prices. This query is only a page-data refresh: never launch the heavy
+    // evidence rebuild again from a background React Query update.
+    void runAutomaticCouponGeneration(europeScan.id,"europe",false,today,false);
    }
   }
  },[analysisDayMode,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,query.dataUpdatedAt,runAutomaticCouponGeneration]);
