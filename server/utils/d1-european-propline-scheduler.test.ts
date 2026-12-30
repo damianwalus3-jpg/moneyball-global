@@ -65,10 +65,10 @@ describe("EUROPA PropLine Free scheduler", () => {
     ], 0);
     expect(selected.total_scopes).toBe(4);
     expect(selected.scopes.map(scope => scope.key)).toEqual([
-      "Belgium|Jupiler Pro League",
-      "England|Premier League",
-      "Spain|La Liga",
-      "Turkey|Super Lig",
+      "belgium|jupiler pro league",
+      "england|premier league",
+      "spain|la liga",
+      "turkey|super lig",
     ]);
   });
 
