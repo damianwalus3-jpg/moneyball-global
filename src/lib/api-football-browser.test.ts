@@ -1064,8 +1064,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const historyUrls = fetchMock.mock.calls.map(([url]) => String(url))
       .filter(url => url.includes("/fixtures?team=") || url.includes("/teams/seasons?team="));
     expect(historyUrls).toHaveLength(6);
-    expect(historyUrls).toContain(expect.stringContaining("/teams/seasons?team=2010"));
-    expect(historyUrls).toContain(expect.stringContaining("/teams/seasons?team=3010"));
+    expect(historyUrls.some(url => url.includes("/teams/seasons?team=2010"))).toBe(true);
+    expect(historyUrls.some(url => url.includes("/teams/seasons?team=3010"))).toBe(true);
     expect(historyUrls.some(url => url.includes("season=2025&from=2025-01-01"))).toBe(true);
     expect(historyUrls.some(url => url.includes("season=2024&from=2025-01-01"))).toBe(false);
     expect(result.api_football_history_stats).toMatchObject({
