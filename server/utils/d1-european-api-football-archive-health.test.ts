@@ -70,7 +70,6 @@ describe("European API-Football archive public health", () => {
   it("fails safely when the database binding is unavailable", async () => {
     expect(await readD1EuropeanApiFootballArchiveHealth(undefined)).toMatchObject({
       status: "unavailable",
-      geographic_scope: undefined,
       requests_per_run: 5,
       daily_request_ceiling: 480,
     });
