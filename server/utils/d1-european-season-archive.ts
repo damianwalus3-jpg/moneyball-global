@@ -17,6 +17,7 @@ import {
 import type { D1DatabaseBinding, D1WorkerEnv } from "./d1-auth";
 import { readD1ApiFootballCircuitBreaker } from "./d1-api-football-circuit-breaker";
 
+export const EUROPEAN_ARCHIVE_SEASON_IMPORT_ORDER = "is_current DESC,season DESC,COALESCE(last_synced_at,''),league_id";
 export const EUROPEAN_ARCHIVE_CRON = "5,20,35,50 * * * *";
 // One API request every 15 minutes preserves the previous 4/hour (96/day) budget.
 export const EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN = 1;
@@ -666,7 +667,7 @@ export async function runD1EuropeanArchiveBatch(
       "SELECT league_id,season,league_name,country,country_code,season_start,season_end,is_current,fixtures_coverage,standings_coverage,next_page " +
       "FROM mb_european_archive_seasons WHERE archive_source='API-Football' AND status IN ('queued','error') " +
       "AND (next_attempt_at IS NULL OR next_attempt_at<=?) AND fixtures_coverage IS NOT 0 " +
-      "ORDER BY COALESCE(last_synced_at,''),season,league_id LIMIT 1",
+      "ORDER BY " + EUROPEAN_ARCHIVE_SEASON_IMPORT_ORDER + " LIMIT 1",
     ).bind(nowIso).first<RecordValue>();
     if (!seasonRow) {
       const standingsRow=await db.prepare(
