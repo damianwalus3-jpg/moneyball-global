@@ -47,8 +47,12 @@ import {
 import { brusselsDayKey } from "../../../../../src/lib/time";
 import { classifyD1ApiFootballCooldownReadError, getSafeD1ApiFootballCooldownErrorDetail } from "../../../../utils/d1-api-football-circuit-breaker";
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
+import {
+  buildEuropeanPendingPredictionQuery,
+  EUROPEAN_COUPON_MODEL_VERSION,
+} from "../../../../utils/d1-european-pending-predictions";
 
-const MODEL_VERSION = "MONEYBALL D1 POISSON 1.0";
+const MODEL_VERSION = EUROPEAN_COUPON_MODEL_VERSION;
 const MODEL_RECENCY_HALF_LIFE_DAYS = 730;
 const STAKE_EUR = 5;
 const MAX_MATCH_IDS_PER_QUERY = 20;
@@ -249,23 +253,21 @@ async function readPredictionRows(
   stores: PredictionStore[],
   ownerId: string,
   matchIds: string[],
+  onStoreRead?: (storeName: PredictionStore["name"]) => void,
 ): Promise<Array<PredictionRow & { storage: PredictionStore["name"] }>> {
   const output: Array<PredictionRow & { storage: PredictionStore["name"] }> = [];
   for (let offset = 0; offset < matchIds.length; offset += MAX_MATCH_IDS_PER_QUERY) {
     const chunk = matchIds.slice(offset, offset + MAX_MATCH_IDS_PER_QUERY);
     if (!chunk.length) continue;
-    const placeholders = chunk.map(() => "?").join(",");
+    const query = buildEuropeanPendingPredictionQuery(ownerId, chunk);
+    if (!query) continue;
     // Read one prediction shard at a time. Parallel reads across main/A/B
     // caused a burst on the same D1 account immediately after a scan.
     for (let storeIndex = 0; storeIndex < stores.length; storeIndex += 1) {
       const store = stores[storeIndex]!;
-      const rows = await withD1PreflightReadRetry(() => store.db.prepare(
-        "SELECT id,owner_id,match_id,model_version,market,selection,probability,confidence,verdict," +
-          "rationale,created_at,odds,settlement_status,verified,data_source,data_coverage,rejection_reason," +
-          "decision_status,source_class,prediction_type,pick,selection_status,stake,potential_return,scan_run_id " +
-          "FROM predictions WHERE owner_id=? AND match_id IN (" + placeholders + ") " +
-          "AND settlement_status='pending' AND verified=0 ORDER BY created_at ASC,id ASC",
-      ).bind(ownerId, ...chunk).all<Record<string, unknown>>());
+      onStoreRead?.(store.name);
+      const rows = await withD1PreflightReadRetry(() => store.db.prepare(query.sql)
+        .bind(...query.bindings).all<Record<string, unknown>>());
       output.push(...(rows.results ?? []).map(row => ({
         ...row,
         id: String(row["id"]),
@@ -512,7 +514,10 @@ export default defineHandler(async event => {
       db, matches, "EUROPEAN_ARCHIVE", EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
     );
     diagnosticStage = "PENDING_PREDICTIONS_QUERY";
-    const predictionRows = await readPredictionRows(stores, user.id, matchIds);
+    const predictionRows = await readPredictionRows(
+      stores, user.id, matchIds,
+      storeName => { diagnosticStage = "PENDING_PREDICTIONS_QUERY_" + storeName.toUpperCase(); },
+    );
     const mergedHistory = mergeEuropeanArchiveHistory(ownerHistory, archiveHistory.rows);
     const history = mergedHistory.rows;
     diagnosticStage = "CURRENT_QUOTES_QUERY";
