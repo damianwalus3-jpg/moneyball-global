@@ -1252,6 +1252,17 @@ export function isEligibleGlobalTeamHistoryTimestamp(kickoffAtMs: number, nowMs 
     kickoffAtMs >= Date.parse(GLOBAL_TEAM_HISTORY_START_AT) && kickoffAtMs < nowMs;
 }
 const GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM = 17;
+/** Returns the season immediately before the newest provider season for a team.
+ * The initial /fixtures?team&last=99 read already covers the newest season. */
+export function getEuropeanTeamHistoryFallbackStartSeason(value: unknown): number | null {
+  if (!Array.isArray(value)) return null;
+  const seasons = value
+    .map(item => Number(item))
+    .filter(season => Number.isSafeInteger(season) && season >= 2024 && season <= 2100)
+    .sort((left, right) => right - left);
+  return seasons.length ? seasons[0]! - 1 : null;
+}
+
 
 const GLOBAL_GENERIC_HISTORY_COUNTRIES = new Set([
   "world", "international", "international clubs", "europe", "uefa", "unknown",
@@ -1572,7 +1583,8 @@ async function fetchRecentTeamHistory(
   const maximumRequestsPerEuropeTeam = 1 + MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS;
   const requestSlots = scanScope === "global"
     ? missing.length
-    : missing.length * maximumRequestsPerEuropeTeam;
+    : missing.reduce((total, work) =>
+        total + maximumRequestsPerEuropeTeam + (work.lookup.season == null ? 1 : 0), 0);
   const budget = scanScope === "global"
     ? globalSubscriptionVerified
       ? calculateGlobalTeamHistoryRequestBudget(dailyAvailable, minuteAvailable, missing.length, account?.plan ?? null)
@@ -1686,8 +1698,14 @@ async function fetchRecentTeamHistory(
   for (let index = 0; index < missing.length; index += 1) {
     const work = missing[index]!;
     if (stopAfterProviderError || requested >= budget) {
-      pendingTeams += 1;
-      if (scanScope === "europe") persistEuropeWork(work, false);
+      if (scanScope === "europe" && work.rows.size >= 10) {
+        teamsWithMinimumHistory++;
+        for (const row of work.rows.values()) rows.set(String(row["external_id"]), row);
+        persistEuropeWork(work, true);
+      } else {
+        pendingTeams += 1;
+        if (scanScope === "europe") persistEuropeWork(work, false);
+      }
       continue;
     }
 
@@ -1724,6 +1742,17 @@ async function fetchRecentTeamHistory(
         work.nextSeason = scanScope === "europe" && lookup.season != null
           ? lookup.season - 1
           : null;
+        if (scanScope === "europe" && lookup.season == null && work.rows.size < 10 && requested < budget) {
+          if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+          noteTeamRequest();
+          requested++;
+          requestsUsed++;
+          const seasonsBody = await requestProviderPayload(
+            key,
+            "/teams/seasons?team=" + encodeURIComponent(String(lookup.teamId)),
+          );
+          work.nextSeason = getEuropeanTeamHistoryFallbackStartSeason(seasonsBody.response);
+        }
       }
 
       if (scanScope === "europe") {
