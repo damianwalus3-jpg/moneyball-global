@@ -1236,6 +1236,8 @@ const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v4.";
 const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v4.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const EUROPEAN_SHORT_HISTORY_CACHE_TTL_MS = 60 * 60 * 1000;
+const EUROPEAN_TEAM_SEASONS_CACHE_PREFIX = "moneyball.apiFootball.teamSeasons.v1.";
+const EUROPEAN_TEAM_SEASONS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const EUROPEAN_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
 const MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS = 2;
 // API-Football supports up to 99 recent fixtures per team. EUROPA filters
@@ -1261,6 +1263,39 @@ export function getEuropeanTeamHistoryFallbackStartSeason(value: unknown): numbe
     .filter(season => Number.isSafeInteger(season) && season >= 2024 && season <= 2100)
     .sort((left, right) => right - left);
   return seasons.length ? seasons[0]! - 1 : null;
+}
+
+/** Keep the provider's recommended per-team season lookup to at most one call per day. */
+export function readCachedEuropeanTeamSeasons(teamId: number, nowMs = Date.now()): number[] | null {
+  if (!Number.isSafeInteger(teamId) || teamId <= 0 || !Number.isFinite(nowMs)) return null;
+  const raw = readStorageItem(EUROPEAN_TEAM_SEASONS_CACHE_PREFIX + String(teamId));
+  if (!raw) return null;
+  try {
+    const cached = JSON.parse(raw) as { cachedAt?: unknown; seasons?: unknown };
+    if (typeof cached.cachedAt !== "number" || !Number.isFinite(cached.cachedAt) ||
+        nowMs < cached.cachedAt || nowMs - cached.cachedAt >= EUROPEAN_TEAM_SEASONS_CACHE_TTL_MS ||
+        !Array.isArray(cached.seasons)) return null;
+    return cached.seasons
+      .map(value => Number(value))
+      .filter(season => Number.isSafeInteger(season) && season >= 2024 && season <= 2100)
+      .sort((left, right) => left - right);
+  } catch {
+    return null;
+  }
+}
+
+function cacheEuropeanTeamSeasons(teamId: number, seasons: number[], nowMs = Date.now()): void {
+  if (!Number.isSafeInteger(teamId) || teamId <= 0 || !Number.isFinite(nowMs)) return;
+  try {
+    storage()?.setItem(EUROPEAN_TEAM_SEASONS_CACHE_PREFIX + String(teamId), JSON.stringify({
+      cachedAt: nowMs,
+      seasons: [...new Set(seasons)].filter(season =>
+        Number.isSafeInteger(season) && season >= 2024 && season <= 2100,
+      ).sort((left, right) => left - right),
+    }));
+  } catch {
+    // A blocked browser cache only means the next scan may repeat the small lookup.
+  }
 }
 
 
@@ -1750,17 +1785,28 @@ async function fetchRecentTeamHistory(
           : null;
       }
 
-      if (scanScope === "europe" && work.needsSeasonDiscovery && work.rows.size < 10 && requested < budget) {
-        if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
-        noteTeamRequest();
-        requested++;
-        requestsUsed++;
-        const seasonsBody = await requestProviderPayload(
-          key,
-          "/teams/seasons?team=" + encodeURIComponent(String(lookup.teamId)),
-        );
-        work.nextSeason = getEuropeanTeamHistoryFallbackStartSeason(seasonsBody.response);
-        work.needsSeasonDiscovery = false;
+      if (scanScope === "europe" && work.needsSeasonDiscovery && work.rows.size < 10) {
+        const cachedSeasons = readCachedEuropeanTeamSeasons(lookup.teamId);
+        if (cachedSeasons) {
+          work.nextSeason = getEuropeanTeamHistoryFallbackStartSeason(cachedSeasons);
+          work.needsSeasonDiscovery = false;
+        } else if (requested < budget) {
+          if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+          noteTeamRequest();
+          requested++;
+          requestsUsed++;
+          const seasonsBody = await requestProviderPayload(
+            key,
+            "/teams/seasons?team=" + encodeURIComponent(String(lookup.teamId)),
+          );
+          const availableSeasons = Array.isArray(seasonsBody.response)
+            ? seasonsBody.response.map(value => Number(value))
+                .filter(season => Number.isSafeInteger(season) && season >= 2024 && season <= 2100)
+            : [];
+          cacheEuropeanTeamSeasons(lookup.teamId, availableSeasons);
+          work.nextSeason = getEuropeanTeamHistoryFallbackStartSeason(availableSeasons);
+          work.needsSeasonDiscovery = false;
+        }
       }
 
       if (scanScope === "europe") {
