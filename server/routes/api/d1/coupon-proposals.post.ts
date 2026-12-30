@@ -317,12 +317,16 @@ export default defineHandler(async (event) => {
     const proposalInserts = verifiedGroups.map(({ input, fingerprint }) => db.prepare(
       "INSERT OR IGNORE INTO coupon_proposals " +
       "(id,owner_id,scan_run_id,target_date,proposal_type,status,tracking_mode,target_legs,fingerprint,created_at,updated_at,expires_at) " +
-      "VALUES(?,?,?,?,?,'WAITING_FOR_ODDS',?,?,?,?,?,?)",
+      "SELECT ?,?,?,?,?, 'WAITING_FOR_ODDS',?,?,?,?,?,? " +
+      "WHERE ?='WAITING_FOR_ODDS' OR (" +
+        "SELECT COUNT(*) FROM coupon_proposals WHERE owner_id=? AND target_date=? " +
+          "AND tracking_mode='MODEL_TRACKING' AND status='WAITING_FOR_ODDS')<3",
     ).bind(
       crypto.randomUUID(), user.id,
       typeof body["scan_run_id"] === "string" ? body["scan_run_id"] : null,
       targetDate, input.proposal_type, trackingMode, input.prediction_ids.length, fingerprint,
       createdAt, createdAt, expiresAt,
+      trackingMode, user.id, targetDate,
     ));
     const insertResults = await db.batch(proposalInserts);
     if (insertResults.some(result => result.success !== true)) {
@@ -335,6 +339,7 @@ export default defineHandler(async (event) => {
       ).bind(user.id, targetDate, input.proposal_type, trackingMode, fingerprint)
         .first<{ id: string; status: string; tracking_mode: string }>(),
     ));
+    const savedGroups = verifiedGroups.filter((_, groupIndex) => Boolean(proposalRows[groupIndex]));
     const legInserts = verifiedGroups.flatMap((group, groupIndex) => {
       const proposal = proposalRows[groupIndex];
       if (!proposal || proposal.status !== "WAITING_FOR_ODDS") return [];
@@ -361,7 +366,7 @@ export default defineHandler(async (event) => {
     return jsonResponse({
       ok: true,
       target_date: targetDate,
-      proposal_groups_saved: verifiedGroups.length,
+      proposal_groups_saved: savedGroups.length,
       proposal_legs_saved: legInserts.length,
       status: "WAITING_FOR_ODDS",
       tracking_mode: trackingMode,
