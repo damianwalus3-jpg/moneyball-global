@@ -1190,6 +1190,11 @@ async function fetchAllBookmakerOdds(
 const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v2.";
 const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v4.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+// API-Football supports up to 99 recent fixtures per team. EUROPA filters
+// cups and non-senior competitions after retrieval, so a 30-fixture window
+// can leave fewer than the required ten league results for cup-heavy teams.
+// A wider response uses the same one request per team and does not raise quota.
+const EUROPE_TEAM_HISTORY_MATCHES_PER_TEAM = 99;
 const MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN = 100;
 const GLOBAL_TEAM_HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 
@@ -1494,7 +1499,8 @@ async function fetchRecentTeamHistory(
           "&last=" + GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM +
           "&timezone=" + encodeURIComponent("Europe/Brussels")
         : "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
-          "&last=30&timezone=" + encodeURIComponent("Europe/Brussels");
+          "&last=" + EUROPE_TEAM_HISTORY_MATCHES_PER_TEAM +
+          "&timezone=" + encodeURIComponent("Europe/Brussels");
       const body = await requestProviderPayload(key, historyUrl);
       const accepted: Array<Record<string, unknown>> = [];
       for (const raw of body.response as unknown[]) {

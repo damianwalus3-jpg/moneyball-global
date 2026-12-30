@@ -999,8 +999,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_history_stats).toMatchObject({
       teams_requested: 2, fixtures_received: 1, cached_teams: 0, complete: true,
     });
-    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=30");
-    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3010&last=30");
+    expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=99");
+    expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=3010&last=99");
     // A successful provider request with fewer than ten eligible results is
     // not a complete team-history sample and must not be cached for 12 hours.
     expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v2.2010")).toBeNull();
