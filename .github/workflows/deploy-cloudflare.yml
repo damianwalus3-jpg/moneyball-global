@@ -538,12 +538,36 @@ jobs:
           for database in moneyball-global-db moneyball-predictions-a-db moneyball-predictions-b-db; do
             plan_file="$(mktemp)"
             error_file="$(mktemp)"
-            if ! bunx wrangler d1 execute "$database" --remote --command "EXPLAIN QUERY PLAN SELECT id,owner_id,match_id,model_version,market,selection,created_at FROM predictions INDEXED BY predictions_europe_pending_model_idx WHERE owner_id='__moneyball_europe_index_probe__' AND match_id IN ('__moneyball_match_probe_1__','__moneyball_match_probe_2__') AND model_version='MONEYBALL D1 POISSON 1.0' AND settlement_status='pending' AND verified=0 ORDER BY created_at ASC,id ASC" --json >"$plan_file" 2>"$error_file"; then
-              echo "FAIL: EUROPA pending prediction EXPLAIN failed for $database"
-              cat "$error_file"
-              cat "$plan_file"
-              exit 1
-            fi
+            attempt=1
+            delay=3
+            while true; do
+              if bunx wrangler d1 execute "$database" --remote --command "EXPLAIN QUERY PLAN SELECT id,owner_id,match_id,model_version,market,selection,created_at FROM predictions INDEXED BY predictions_europe_pending_model_idx WHERE owner_id='__moneyball_europe_index_probe__' AND match_id IN ('__moneyball_match_probe_1__','__moneyball_match_probe_2__') AND model_version='MONEYBALL D1 POISSON 1.0' AND settlement_status='pending' AND verified=0 ORDER BY created_at ASC,id ASC" --json >"$plan_file" 2>"$error_file"; then
+                break
+              else
+                status=$?
+              fi
+
+              if ! grep -Eqi '7429|D1 DB is overloaded|Too many resources consumed within a 10 second window' "$plan_file" "$error_file"; then
+                echo "FAIL: EUROPA pending prediction EXPLAIN failed for $database with a non-overload error; not retrying."
+                cat "$error_file"
+                cat "$plan_file"
+                rm -f "$plan_file" "$error_file"
+                exit "$status"
+              fi
+              if [[ "$attempt" -ge 5 ]]; then
+                echo "FAIL: D1 remained overloaded after five bounded EUROPA pending prediction index checks for $database."
+                cat "$error_file"
+                cat "$plan_file"
+                rm -f "$plan_file" "$error_file"
+                exit "$status"
+              fi
+
+              echo "D1 is temporarily overloaded for $database; retrying EUROPA pending prediction index check $((attempt + 1))/5 in ${delay}s."
+              sleep "$delay"
+              delay=$((delay * 2))
+              if [[ "$delay" -gt 20 ]]; then delay=20; fi
+              attempt=$((attempt + 1))
+            done
             plan_file="$plan_file" D1_INDEX_DATABASE="$database" python - <<'PY'
           import json, os
           with open(os.environ["plan_file"], encoding="utf-8") as handle:
