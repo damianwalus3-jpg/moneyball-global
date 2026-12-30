@@ -151,7 +151,7 @@ export function getOpenFootballArchiveManifest(): OpenFootballLeagueFile[] {
 
 const OPENFOOTBALL_IMPORT_DATASET = "openfootball_global_archive_v4";
 const OPENFOOTBALL_PARSER_VERSION_DATASET = "openfootball_global_archive_parser_version_v1";
-const OPENFOOTBALL_PARSER_VERSION = "score-before-teams-and-numeric-dates-v2";
+const OPENFOOTBALL_PARSER_VERSION = "score-before-teams-numeric-dates-and-real-indentation-v3";
 const OPENFOOTBALL_RAW_BASE = "https://raw.githubusercontent.com/openfootball/football.json/master/";
 const OPENFOOTBALL_WORLD_RAW_BASE = "https://raw.githubusercontent.com/openfootball/world/master/";
 const OPENFOOTBALL_EUROPE_RAW_BASE = "https://raw.githubusercontent.com/openfootball/europe/master/";
@@ -346,8 +346,8 @@ export function parseOpenFootballTextMatches(text: string, file: OpenFootballLea
       round = roundMatch[1].trim().slice(0, 120);
       continue;
     }
-    const namedDate = line.match(/^\s{2}[A-Z][a-z]{2}\s+([A-Z][a-z]{2})\s+(\d{1,2})(?:\s+(\d{4}))?\s*$/);
-    const numericDate = line.match(/^\s{2}(\d{1,2})\.(\d{1,2})\.\s*$/);
+    const namedDate = line.match(/^\s*(?:[A-Z][a-z]{2}\s+)?([A-Z][a-z]{2})\s+(\d{1,2})(?:\s+(\d{4}))?\s*$/);
+    const numericDate = line.match(/^\s*(\d{1,2})\.(\d{1,2})\.\s*$/);
     if (namedDate || numericDate) {
       const day = Number(namedDate?.[2] ?? numericDate?.[1]);
       const month = namedDate
@@ -373,7 +373,7 @@ export function parseOpenFootballTextMatches(text: string, file: OpenFootballLea
     }
     if (!currentDate) continue;
 
-    const fixtureMatch = line.match(/^\s{4,}(?:(?:\d{1,2}:\d{2})\s+)?(.+?)\s+v\s+(.+?)\s+(\d{1,2})\s*-\s*(\d{1,2})(?:\s+\((\d{1,2})\s*-\s*(\d{1,2})\))?\s*$/);
+    const fixtureMatch = line.match(/^\s{2,}(?:(?:\d{1,2}:\d{2})\s+)?(.+?)\s+v\s+(.+?)\s+(\d{1,2})\s*-\s*(\d{1,2})(?:\s+\((\d{1,2})\s*-\s*(\d{1,2})\))?\s*$/);
     if (fixtureMatch) {
       matches.push({
         date: currentDate,
@@ -394,7 +394,7 @@ export function parseOpenFootballTextMatches(text: string, file: OpenFootballLea
     // home and away names: "Home Team 2-1 (1-0) Away Team". The prior parser
     // only accepted the "Home v Away 2-1" convention and silently imported
     // zero rows from these otherwise valid current-season files.
-    const scoreBeforeTeams = line.match(/^\s{4,}(?:(?:\d{1,2}:\d{2})\s+)?(.+?)\s+(\d{1,2})\s*-\s*(\d{1,2})(?:\s+\((\d{1,2})\s*-\s*(\d{1,2})\))?\s+(.+?)\s*$/);
+    const scoreBeforeTeams = line.match(/^\s{2,}(?:(?:\d{1,2}:\d{2})\s+)?(.+?)\s+(\d{1,2})\s*-\s*(\d{1,2})(?:\s+\((\d{1,2})\s*-\s*(\d{1,2})\))?\s+(.+?)\s*$/);
     if (!scoreBeforeTeams) continue;
     matches.push({
       date: currentDate,
