@@ -555,9 +555,11 @@ describe("OpenFootball public archive importer", () => {
       );
       expect(rows, sample.file.path).toHaveLength(1);
       expect(rows[0]).toMatchObject(sample.expected);
-      expect(rows[0]?.kickoff_at).toBe(sample.date.includes("Jul") || sample.date.includes("Aug")
-        ? "2026-" + (sample.date.includes("Jul") ? "07" : "08") + "-01T23:59:59.999Z"
-        : undefined);
+      const dateParts = sample.date.match(/^[A-Z][a-z]{2} ([A-Z][a-z]{2}) (\d{1,2}) (\d{4})$/);
+      expect(dateParts).not.toBeNull();
+      const month = dateParts?.[1] === "Jul" ? "07" : "08";
+      const day = String(Number(dateParts?.[2])).padStart(2, "0");
+      expect(rows[0]?.kickoff_at).toBe("2026-" + month + "-" + day + "T23:59:59.999Z");
     }
   });
 
