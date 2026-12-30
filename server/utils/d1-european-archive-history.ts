@@ -279,25 +279,32 @@ function archiveHistorySql(
       "AND f.kickoff_at>=? AND f.kickoff_at<? " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
-      "AND EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
+      "AND (EXISTS (SELECT 1 FROM json_each(?) AS search_entry " +
         "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(s.country) " +
         "AND (instr(lower(f.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
         "OR instr(f.home_team,json_extract(search_entry.value,'$.term'))>0 " +
         "OR instr(lower(f.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
-        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0))" +
+        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0)) " +
+        "OR (f.source='API-Football' AND EXISTS (SELECT 1 FROM json_each(?) AS identity_entry " +
+          "WHERE lower(json_extract(identity_entry.value,'$.country'))=lower(s.country) " +
+          "AND (CAST(json_extract(identity_entry.value,'$.team_id') AS INTEGER)=f.home_team_id " +
+          "OR CAST(json_extract(identity_entry.value,'$.team_id') AS INTEGER)=f.away_team_id))))" +
       publicResults +
     "), appearances AS (" +
       "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
-      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
+      "fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+       "home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
       "UNION ALL " +
       "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
-      "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
+      "fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+       "home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
     "), ranked AS (" +
       "SELECT *,ROW_NUMBER() OVER (PARTITION BY country,tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
       "FROM appearances" +
     ") " +
     "SELECT DISTINCT fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
-      "home_team,away_team,fulltime_home,fulltime_away,home_expected_goals,away_expected_goals " +
+      "home_team,away_team,fulltime_home,fulltime_away,fixture_source,home_team_provider_id,away_team_provider_id," +
+       "home_expected_goals,away_expected_goals " +
     "FROM ranked WHERE team_rank<=" + safeMaxMatches + " " +
     "ORDER BY kickoff_at DESC,fixture_id DESC"
   );
