@@ -77,3 +77,52 @@ Cloudflare application and migration deployment are successful. New proposal cod
 - Coupon gates remain unchanged: calibrated probability above 65%, verified history and model coverage requirements, exact fresh prematch quote, EV at least +3%, fixed €5 virtual stake.
 - Quote-less proposals remain non-financial records; no odds/EV/stake/return are invented and bankroll is not changed.
 - No existing coupons, settlements, results or bankroll transactions were rewritten by this code release.
+
+## Final 68-league backfill release update — 2026-12-30 18:36 UTC
+
+### Production releases
+- Minute-Cron backfill release merged as `1444ae1530c89c5e257a9836d8c4fce633600cf5` (PR #799).
+- D1 overload verification retry merged as `f4134fdd4945a0ab402de3de61e1d186387be700` (PR #800).
+- Serbia source-key fix merged as `66931e63076ea3319167670497e6ab4b293593a3` (PR #801).
+- Duplicate Serbia PR #802 was closed unmerged because PR #801 already contained the same source mapping plus the importer retry correction.
+- Main CI run `52814281868`: SUCCESS.
+- Cloudflare deploy run `52814281839`: SUCCESS. Worker publication, cron validation, all production index checks, all four D1 databases, login smoke test and ephemeral-owner login/session E2E all passed.
+- CI tests, type-check, build, generated Cron handler check and Wrangler dry-run all passed.
+- Temporary Vercel Preview rate-limit status is not a production blocker; production host is Cloudflare Worker `moneyball-global`.
+
+### Production data snapshot
+Captured by the deployment health check at 2026-12-30 18:36:41.802 UTC:
+- `schema_ready=true`.
+- Four D1 databases ready, each with 36/36 required migrations and no missing tables.
+- EUROPA public-results archive: `in_progress`, 8/68 leagues, 3,036 completed results, 4 countries, last processed league `czech1`.
+- History cutoff remains `2024-01-01T00:00:00.000Z`; source licence is CC BY 4.0.
+- EUROPA PropLine scheduler: `complete`; 3/3 scopes queried, 14 matches queried, 4 requests, 15,777 quotes saved, 12 fixtures with quotes, no unsupported scopes and no error in the snapshot.
+
+### Full 68-source audit
+- All 68 manifest CSV paths exist in the upstream public repository.
+- Before the Serbia correction, 67 files contained eligible completed results from 2024 onward, totalling 47,150 results.
+- The Serbia CSV has 776 total rows and uses upstream `league=serbia1`, not `serbia`. The manifest now maps application key `serbia` to `source_league_key: "serbia1"`.
+- Independent source check confirms 624 completed Serbia results from 2024 onward are eligible for import.
+- PR #801 adds the Serbia mapping, a regression test that uses the actual production manifest, and immediate retry for a previous `EUROPEAN_PUBLIC_RESULTS_NO_ELIGIBLE_ROWS` state after a source mapping correction.
+- All 68 sources are therefore expected to yield eligible data after the mapping fix. Do not mark the archive complete based solely on source availability; require the production counter to reach 68/68 and all league states to have positive imported_rows.
+
+### Import execution
+- Production Worker has a dedicated `* * * * *` Cron trigger for EUROPA public-results backfill.
+- Each invocation imports one bounded allow-listed CSV using the existing idempotent upserts and D1 cursor. The minute trigger replaces an old 15-minute feed slot; it does not add a fifth Cron Trigger.
+- GLOBAL public results, OpenFootball, Open-Matchday and G3 schedule retain their previous 15-minute cadence in the corresponding minute positions; 30-minute scan and other independent triggers remain unchanged.
+- The minute schedule is confirmed in the generated Worker bundle and deployed production Worker.
+- Current verified completion is 8/68. Remaining 60 league files will be imported incrementally by scheduled minute runs. Do not report 68/68 until a fresh production health response confirms it.
+- Temporary D1 overload error 7429 during a post-deploy EXPLAIN check was addressed in PR #800 with bounded retry only for recognized overload responses; the exact index assertion remains strict.
+
+### Safety/scope
+- Europe-only senior competition allow-list remains 68 entries; no Africa/Asia sources added.
+- No historical data before 2024-01-01 is imported.
+- No user coupons, prediction rows, settlements, bankroll transactions or balances were modified by this release.
+- GLOBAL selection rules, odds source policy, cadence and 6-hour quote freshness remain unchanged.
+- Production cutover remains false; keep the existing rollback boundary intact.
+
+### Next verification gate
+1. Read production `/api/d1/health` after later minute Cron runs.
+2. Confirm `completed_leagues=68`, `leagues=68`, `status=complete`, and result count above zero for every competition.
+3. Investigate/retry any remaining `moneyball_import_state` league error; don't mark an empty/failed source complete.
+4. Only then close the 68-league archive task.
