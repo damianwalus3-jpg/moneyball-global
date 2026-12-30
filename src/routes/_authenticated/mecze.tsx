@@ -2641,7 +2641,21 @@ async function importGlobalG3ManualCsv(){
    ) : <div className="grid gap-3">
    {matches.map(match=>{
     const allRowsForMatch=byMatch.get(String(match["id"]))??[];
-    const rows=allRowsForMatch.filter(row=>scanScope==="global"?predictionIsGlobal(row):!predictionIsGlobal(row));
+    const rows=allRowsForMatch.filter(row=>{
+     const isInScope=scanScope==="global"?predictionIsGlobal(row):!predictionIsGlobal(row);
+     if(!isInScope)return false;
+     if(scanScope!=="global")return true;
+     // Keep old analysis-only rows in storage for audit, but do not display them
+     // as current Global Beta forecasts after the stricter 10/10 history gate.
+     const coverage=row["data_coverage"]&&typeof row["data_coverage"]==="object"
+      ?row["data_coverage"] as R:{};
+     const homeMatches=Number(coverage["home_history_matches"]);
+     const awayMatches=Number(coverage["away_history_matches"]);
+     const modelCoverage=Number(coverage["model_coverage"]);
+     return Number.isSafeInteger(homeMatches)&&homeMatches>=10&&
+      Number.isSafeInteger(awayMatches)&&awayMatches>=10&&
+      Number.isFinite(modelCoverage)&&modelCoverage>=55;
+    });
     const matchIsGlobalBeta=scanScope==="global";
     const verifiedResult=getVerifiedD1MatchResult(match);
     const providerForecast=providerForecastByMatch.get(String(match["id"]))??rows.map(row=>{
