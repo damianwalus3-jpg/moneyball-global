@@ -30,6 +30,8 @@ export interface EuropeanArchiveHistoryMerge {
 
 export const EUROPEAN_ARCHIVE_HISTORY_START_DATE = "2025-01-01";
 export const EUROPEAN_ARCHIVE_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
+export const EUROPEAN_PUBLIC_RESULTS_HISTORY_START_DATE = "2024-01-01";
+export const EUROPEAN_PUBLIC_RESULTS_HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 export const GLOBAL_ARCHIVE_HISTORY_START_DATE = "2024-01-01";
 export const GLOBAL_ARCHIVE_HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 export const EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM = 80;
@@ -577,7 +579,9 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
     const statement = db.prepare(archiveHistoryTargetsSql(maxMatchesPerTeam, includeGlobalPublicResults, includeEuropeanPublicResults))
       .bind(...(includeGlobalPublicResults
         ? [JSON.stringify(payload), historyStartAt, historyStartAt, historyStartAt]
-        : [JSON.stringify(payload), historyStartAt]));
+        : includeEuropeanPublicResults
+          ? [JSON.stringify(payload), historyStartAt, EUROPEAN_PUBLIC_RESULTS_HISTORY_START_AT]
+          : [JSON.stringify(payload), historyStartAt]));
     prepared.push({
       fixture_ids: payload.map(target => target.fixture_id),
       statement,
@@ -665,7 +669,7 @@ export async function readD1EuropeanArchiveHistory(
       ...plan.countries, from, before, JSON.stringify(plan.search_entries),
     );
   } else if (includeEuropeanPublicResults) {
-    historyBindings.push(...plan.countries, from, before, JSON.stringify(plan.search_entries));
+    historyBindings.push(...plan.countries, EUROPEAN_PUBLIC_RESULTS_HISTORY_START_AT, before, JSON.stringify(plan.search_entries));
   }
   const statement = db.prepare(archiveHistorySql(
     plan.countries.length, maxMatchesPerTeam, includeGlobalPublicResults, includeEuropeanPublicResults,
