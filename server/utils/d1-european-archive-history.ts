@@ -384,7 +384,9 @@ function archiveHistoryTargetsSql(
       "SELECT CAST(json_extract(t.value,'$.fixture_id') AS INTEGER) AS target_id," +
       "json_extract(t.value,'$.country') AS target_country," +
       "json_extract(t.value,'$.kickoff_at') AS target_kickoff_at," +
-      "json_extract(t.value,'$.search_entries') AS search_entries " +
+      "json_extract(t.value,'$.search_entries') AS search_entries," +
+       "CAST(json_extract(t.value,'$.home_team_provider_id') AS INTEGER) AS home_team_provider_id," +
+       "CAST(json_extract(t.value,'$.away_team_provider_id') AS INTEGER) AS away_team_provider_id " +
       "FROM json_each(?) AS t" +
     "), eligible AS (" +
       "SELECT t.target_id,f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
@@ -401,12 +403,16 @@ function archiveHistoryTargetsSql(
       "AND f.kickoff_at>=? AND f.kickoff_at<t.target_kickoff_at " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
       "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
-      "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
+      "AND (EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
         "WHERE lower(json_extract(search_entry.value,'$.country'))=lower(s.country) " +
         "AND (instr(lower(f.home_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
         "OR instr(f.home_team,json_extract(search_entry.value,'$.term'))>0 " +
         "OR instr(lower(f.away_team),lower(json_extract(search_entry.value,'$.term')))>0 " +
-        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0))" +
+        "OR instr(f.away_team,json_extract(search_entry.value,'$.term'))>0)) " +
+        "OR (f.source='API-Football' AND ((t.home_team_provider_id>0 AND " +
+          "(f.home_team_id=t.home_team_provider_id OR f.away_team_id=t.home_team_provider_id)) " +
+        "OR (t.away_team_provider_id>0 AND " +
+          "(f.home_team_id=t.away_team_provider_id OR f.away_team_id=t.away_team_provider_id)))))" +
       publicResults +
     "), appearances AS (" +
       "SELECT target_id,fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
@@ -459,6 +465,14 @@ function parseArchiveHistoryRow(
     id: sourceType + ":" + fixtureId,
     home_team: homeTeam,
     away_team: awayTeam,
+    ...(String(value["fixture_source"] ?? "") === "API-Football" &&
+        Number.isSafeInteger(Number(value["home_team_provider_id"])) && Number(value["home_team_provider_id"]) > 0
+      ? { home_team_provider_id: Number(value["home_team_provider_id"]) }
+      : {}),
+    ...(String(value["fixture_source"] ?? "") === "API-Football" &&
+        Number.isSafeInteger(Number(value["away_team_provider_id"])) && Number(value["away_team_provider_id"]) > 0
+      ? { away_team_provider_id: Number(value["away_team_provider_id"]) }
+      : {}),
     competition,
     country: validString(value["country"]),
     league_id: Number.isSafeInteger(Number(value["league_id"])) ? Number(value["league_id"]) : null,
@@ -594,17 +608,23 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
       country: string;
       kickoff_at: string;
       search_entries: Array<{ country: string; term: string }>;
+      home_team_provider_id: number | null;
+      away_team_provider_id: number | null;
     }> = [];
 
     for (const target of targetBatch) {
       const plan = buildEuropeanArchiveHistorySearchPlan([target]);
       const cutoff = Date.parse(String(target.kickoff_at ?? ""));
-      if (!plan.countries.length || !plan.search_entries.length || !Number.isFinite(cutoff)) continue;
+      if (!plan.countries.length || (!plan.search_entries.length && !plan.identity_entries.length) || !Number.isFinite(cutoff)) continue;
       payload.push({
         fixture_id: target.fixture_id,
         country: plan.countries[0]!,
         kickoff_at: new Date(cutoff).toISOString(),
         search_entries: plan.search_entries,
+        home_team_provider_id: Number.isSafeInteger(target.home_team_provider_id) && Number(target.home_team_provider_id) > 0
+          ? Number(target.home_team_provider_id) : null,
+        away_team_provider_id: Number.isSafeInteger(target.away_team_provider_id) && Number(target.away_team_provider_id) > 0
+          ? Number(target.away_team_provider_id) : null,
       });
     }
     if (!payload.length) continue;
@@ -685,7 +705,7 @@ export async function readD1EuropeanArchiveHistory(
     history_start_date: historyStartDate,
     max_matches_per_team: Number.isSafeInteger(maxMatchesPerTeam) ? Math.max(1, Math.min(80, maxMatchesPerTeam)) : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
   };
-  if (!plan.countries.length || !plan.search_entries.length) return empty;
+  if (!plan.countries.length || (!plan.search_entries.length && !plan.identity_entries.length)) return empty;
 
   const kickoffs = targets
     .map((target) => Date.parse(String(target.kickoff_at ?? "")))
@@ -697,7 +717,9 @@ export async function readD1EuropeanArchiveHistory(
   const before = new Date(latestKickoff).toISOString();
   const includeGlobalPublicResults = sourceType === "GLOBAL_ARCHIVE";
   const includeEuropeanPublicResults = sourceType === "EUROPEAN_ARCHIVE";
-  const historyBindings: Array<string | number | null> = [...plan.countries, from, before, JSON.stringify(plan.search_entries)];
+  const historyBindings: Array<string | number | null> = [
+    ...plan.countries, from, before, JSON.stringify(plan.search_entries), JSON.stringify(plan.identity_entries),
+  ];
   if (includeGlobalPublicResults) {
     historyBindings.push(
       ...plan.countries, from, before, JSON.stringify(plan.search_entries),
