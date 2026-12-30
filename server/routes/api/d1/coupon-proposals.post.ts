@@ -274,14 +274,14 @@ export default defineHandler(async (event) => {
           "AND tracking_mode='MODEL_TRACKING' AND status='WAITING_FOR_ODDS'",
       ).bind(user.id, targetDate).all<{ id: string }>();
       const existingIds = (existingProposals.results ?? []).map(row => String(row.id)).filter(Boolean);
-      const existingPredictionRows = existingIds.length
+      const existingMatchRows = existingIds.length
         ? await db.prepare(
             "SELECT match_id FROM coupon_proposal_legs WHERE owner_id=? AND proposal_id IN (" +
               existingIds.map(() => "?").join(",") + ")",
           ).bind(user.id, ...existingIds).all<{ match_id: string }>()
         : { results: [] as { match_id: string }[] };
       const existingMatchIds = new Set(
-        (existingPredictionRows.results ?? []).map(row => String(row.match_id)),
+        (existingMatchRows.results ?? []).map(row => String(row.match_id)),
       );
       const selectedMatchIds = new Set(selectEuropeanModelTrackingMatchIds(
         verifiedGroups.map(group => group.candidates[0]?.match.id ?? ""),
