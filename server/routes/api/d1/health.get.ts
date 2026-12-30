@@ -11,6 +11,7 @@ import {
 } from "../../../utils/d1-global-g3-oddsrelay-scheduler";
 import { D1_PAUSED_RESULT_PROVIDERS, D1_RESULT_PROVIDERS } from "../../../utils/d1-result-provider-list";
 import { readD1EuropeanPublicResultsDatasetStatus } from "../../../utils/d1-european-public-results-dataset";
+import { readD1EuropeanArchiveHealthSummary } from "../../../utils/d1-european-archive-health";
 import { buildD1CouponFinanceIntegrityQuery, buildD1GlobalCouponSettlementIntegrityQuery } from "../../../utils/d1-coupon-finance";
 import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
 import {
@@ -175,6 +176,7 @@ export default defineHandler(async (event) => {
 
   const databases = { main, predictions_a: predictionsA, predictions_b: predictionsB, odds };
   const europeanPublicResultsDataset = await readD1EuropeanPublicResultsDatasetStatus(env.DB);
+  const apiFootballEuropeanArchive = await readD1EuropeanArchiveHealthSummary(env.DB);
 
   // Public health exposes only aggregate G3 archive-import progress. Owner
   // identifiers and the serialized D1 import plan are never returned.
@@ -1012,6 +1014,7 @@ export default defineHandler(async (event) => {
     schema_ready: schemaReady,
     databases,
     openfootball_archive: openFootballArchive,
+    api_football_european_archive: apiFootballEuropeanArchive,
     european_public_results_dataset: europeanPublicResultsDataset,
     global_public_results_dataset: globalPublicResultsDataset,
     global_open_matchday: openMatchdayGlobal,
