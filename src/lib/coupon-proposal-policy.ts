@@ -84,3 +84,20 @@ export function buildEuropeanCouponProposalPlan(
 
   return groups;
 }
+
+
+/**
+ * Probability-first model coupon tracking. It intentionally creates independent
+ * one-leg recommendations rather than combining several probabilities into a
+ * lower-probability accumulator. Odds, EV and bookmaker availability are not inputs.
+ */
+export function buildEuropeanModelTrackingPlan(
+  candidates: readonly EuropeanCouponProposalCandidate[],
+): EuropeanCouponProposalGroup[] {
+  return bestDistinctCandidates(candidates, 65)
+    .slice(0, 3)
+    .map(candidate => ({
+      proposalType: "MAIN" as const,
+      predictionIds: [candidate.predictionId],
+    }));
+}
