@@ -1564,13 +1564,12 @@ async function fetchRecentTeamHistory(
       }
       completed++;
       try {
-        // A provider response may contain fewer than ten eligible senior-league
-        // results even when the request itself succeeded. Do not cache that
-        // partial sample for twelve hours: the next scan must be able to retry
-        // with fresh provider data instead of freezing a 7/10 history forever.
-        // GLOBAL keeps its own 17-match requirement and separate cache.
-        const minimumCacheRows = scanScope === "global" ? GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM : 10;
-        if (accepted.length >= minimumCacheRows) {
+        // EUROPA must not freeze a short eligible sample for twelve hours:
+        // the next scan should retry it and may find older eligible league games
+        // beyond cups/other filtered fixtures. GLOBAL retains its original cache
+        // behavior and isolated cache namespace without any policy change.
+        const shouldCache = scanScope === "global" || accepted.length >= 10;
+        if (shouldCache) {
           const cachePrefix = scanScope === "global" ? GLOBAL_TEAM_HISTORY_CACHE_PREFIX : TEAM_HISTORY_CACHE_PREFIX;
           storage()?.setItem(cachePrefix + lookup.cacheKey, JSON.stringify({ cachedAt: Date.now(), rows: accepted }));
         }
