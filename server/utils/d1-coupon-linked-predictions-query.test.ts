@@ -7,8 +7,8 @@ describe("D1 coupon-linked prediction query", () => {
     expect(query).toEqual({
       sql:
         "SELECT prediction_id FROM coupon_legs INDEXED BY coupon_legs_owner_prediction_idx " +
-        "WHERE owner_id=? AND prediction_id IN (?,?,?)",
-      bindings: ["owner-1", "p-1", "p-2", ""].filter(value => value !== ""),
+        "WHERE owner_id=? AND prediction_id IN (?,?)",
+      bindings: ["owner-1", "p-1", "p-2"],
     });
   });
 
