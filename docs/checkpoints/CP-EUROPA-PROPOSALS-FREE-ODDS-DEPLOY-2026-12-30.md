@@ -34,3 +34,46 @@
 
 ## Honest release status
 Cloudflare application and migration deployment are successful. New proposal code is live. The 68-file EUROPA public-history import and first EUROPA PropLine poll are not yet confirmed by production health, and full Android end-to-end coupon-generation verification has not yet been performed. Do not mark the complete data/odds workflow as fully proven until those checks pass.
+
+## Post-merge verification update — 2026-12-30 18:09:52 UTC
+
+### Merged recovery release
+- PR #793 merged into `main`: https://github.com/damianwalus3-jpg/moneyball-global/pull/793
+- Merge commit: `acf0984d83efee077012f1a81fe40565fe7f8c93`.
+- Superseded duplicate PR #792 was closed after its useful fixes were incorporated into #793.
+- Main Moneyball CI run #52809445735: SUCCESS; 148/148 test files and 1713/1713 tests passed; type-check, build, Cron handler validation and Wrangler dry-run passed.
+- Cloudflare production deploy run #52809445640: SUCCESS; Worker build/deploy, archive/index checks, D1 readiness and auth smoke tests passed.
+- Production login smoke test and ephemeral-owner login/session end-to-end test passed. This is not a substitute for the user's own authenticated Android/browser test.
+
+### Production D1 health snapshot
+- Captured by the deployment verification at 2026-12-30 18:09:52 UTC.
+- `schema_ready=true`; all four production D1 databases are ready with 36/36 migrations and no missing tables.
+- Durable migration markers `core`, `predictions_a`, `predictions_b`, `odds_dependencies` and `provider_odds` are all `complete`.
+- API-Football and PropLine keys are configured in the Worker.
+- `production_cutover=false` remains intentional and must not be changed before the authenticated Android E2E and rollback gates pass.
+
+### EUROPA free data is now running
+- Public historical results dataset status: `in_progress`, 1/68 selected European senior competitions imported, 349 result rows, last processed league `austria2`.
+- Historical result cutoff remains 2024-01-01. The dataset uses CC BY 4.0 and is separate from GLOBAL.
+- Do not call the 68-league archive complete yet. Remaining leagues must continue through scheduled bounded imports and any failed files must be diagnosed.
+
+### EUROPA free odds poller is now verified
+- Scheduler status: `complete`, slot `999252`, 3/3 scopes queried, 14 matches queried from 19 eligible matches.
+- Four provider requests, 15,759 quote records saved, 45 provider fixtures observed, 12 fixtures with quotes.
+- Provider status `imported`, no unsupported scopes and no recorded scheduler error in this health snapshot.
+- Daily budget ceiling remains 336 EUROPA requests; combined GLOBAL+EUROPA ceiling remains 960/1,000 requests. No prices are fabricated for unsupported leagues or markets.
+
+### Remaining operational and Android verification
+1. Continue scheduled EUROPA history imports and verify completed leagues/results increase; 1/68 is only the first confirmed batch.
+2. Repeat a read-only health check after later Cron slots to confirm history progress and continued odds updates.
+3. On the user's Android browser, run an authenticated EUROPA scan using the locally saved API-Football key. Verify history readiness, quote freshness, quote-less proposal retention and active-coupon promotion.
+4. Verify proposal creation does not change existing coupons, bankroll transactions or settlements.
+5. Keep the Supabase/production cutover boundary unchanged until real Android E2E and rollback rehearsal pass.
+
+### Safety and scope
+- EUROPA retry cooldown is 15 minutes; the active EUROPA page refresh interval is 30 minutes.
+- EUROPA quotes older than 3 hours are re-probed; GLOBAL retains its existing 6-hour quote-freshness policy and 3-hour refresh cadence.
+- EUROPA fixture-specific probes are bounded to 30 per scan and remain subject to provider quota.
+- Coupon gates remain unchanged: calibrated probability above 65%, verified history and model coverage requirements, exact fresh prematch quote, EV at least +3%, fixed €5 virtual stake.
+- Quote-less proposals remain non-financial records; no odds/EV/stake/return are invented and bankroll is not changed.
+- No existing coupons, settlements, results or bankroll transactions were rewritten by this code release.
