@@ -1019,9 +1019,9 @@ describe("browser-direct API-Football full daily scan transport", () => {
     // Both provider season years are checked. The terminal short
     // sample is cached to avoid repeating billable queries, but stays below
     // the 10-match coupon gate in the model.
-    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.2010") ?? "{}"))
+    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v4.2010") ?? "{}"))
       .toMatchObject({ complete: true, rows: [expect.objectContaining({ external_id: "7001" })] });
-    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.3010") ?? "{}"))
+    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v4.3010") ?? "{}"))
       .toMatchObject({ complete: true, rows: [expect.objectContaining({ external_id: "7002" })] });
     expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v2.2010")).toBeNull();
   });
@@ -1096,8 +1096,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(new Set(awayIds).size).toBe(10);
     expect(homeIds).toHaveLength(10);
     expect(awayIds).toHaveLength(10);
-    expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.2010")).not.toBeNull();
-    expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.3010")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v4.2010")).not.toBeNull();
+    expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v4.3010")).not.toBeNull();
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
@@ -1117,7 +1117,15 @@ describe("browser-direct API-Football full daily scan transport", () => {
       home_score: 2,
       away_score: 1,
     }));
+    // v3 may claim that 7/10 is terminal because it stopped before API season 2024.
     window.localStorage.setItem("moneyball.apiFootball.teamHistory.v3.2010", JSON.stringify({
+      cachedAt: Date.now(),
+      rows: cachedRecent,
+      complete: true,
+      needsRecent: false,
+      nextSeason: 2024,
+    }));
+    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v4.2010", JSON.stringify({
       cachedAt: Date.now(),
       rows: cachedRecent,
       complete: false,
@@ -1125,7 +1133,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       nextSeason: 2026,
     }));
     // This other side is already complete and must not consume any API calls.
-    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v3.3010", JSON.stringify({
+    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v4.3010", JSON.stringify({
       cachedAt: Date.now(),
       rows: [],
       complete: true,
@@ -1160,7 +1168,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       complete: false,
       request_budget: 1,
     });
-    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.2010") ?? "{}"))
+    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v4.2010") ?? "{}"))
       .toMatchObject({ complete: false, needsRecent: false, nextSeason: 2025 });
 
     vi.unstubAllGlobals();
@@ -1220,7 +1228,11 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(new Set(homeRows.map(row => String(row["external_id"]))).size).toBe(10);
     expect(homeRows.every(row => String(row["kickoff_at"]) >= "2025-01-01T00:00:00.000Z")).toBe(true);
     expect(homeRows.some(row => row["external_id"] === "9041" || row["external_id"] === "9042")).toBe(false);
-    expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.2010")).not.toBeNull();
+    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v4.2010") ?? "{}"))
+      .toMatchObject({ complete: true, rows: expect.arrayContaining([expect.objectContaining({ external_id: "9040" })]) });
+    // The old v3 record remains untouched and is no longer read by EUROPA v4.
+    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.2010") ?? "{}"))
+      .toMatchObject({ complete: true, rows: cachedRecent, nextSeason: 2024 });
   });
 
   it("does not mark team history complete when an API request fails", async () => {
