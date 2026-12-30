@@ -130,7 +130,8 @@ export default defineHandler(async (event) => {
         : [];
       if (!proposalType || predictionIds.length !== TYPE_LEG_COUNT[proposalType] ||
           predictionIds.some(value => !value) ||
-          new Set(predictionIds).size !== predictionIds.length) {
+          new Set(predictionIds).size !== predictionIds.length ||
+          (trackingMode === "MODEL_TRACKING" && proposalType !== "MAIN")) {
         return jsonResponse({ ok: false, error: "INVALID_PROPOSAL_SHAPE" }, 400);
       }
       groups.push({ proposal_type: proposalType, prediction_ids: predictionIds });
