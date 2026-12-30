@@ -1315,6 +1315,14 @@ async function importGlobalG3ManualCsv(){
    ].filter(([,count])=>Number(count)>0).map(([label,count])=>label+" +"+count).join(", ");
    if(result.global_analysis_only){
     toast.success("GLOBAL · "+result.matches_found+" meczów światowych · przedmeczowe: "+(result.global_analysis_fixtures_analyzed??coverage?.analyzed??0)+" · live/zakończone: "+(result.global_analysis_fixtures_not_pre_match??coverage?.not_pre_match??0)+" · rynki modelu: "+(result.global_analysis_markets??0)+" · świeży kurs dla dokładnego rynku/selekcji: "+(result.model_markets_with_quotes??0)+"/"+(result.global_analysis_markets??0)+" · bez świeżego kursu dla selekcji: "+(result.global_analysis_markets_without_fresh_quotes??0)+" · raw EV >= +3%: "+(result.global_analysis_markets_raw_ev_at_least_3pct??0)+" · raw EV < +3%: "+(result.global_analysis_markets_raw_ev_below_3pct??0)+" · prognozy: "+(result.global_analysis_forecasts_created??0)+" utworzone / "+(result.global_analysis_forecasts_updated??0)+" zaktualizowane · historia: "+(result.global_analysis_fixtures_with_history??0)+" gotowych / "+(result.global_analysis_fixtures_without_history??0)+" bez historii · wszystkie świeże kursy w bazie: "+(result.fresh_bookmaker_quotes??0)+".");
+
+   }else{
+    toast.success((result.tomorrow_analysis_only?"Analiza JUTRO zakończona: ":"Analiza zakończona: ")+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
+     (fixtureFilterSummary?" · odfiltrowane przez API: "+fixtureFilterSummary:"")+
+     (extraFixtureSummary?" · dodatkowe źródła: "+extraFixtureSummary:"")+oddsSummary+
+     (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
+     (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
+   }
     if(result.history_sync){
      const shortHistorySamples=Array.isArray(result.history_sync.short_history_samples)?result.history_sync.short_history_samples:[];
      const shortHistoryLabel=shortHistorySamples.slice(0,3).map(item=>
@@ -1333,13 +1341,6 @@ async function importGlobalG3ManualCsv(){
       (result.history_sync.skipped_reason?" · "+result.history_sync.skipped_reason:"")+"."
      );
     }
-   }else{
-    toast.success((result.tomorrow_analysis_only?"Analiza JUTRO zakończona: ":"Analiza zakończona: ")+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
-     (fixtureFilterSummary?" · odfiltrowane przez API: "+fixtureFilterSummary:"")+
-     (extraFixtureSummary?" · dodatkowe źródła: "+extraFixtureSummary:"")+oddsSummary+
-     (rejectionSummary?" · przyczyny nowych odrzuceń: "+rejectionSummary:"")+
-     (result.api_football_prediction_snapshots_saved?" · niezależne prognozy Pro: "+result.api_football_prediction_snapshots_saved:""));
-   }
    if(result.history_sync&&(result.history_sync.fixtures_skipped??0)>0){
     toast.info(
      "Historia częściowa: zapisano "+result.history_sync.results_saved+" wyników; pominięto "+result.history_sync.fixtures_skipped+
