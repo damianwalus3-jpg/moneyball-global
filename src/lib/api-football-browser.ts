@@ -450,26 +450,61 @@ function providerError(error: unknown): BrowserOddsError {
   };
 }
 
+const API_FOOTBALL_TRANSIENT_RETRY_DELAY_MS = 350;
+
+/**
+ * API-Football reads are idempotent GETs. Retry at most once for a network
+ * timeout/fetch failure or an HTTP 5xx gateway response. Never retry quota,
+ * authentication, plan-access or provider-declared business errors.
+ */
 async function requestProviderPayload(key: string, path: string): Promise<ProviderPayload> {
-  const response = await fetch(API_BASE + path, {
-    method: "GET",
-    mode: "cors",
-    credentials: "omit",
-    cache: "no-store",
-    headers: { "x-apisports-key": key },
-    signal: AbortSignal.timeout(25_000),
-  });
-  if (response.status === 204) return { errors: [], response: [] };
-  const payload: unknown = await response.json().catch(() => null);
-  if (!payload || typeof payload !== "object") throw new Error("INVALID_API_RESPONSE");
-  const body = payload as ProviderPayload;
-  if (!response.ok || hasProviderErrors(body.errors)) {
-    const failure = new Error("API_FOOTBALL_PROVIDER_ERROR");
-    Object.assign(failure, { diagnostic: classifyProviderError(response.status, body.errors) });
-    throw failure;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let response: Response;
+    try {
+      response = await fetch(API_BASE + path, {
+        method: "GET",
+        mode: "cors",
+        credentials: "omit",
+        cache: "no-store",
+        headers: { "x-apisports-key": key },
+        signal: AbortSignal.timeout(25_000),
+      });
+    } catch (error) {
+      const retryableNetworkFailure = error instanceof TypeError ||
+        (error instanceof Error && (error.name === "TimeoutError" || error.name === "NetworkError"));
+      if (attempt === 0 && retryableNetworkFailure) {
+        await new Promise(resolve => setTimeout(resolve, API_FOOTBALL_TRANSIENT_RETRY_DELAY_MS));
+        continue;
+      }
+      throw error;
+    }
+
+    if (response.status === 204) return { errors: [], response: [] };
+    const payload: unknown = await response.json().catch(() => null);
+    if (!payload || typeof payload !== "object") {
+      if (attempt === 0 && response.status >= 500) {
+        await new Promise(resolve => setTimeout(resolve, API_FOOTBALL_TRANSIENT_RETRY_DELAY_MS));
+        continue;
+      }
+      throw new Error("INVALID_API_RESPONSE");
+    }
+
+    const body = payload as ProviderPayload;
+    if (!response.ok || hasProviderErrors(body.errors)) {
+      // Only HTTP 5xx is considered transient. API-declared RATE_LIMIT,
+      // invalid-key and plan-access errors are returned immediately.
+      if (attempt === 0 && response.status >= 500) {
+        await new Promise(resolve => setTimeout(resolve, API_FOOTBALL_TRANSIENT_RETRY_DELAY_MS));
+        continue;
+      }
+      const failure = new Error("API_FOOTBALL_PROVIDER_ERROR");
+      Object.assign(failure, { diagnostic: classifyProviderError(response.status, body.errors) });
+      throw failure;
+    }
+    if (!Array.isArray(body.response)) throw new Error("INVALID_API_RESPONSE");
+    return body;
   }
-  if (!Array.isArray(body.response)) throw new Error("INVALID_API_RESPONSE");
-  return body;
+  throw new Error("API_FOOTBALL_TRANSIENT_RETRY_EXHAUSTED");
 }
 
 export type ApiFootballScanScope = "europe" | "global" | "europe_tomorrow";
