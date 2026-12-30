@@ -2008,11 +2008,10 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
   it("stops after one retry when the API-Football fixture endpoint remains unavailable", async () => {
     saveBrowserApiFootballKey(KEY);
-    const fetchMock = vi.fn()
-      .mockResolvedValue(response({
-        errors: { message: "temporarily unavailable" },
-        response: [],
-      }, 503));
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(response({
+      errors: { message: "temporarily unavailable" },
+      response: [],
+    }, 503)));
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16");
