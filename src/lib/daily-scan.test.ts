@@ -89,7 +89,7 @@ describe("daily European scan version gate", () => {
     }, "2026-12-16", now)).toBe(false);
   });
 
-  it("refreshes a completed EUROPA scan after three hours", () => {
+  it("refreshes a completed EUROPA scan after thirty minutes", () => {
     const now = Date.parse("2026-12-16T12:00:00.000Z");
     expect(shouldRunEuropeDailyScan({
       scan_date: "2026-12-16",
