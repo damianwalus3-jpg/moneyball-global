@@ -1064,7 +1064,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
         errors: [], response: [target], paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
-        errors: [], response: [leagueEntry(39, "Premier League", "England", "League", true)],
+        errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(100, 100))
