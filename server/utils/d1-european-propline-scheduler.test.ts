@@ -54,7 +54,7 @@ describe("EUROPA PropLine Free scheduler", () => {
     }, Date.parse("2026-12-30T12:00:00Z"))).toBe(false);
   });
 
-  it("selects only exact free Europe competitions and never includes GLOBAL or unsupported countries", () => {
+  it("selects exact allow-listed EUROPA/UEFA competitions and excludes GLOBAL or unsupported countries", () => {
     const selected = selectEuropeanPropLineScheduledScopes([
       baseMatch("bel", "Belgium", "Jupiler Pro League"),
       baseMatch("eng", "England", "Premier League"),
@@ -63,11 +63,12 @@ describe("EUROPA PropLine Free scheduler", () => {
       baseMatch("usa", "United States", "MLS"),
       baseMatch("unknown", "Belgium", "Unknown Regional Cup"),
     ], 0);
-    expect(selected.total_scopes).toBe(3);
+    expect(selected.total_scopes).toBe(4);
     expect(selected.scopes.map(scope => scope.key)).toEqual([
       "Belgium|Jupiler Pro League",
       "England|Premier League",
       "Spain|La Liga",
+      "Turkey|Super Lig",
     ]);
   });
 
@@ -85,7 +86,12 @@ describe("EUROPA PropLine Free scheduler", () => {
     const first = selectEuropeanPropLineScheduledScopes(matches, 0, 6);
     const second = selectEuropeanPropLineScheduledScopes(matches, first.next_cursor, 6);
     expect(first.scopes).toHaveLength(6);
-    expect(second.scopes).toHaveLength(2);
-    expect(new Set([...first.scopes, ...second.scopes].map(scope => scope.key)).size).toBe(8);
+    // Each half-hour slot polls up to six scopes. The cursor moves by six,
+    // so the two not seen in slot one appear at the start of slot two while
+    // the other four keep receiving a fresh price poll.
+    expect(second.scopes).toHaveLength(6);
+    const allVisited = new Set([...first.scopes, ...second.scopes].map(scope => scope.key));
+    expect(allVisited.size).toBe(8);
+    expect(second.scopes.some(scope => !first.scopes.some(previous => previous.key === scope.key))).toBe(true);
   });
 });
