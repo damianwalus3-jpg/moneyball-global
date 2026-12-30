@@ -747,7 +747,7 @@ export default defineHandler(async (event) => {
       // source names and provider error codes only. No raw detail, fixture IDs,
       // owner IDs or user/account data are returned.
       env.DB?.prepare(
-        "SELECT season,country,league_name,last_error_code " +
+        "SELECT season,country,league_name,last_error_code,last_error_detail " +
         "FROM mb_european_archive_seasons " +
         "WHERE archive_source='OpenFootball' AND status='error' " +
         "ORDER BY season DESC,country,league_name LIMIT 10",
@@ -766,12 +766,23 @@ export default defineHandler(async (event) => {
       complete_league_seasons: Number(seasons?.["complete"] ?? 0),
       running_league_seasons: Number(seasons?.["running"] ?? 0),
       failed_league_seasons: Number(seasons?.["errors"] ?? 0),
-      failed_seasons: (failedSeasons?.results ?? []).map((row) => ({
-        season: Number(row["season"] ?? 0),
-        country: String(row["country"] ?? "").slice(0, 100),
-        league: String(row["league_name"] ?? "").slice(0, 120),
-        error_code: String(row["last_error_code"] ?? "UNKNOWN").slice(0, 80),
-      })),
+      failed_seasons: (failedSeasons?.results ?? []).map((row) => {
+        const detail = String(row["last_error_detail"] ?? "").trim();
+        const errorReason = detail === "INVALID_OR_EMPTY_SEASON_FILE"
+          ? "SOURCE_FORMAT_NOT_RECOGNIZED"
+          : detail === "HTTP_404"
+            ? "SOURCE_FILE_NOT_FOUND"
+            : /^HTTP_429$|^HTTP_5\\d\\d$|timeout|network|fetch failed/i.test(detail)
+              ? "UPSTREAM_TRANSIENT"
+              : detail ? "OTHER_IMPORT_ERROR" : "UNKNOWN";
+        return {
+          season: Number(row["season"] ?? 0),
+          country: String(row["country"] ?? "").slice(0, 100),
+          league: String(row["league_name"] ?? "").slice(0, 120),
+          error_code: String(row["last_error_code"] ?? "UNKNOWN").slice(0, 80),
+          error_reason: errorReason,
+        };
+      }),
       imported_fixtures: Number(fixtures?.["fixtures_count"] ?? seasons?.["fixtures_count"] ?? 0),
       imported_results: Number(fixtures?.["results_count"] ?? 0),
       last_import_at: fixtures?.["last_saved_at"] ?? seasons?.["last_synced_at"] ?? null,
