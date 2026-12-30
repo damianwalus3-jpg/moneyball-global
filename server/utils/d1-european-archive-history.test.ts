@@ -794,7 +794,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     });
   });
 
-  it("does not include the new GLOBAL public table in EUROPA broad history", async () => {
+  it("keeps GLOBAL-only sources out of EUROPA while including the free European results table", async () => {
     let sql = "";
     const db = {
       prepare(statement: string) {
@@ -819,6 +819,120 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     }], "EUROPEAN_ARCHIVE");
     expect(sql).not.toContain("mb_global_public_results");
     expect(sql).not.toContain("mb_open_matchday_global_results");
+    expect(sql).toContain("mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<?");
+    expect(sql).toContain("p.kickoff_at<?");
+  });
+
+  it("adds the free Europe results table to broad history with country and as-of bounds", async () => {
+    let sql = "";
+    let bindings: unknown[] = [];
+    const europeRow = {
+      fixture_id: -3000000000001,
+      league_id: -3000000000,
+      season: 2025,
+      competition: "Jupiler Pro League",
+      country: "Belgium",
+      kickoff_at: "2026-05-21T11:30:00.000Z",
+      status_short: "FT",
+      home_team: "Club Brugge",
+      away_team: "Genk",
+      fulltime_home: 2,
+      fulltime_away: 1,
+      home_expected_goals: null,
+      away_expected_goals: null,
+    };
+    const db = {
+      prepare(statement: string) {
+        sql = statement;
+        return {
+          bind(...values: unknown[]) {
+            bindings = values;
+            return {
+              async all<T>() { return { results: [europeRow] as T[], success: true }; },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+    const result = await readD1EuropeanArchiveHistory(db, [{
+      country: "Belgium",
+      home_team: "Club Brugge",
+      away_team: "Anderlecht",
+      competition: "Jupiler Pro League",
+      kickoff_at: "2026-12-30T20:00:00.000Z",
+    }], "EUROPEAN_ARCHIVE", 80);
+    expect(sql).toContain("mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("p.country IN (?)");
+    expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<?");
+    expect(sql).toContain("p.season>=2024");
+    expect(sql).not.toContain("mb_global_public_results");
+    expect(sql).not.toContain("mb_open_matchday_global_results");
+    expect(bindings).toHaveLength(8);
+    expect(bindings[0]).toBe("Belgium");
+    expect(bindings[1]).toBe("2025-01-01T00:00:00.000Z");
+    expect(bindings[4]).toBe("Belgium");
+    expect(bindings[5]).toBe("2025-01-01T00:00:00.000Z");
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      id: "EUROPEAN_ARCHIVE:-3000000000001",
+      country: "Belgium",
+      competition: "Jupiler Pro League",
+      home_team: "Club Brugge",
+      away_team: "Genk",
+      source_type: "EUROPEAN_ARCHIVE",
+    });
+  });
+
+  it("uses the same Europe-only public table and exact two-bind fallback in resource-safe per-target history", async () => {
+    let sql = "";
+    let bindings: unknown[] = [];
+    const publicRow = {
+      target_id: 91,
+      fixture_id: -3000000000002,
+      league_id: -3000000000,
+      season: 2025,
+      competition: "Jupiler Pro League",
+      country: "Belgium",
+      kickoff_at: "2026-05-21T11:30:00.000Z",
+      status_short: "FT",
+      home_team: "Club Brugge",
+      away_team: "Genk",
+      fulltime_home: 2,
+      fulltime_away: 1,
+    };
+    const db = {
+      prepare(statement: string) {
+        sql = statement;
+        return {
+          bind(...values: unknown[]) { bindings = values; return {}; },
+        };
+      },
+      async batch() {
+        return [{ success: true, results: [publicRow] }];
+      },
+    } as unknown as D1DatabaseBinding;
+    const result = await readD1EuropeanArchiveHistoryPerTarget(db, [{
+      fixture_id: 91,
+      country: "Belgium",
+      home_team: "Club Brugge",
+      away_team: "Anderlecht",
+      competition: "Jupiler Pro League",
+      kickoff_at: "2026-12-30T20:00:00.000Z",
+    }], 1, 80, "EUROPEAN_ARCHIVE");
+    expect(sql).toContain("mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("p.country=t.target_country");
+    expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at");
+    expect(sql).not.toContain("mb_global_public_results");
+    expect(sql).not.toContain("mb_open_matchday_global_results");
+    expect(bindings).toHaveLength(2);
+    expect(String(bindings[0])).toContain('"fixture_id":91');
+    expect(bindings[1]).toBe("2025-01-01T00:00:00.000Z");
+    expect(result.get(91)?.[0]).toMatchObject({
+      id: "EUROPEAN_ARCHIVE:-3000000000002",
+      country: "Belgium",
+      source_type: "EUROPEAN_ARCHIVE",
+    });
   });
 
   it("applies the same GLOBAL pre-kickoff filter in the resource-safe per-target query", async () => {
