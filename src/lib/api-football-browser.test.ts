@@ -4,6 +4,7 @@ import {
   calculateApiFootballPredictionRequestBudget,
   calculateTeamHistoryRequestBudget,
   getEuropeanTeamHistoryFallbackStartSeason,
+  readCachedEuropeanTeamSeasons,
   calculateGlobalTeamHistoryRequestBudget,
   getGlobalTeamHistoryBudgetBlockError,
   parseApiFootballQuotaStatus,
@@ -123,6 +124,23 @@ function teamHistoryMatch(
     goals: { home: 2, away: 1 },
   };
 }
+
+describe("EUROPA team-season cache", () => {
+  it("reuses the validated team season list for twenty-four hours", () => {
+    const teamId = 2010;
+    const cachedAt = Date.parse("2026-12-30T12:00:00.000Z");
+    window.localStorage.setItem(
+      "moneyball.apiFootball.teamSeasons.v1." + teamId,
+      JSON.stringify({ cachedAt, seasons: [2026, 2024, 2025, 2023, "invalid"] }),
+    );
+
+    expect(readCachedEuropeanTeamSeasons(teamId, cachedAt + 23 * 60 * 60 * 1000))
+      .toEqual([2024, 2025, 2026]);
+    expect(readCachedEuropeanTeamSeasons(teamId, cachedAt + 24 * 60 * 60 * 1000))
+      .toBeNull();
+    expect(readCachedEuropeanTeamSeasons(0, cachedAt)).toBeNull();
+  });
+});
 
 describe("EUROPA history season discovery", () => {
   it("uses the season before the newest provider season for missing fixture metadata", () => {
