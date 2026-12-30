@@ -311,7 +311,7 @@ export default defineHandler(async (event) => {
     const expiresAt = new Date(now + retentionMs).toISOString();
     await db.prepare(
       "UPDATE coupon_proposals SET status='EXPIRED',updated_at=? " +
-      "WHERE owner_id=? AND status='WAITING_FOR_ODDS' AND tracking_mode='WAITING_FOR_ODDS' AND expires_at<=?",
+      "WHERE owner_id=? AND status='WAITING_FOR_ODDS' AND expires_at<=?",
     ).bind(createdAt, user.id, createdAt).run();
 
     const proposalInserts = verifiedGroups.map(({ input, fingerprint }) => db.prepare(
