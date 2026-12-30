@@ -7,12 +7,14 @@ Nie usuwać dobrych prognoz z generatora tylko dlatego, że dostawca nie zwróci
 ## Zmiany w tej gałęzi
 
 - `cloudflare/migrations/0036_european_coupon_proposals_and_public_results.sql`: osobne tabele propozycji EUROPA i darmowych wyników europejskich.
-- `server/utils/d1-european-public-results-dataset.ts`: importer wyników CC BY 4.0 od 1.01.2024, jawna allow-lista lig seniorów Europy, kraj i cutoff daty, źródło/licencja w każdym rekordzie, porcjowanie i stan importu.
+- `server/utils/d1-european-public-results-dataset.ts`: importer wyników CC BY 4.0 od 1.01.2024, allow-lista 68 europejskich lig seniorów z wybranego zbioru, kraj i cutoff daty, źródło/licencja w każdym rekordzie, porcjowanie i stan importu.
 - `server/utils/d1-european-archive-history.ts`: dołącza nową tabelę wyłącznie do `EUROPEAN_ARCHIVE`; ścieżka główna i fallback zachowują cutoff przedmeczowy i limit historii.
-- `server/utils/d1-european-propline-scheduler.ts`: osobny scheduler kursów EUROPA z PropLine Free. Polling wyłącznie dla jawnej allow-listy lig i nadchodzących meczów senior-men.
+- `server/utils/d1-european-propline-scheduler.ts`: osobny scheduler kursów EUROPA z PropLine Free. Polling wyłącznie dla jawnej allow-listy lig i meczów senior-men dziś/jutro; limit sześciu lig na slot 30-minutowy.
 - `server/plugins/d1-results-scheduled.ts`: Global i Europe PropLine polling działa sekwencyjnie, aby nie przekroczyć tempa requestów dostawcy.
 - `server/routes/api/d1/coupon-proposals.post.ts`: owner-scoped, walidowany zapis propozycji bez cen i pól finansowych.
-- `src/lib/coupon-proposal-policy.ts`: buduje propozycje tylko z P po kalibracji, bez wejściowych kursów.
+- `src/lib/coupon-proposal-policy.ts`: buduje propozycje tylko z P po kalibracji, bez wejściowych kursów; kolejka czeka wyłącznie na rzeczywisty brak świeżej ceny, a nie na EV poniżej +3%.
+- `server/routes/api/d1/coupons.post.ts`: oznacza propozycję jako PROMOTED dopiero wtedy, gdy jeden atomowo zapisany aktywny kupon zawiera wszystkie jej nogi.
+- `docs/data-sources/EUROPE-FREE-DATA-SOURCES-2026-12-30.md`: porównanie bezpłatnych źródeł, zakresów licencji i ograniczeń 49 lig kursowych vs 68 lig historycznych.
 - `src/routes/_authenticated/mecze.tsx` i `src/routes/_authenticated/kupony.tsx`: automatyczny zapis oraz oddzielny widok propozycji oczekujących na kurs.
 - `server/routes/api/d1/health.get.ts`: status importu archiwum i status harmonogramu EUROPA PropLine.
 - `deploy-cloudflare.yml`: health gate oczekuje 36 migracji na czterech bazach.
