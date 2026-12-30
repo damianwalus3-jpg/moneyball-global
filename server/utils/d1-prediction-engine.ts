@@ -16,6 +16,9 @@ export interface HistoricalMatchRow {
   away_expected_goals?: number | null;
   /** Provider/archive league identifier; optional for legacy owner records. */
   league_id?: number | null;
+  /** API-Football team IDs are authoritative for API-Football archive rows; public archives may omit them. */
+  home_team_provider_id?: number | null;
+  away_team_provider_id?: number | null;
 }
 
 export interface RecentTeamGame {
@@ -115,6 +118,7 @@ export function summarizeTeamForm(
   targetCountry?: string | null,
   maxMatches = 10,
   targetCompetition?: string | null,
+  targetProviderTeamId?: number | null,
 ): TeamFormSummary {
   const games: RecentTeamGame[] = [];
   const asOfMs = asOf == null ? null : typeof asOf === "number" ? asOf : Date.parse(asOf);
@@ -232,8 +236,15 @@ export function summarizeTeamForm(
     if (asOfMs != null && (!Number.isFinite(asOfMs) || kickoffMs + MINIMUM_RESULT_AVAILABILITY_DELAY_MS >= asOfMs)) continue;
     if (asOfMs != null && maxAgeMs != null &&
         (!Number.isFinite(maxAgeMs) || maxAgeMs < 0 || asOfMs - kickoffMs > maxAgeMs)) continue;
-    const isHome = teamNamesMatch(row.home_team, team);
-    const isAway = teamNamesMatch(row.away_team, team);
+    const providerTeamId = Number.isSafeInteger(targetProviderTeamId) && Number(targetProviderTeamId) > 0
+      ? Number(targetProviderTeamId)
+      : null;
+    const providerIdIsAuthoritative = providerTeamId != null &&
+      (row.source_type === "EUROPEAN_ARCHIVE" || row.source_type === "GLOBAL_ARCHIVE");
+    const isHome = teamNamesMatch(row.home_team, team) ||
+      (providerIdIsAuthoritative && Number(row.home_team_provider_id) === providerTeamId);
+    const isAway = teamNamesMatch(row.away_team, team) ||
+      (providerIdIsAuthoritative && Number(row.away_team_provider_id) === providerTeamId);
     // A row matching the requested team on both sides is not a valid team form observation.
     if (isHome === isAway) continue;
     const homeScore = row.home_score as number;
