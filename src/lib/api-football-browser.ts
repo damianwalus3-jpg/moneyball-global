@@ -1187,7 +1187,7 @@ async function fetchAllBookmakerOdds(
   };
 }
 
-const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v1.";
+const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v2.";
 const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v4.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const MAX_GLOBAL_TEAM_HISTORY_REQUESTS_PER_SCAN = 100;
@@ -1494,7 +1494,7 @@ async function fetchRecentTeamHistory(
           "&last=" + GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM +
           "&timezone=" + encodeURIComponent("Europe/Brussels")
         : "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
-          "&last=10&timezone=" + encodeURIComponent("Europe/Brussels");
+          "&last=30&timezone=" + encodeURIComponent("Europe/Brussels");
       const body = await requestProviderPayload(key, historyUrl);
       const accepted: Array<Record<string, unknown>> = [];
       for (const raw of body.response as unknown[]) {
@@ -1564,8 +1564,16 @@ async function fetchRecentTeamHistory(
       }
       completed++;
       try {
-        const cachePrefix = scanScope === "global" ? GLOBAL_TEAM_HISTORY_CACHE_PREFIX : TEAM_HISTORY_CACHE_PREFIX;
-        storage()?.setItem(cachePrefix + lookup.cacheKey, JSON.stringify({ cachedAt: Date.now(), rows: accepted }));
+        // A provider response may contain fewer than ten eligible senior-league
+        // results even when the request itself succeeded. Do not cache that
+        // partial sample for twelve hours: the next scan must be able to retry
+        // with fresh provider data instead of freezing a 7/10 history forever.
+        // GLOBAL keeps its own 17-match requirement and separate cache.
+        const minimumCacheRows = scanScope === "global" ? GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM : 10;
+        if (accepted.length >= minimumCacheRows) {
+          const cachePrefix = scanScope === "global" ? GLOBAL_TEAM_HISTORY_CACHE_PREFIX : TEAM_HISTORY_CACHE_PREFIX;
+          storage()?.setItem(cachePrefix + lookup.cacheKey, JSON.stringify({ cachedAt: Date.now(), rows: accepted }));
+        }
       } catch {
         // A blocked/full localStorage cannot stop the scan; this team/competition will be retried.
       }
