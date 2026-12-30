@@ -1192,7 +1192,7 @@ const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistor
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const EUROPEAN_SHORT_HISTORY_CACHE_TTL_MS = 60 * 60 * 1000;
 const EUROPEAN_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
-const MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS = 3;
+const MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS = 2;
 // API-Football supports up to 99 recent fixtures per team. EUROPA filters
 // cups and non-senior competitions after retrieval, so a 30-fixture window
 // can leave fewer than the required ten league results for cup-heavy teams.
@@ -1646,6 +1646,7 @@ async function fetchRecentTeamHistory(
             "&timezone=" + encodeURIComponent("Europe/Brussels")
           : "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
             "&last=" + EUROPE_TEAM_HISTORY_MATCHES_PER_TEAM +
+            "&from=2025-01-01" +
             "&timezone=" + encodeURIComponent("Europe/Brussels");
         const body = await requestProviderPayload(key, recentPath);
         const accepted = parseHistoryResponse(body.response as unknown[], lookup, null);
@@ -1660,7 +1661,7 @@ async function fetchRecentTeamHistory(
       if (scanScope === "europe") {
         let fallbacks = 0;
         while (work.rows.size < 10 && work.nextSeason != null &&
-            work.nextSeason >= 2025 &&
+            work.nextSeason >= 2024 &&
             fallbacks < MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS &&
             requested < budget) {
           const season = work.nextSeason;
@@ -1683,8 +1684,7 @@ async function fetchRecentTeamHistory(
       const complete = scanScope === "global" ||
         work.rows.size >= 10 ||
         work.nextSeason == null ||
-        work.nextSeason < 2025 ||
-        (scanScope === "europe" && work.nextSeason != null && work.nextSeason < 2025);
+        work.nextSeason < 2024;
       if (scanScope === "global") {
         for (const row of work.rows.values()) rows.set(String(row["external_id"]), row);
         try {
