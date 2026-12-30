@@ -47,6 +47,8 @@ import {
 import { brusselsDayKey } from "../../../../../src/lib/time";
 import { classifyD1ApiFootballCooldownReadError, getSafeD1ApiFootballCooldownErrorDetail } from "../../../../utils/d1-api-football-circuit-breaker";
 import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
+import { withD1PreflightReadRetry } from "../../../../utils/d1-preflight-read-retry";
+import { buildD1CouponLinkedPredictionsQuery } from "../../../../utils/d1-coupon-linked-predictions-query";
 import {
   buildEuropeanPendingPredictionQuery,
   EUROPEAN_COUPON_MODEL_VERSION,
@@ -56,24 +58,10 @@ const MODEL_VERSION = EUROPEAN_COUPON_MODEL_VERSION;
 const MODEL_RECENCY_HALF_LIFE_DAYS = 730;
 const STAKE_EUR = 5;
 const MAX_MATCH_IDS_PER_QUERY = 20;
+const MAX_COUPON_LINK_IDS_PER_QUERY = 20;
 const MAX_QUOTES_PER_MATCH_QUERY = 2000;
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
-async function withD1PreflightReadRetry<T>(operation: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      return await operation();
-    } catch (error) {
-      // Only idempotent reads are retried. Never replay any D1 write after
-      // an ambiguous failure, because the first write may already have committed.
-      if (classifyD1ApiFootballCooldownReadError(error) !== "D1_OVERLOADED" || attempt === 2) {
-        throw error;
-      }
-      await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
-    }
-  }
-  throw new Error("D1_PREFLIGHT_RETRY_EXHAUSTED");
-}
 
 type MatchRow = Record<string, unknown> & {
   id: string;
@@ -266,8 +254,15 @@ async function readPredictionRows(
     for (let storeIndex = 0; storeIndex < stores.length; storeIndex += 1) {
       const store = stores[storeIndex]!;
       onStoreRead?.(store.name);
-      const rows = await withD1PreflightReadRetry(() => store.db.prepare(query.sql)
-        .bind(...query.bindings).all<Record<string, unknown>>());
+      const rows = await withD1PreflightReadRetry(async () => {
+        const result = await store.db.prepare(query.sql)
+          .bind(...query.bindings).all<Record<string, unknown>>();
+        if (!result.success) {
+          const failed = result as typeof result & { error?: string };
+          throw new Error(String(failed.error ?? "D1_PENDING_PREDICTIONS_QUERY_FAILED"));
+        }
+        return result;
+      });
       output.push(...(rows.results ?? []).map(row => ({
         ...row,
         id: String(row["id"]),
@@ -309,14 +304,29 @@ async function readCouponLinkedPredictionIds(
   predictionIds: string[],
 ): Promise<Set<string>> {
   const linked = new Set<string>();
-  for (let offset = 0; offset < predictionIds.length; offset += 40) {
-    const chunk = predictionIds.slice(offset, offset + 40);
-    if (!chunk.length) continue;
-    const placeholders = chunk.map(() => "?").join(",");
-    const result = await db.prepare(
-      "SELECT DISTINCT prediction_id FROM coupon_legs WHERE owner_id=? AND prediction_id IN (" + placeholders + ")",
-    ).bind(ownerId, ...chunk).all<{ prediction_id: string }>();
-    for (const row of result.results ?? []) linked.add(String(row.prediction_id));
+  const uniqueIds = [...new Set(predictionIds.map(value => String(value).trim()).filter(Boolean))];
+  for (let offset = 0; offset < uniqueIds.length; offset += MAX_COUPON_LINK_IDS_PER_QUERY) {
+    const chunk = uniqueIds.slice(offset, offset + MAX_COUPON_LINK_IDS_PER_QUERY);
+    const query = buildD1CouponLinkedPredictionsQuery(ownerId, chunk);
+    if (!query) continue;
+    const result = await withD1PreflightReadRetry(async () => {
+      const current = await db.prepare(query.sql).bind(...query.bindings)
+        .all<{ prediction_id: string }>();
+      if (!current.success) {
+        const failed = current as typeof current & { error?: string };
+        throw new Error(String(failed.error ?? "D1_COUPON_LINKS_QUERY_FAILED"));
+      }
+      return current;
+    });
+    for (const row of result.results ?? []) {
+      const id = String(row.prediction_id ?? "").trim();
+      if (id) linked.add(id);
+    }
+    if (offset + chunk.length < uniqueIds.length) {
+      // The coupon-link read shares the main D1 database with matches/history.
+      // Pace chunks so a just-completed scan can release its resource window.
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
   }
   return linked;
 }
