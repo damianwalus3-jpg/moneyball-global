@@ -264,6 +264,7 @@ async function readPredictionRows(
           "rationale,created_at,odds,settlement_status,verified,data_source,data_coverage,rejection_reason," +
           "decision_status,source_class,prediction_type,pick,selection_status,stake,potential_return,scan_run_id " +
           "FROM predictions WHERE owner_id=? AND match_id IN (" + placeholders + ") " +
+          "AND model_version='MONEYBALL D1 POISSON 1.0' " +
           "AND settlement_status='pending' AND verified=0 ORDER BY created_at ASC,id ASC",
       ).bind(ownerId, ...chunk).all<Record<string, unknown>>());
       output.push(...(rows.results ?? []).map(row => ({
