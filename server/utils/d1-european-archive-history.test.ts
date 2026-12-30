@@ -872,7 +872,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     expect(bindings[0]).toBe("Belgium");
     expect(bindings[1]).toBe("2025-01-01T00:00:00.000Z");
     expect(bindings[4]).toBe("Belgium");
-    expect(bindings[5]).toBe("2025-01-01T00:00:00.000Z");
+    expect(bindings[5]).toBe("2024-01-01T00:00:00.000Z");
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       id: "EUROPEAN_ARCHIVE:-3000000000001",
@@ -884,7 +884,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     });
   });
 
-  it("uses the same Europe-only public table and exact two-bind fallback in resource-safe per-target history", async () => {
+  it("uses the same Europe-only public table and three explicit date/target binds in resource-safe per-target history", async () => {
     let sql = "";
     let bindings: unknown[] = [];
     const publicRow = {
@@ -925,9 +925,10 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at");
     expect(sql).not.toContain("mb_global_public_results");
     expect(sql).not.toContain("mb_open_matchday_global_results");
-    expect(bindings).toHaveLength(2);
+    expect(bindings).toHaveLength(3);
     expect(String(bindings[0])).toContain('"fixture_id":91');
     expect(bindings[1]).toBe("2025-01-01T00:00:00.000Z");
+    expect(bindings[2]).toBe("2024-01-01T00:00:00.000Z");
     expect(result.get(91)?.[0]).toMatchObject({
       id: "EUROPEAN_ARCHIVE:-3000000000002",
       country: "Belgium",
