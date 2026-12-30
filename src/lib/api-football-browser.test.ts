@@ -1191,6 +1191,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     ]);
     expect(historyUrls.some(url => url.includes("&last=99"))).toBe(false);
     expect(historyUrls.some(url => url.includes("season=2026"))).toBe(false);
+    expect(resumed.api_football_history_stats?.error).toBeUndefined();
     expect(resumed.api_football_history_stats).toMatchObject({
       teams_total: 2,
       teams_requested: 1,
