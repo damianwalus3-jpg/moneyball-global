@@ -1233,9 +1233,10 @@ async function fetchAllBookmakerOdds(
 
 // v4 invalidates v3 terminal-short entries that treated provider season 2024 as out of range.
 const TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.teamHistory.v4.";
-const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v4.";
+const GLOBAL_TEAM_HISTORY_CACHE_PREFIX = "moneyball.apiFootball.globalTeamHistory.v5.";
 const TEAM_HISTORY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const EUROPEAN_SHORT_HISTORY_CACHE_TTL_MS = 60 * 60 * 1000;
+const GLOBAL_SHORT_HISTORY_CACHE_TTL_MS = 60 * 60 * 1000;
 const EUROPEAN_TEAM_SEASONS_CACHE_PREFIX = "moneyball.apiFootball.teamSeasons.v1.";
 const EUROPEAN_TEAM_SEASONS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const EUROPEAN_TEAM_HISTORY_START_AT = "2025-01-01T00:00:00.000Z";
@@ -1253,7 +1254,10 @@ export function isEligibleGlobalTeamHistoryTimestamp(kickoffAtMs: number, nowMs 
   return Number.isFinite(kickoffAtMs) && Number.isFinite(nowMs) &&
     kickoffAtMs >= Date.parse(GLOBAL_TEAM_HISTORY_START_AT) && kickoffAtMs < nowMs;
 }
-const GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM = 17;
+// One provider call per team, widened to the documented 99-result maximum so
+// filtering out unrelated/unsupported competitions does not leave a team below
+// the ten-match evidence floor when more eligible results are already available.
+const GLOBAL_TEAM_HISTORY_MATCHES_PER_TEAM = 99;
 /** Returns the season immediately before the newest provider season for a team.
  * The initial /fixtures?team&last=99 read already covers the newest season. */
 export function getEuropeanTeamHistoryFallbackStartSeason(value: unknown): number | null {
@@ -1545,9 +1549,12 @@ async function fetchRecentTeamHistory(
       const parsed = raw ? JSON.parse(raw) : null;
       const parsedRows = parsed && Array.isArray(parsed["rows"]) ? parsed["rows"] as unknown[] : [];
       const shortEuropeSample = scanScope === "europe" && parsedRows.length < 10;
+      const shortGlobalSample = scanScope === "global" && parsedRows.length < 10;
       const cacheTtlMs = shortEuropeSample
         ? EUROPEAN_SHORT_HISTORY_CACHE_TTL_MS
-        : TEAM_HISTORY_CACHE_TTL_MS;
+        : shortGlobalSample
+          ? GLOBAL_SHORT_HISTORY_CACHE_TTL_MS
+          : TEAM_HISTORY_CACHE_TTL_MS;
       if (parsed && typeof parsed.cachedAt === "number" &&
           Date.now() - parsed.cachedAt >= 0 &&
           Date.now() - parsed.cachedAt < cacheTtlMs &&
