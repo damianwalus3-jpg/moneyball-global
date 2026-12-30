@@ -2,7 +2,7 @@ export const EUROPEAN_COUPON_MODEL_VERSION = "MONEYBALL D1 POISSON 1.0";
 
 export interface EuropeanPendingPredictionQuery {
   sql: string;
-  bindings: unknown[];
+  bindings: Array<string | number | null>;
 }
 
 /**
