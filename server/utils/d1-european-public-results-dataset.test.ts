@@ -55,6 +55,27 @@ describe("EUROPA CC BY 4.0 public historical results", () => {
     )).toThrow("EUROPEAN_PUBLIC_RESULTS_COUNTRY_OUT_OF_SCOPE");
   });
 
+  it("maps Serbia public-results rows from the upstream serbia1 key", () => {
+    const csv = [
+      "league,league_name,country,season,kickoff_utc,home_team,away_team,ht_result,home_goals,away_goals",
+      "serbia1,Serbia,Serbia,2025-2026,2025-08-03T18:45:00Z,Red Star,Partizan,0:0,1,0",
+    ].join("\n");
+    const rows = parseEuropeanPublicResultsCsv(
+      csv,
+      { key: "serbia", file: "leagues/serbia.csv", country: "Serbia", competition: "Serbia", source_league_key: "serbia1" },
+      new Date("2026-12-30T12:00:00.000Z"),
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      league_key: "serbia",
+      country: "Serbia",
+      home_team: "Red Star",
+      away_team: "Partizan",
+      fulltime_home: 1,
+      fulltime_away: 0,
+    });
+  });
+
   it("imports one bounded European CSV and stores source URL/licence with the rows", async () => {
     const sqlCalls: string[] = [];
     const boundCalls: unknown[][] = [];
