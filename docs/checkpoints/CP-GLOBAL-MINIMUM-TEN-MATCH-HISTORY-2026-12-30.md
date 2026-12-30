@@ -52,8 +52,13 @@ Branch: `feat/global-minimum-ten-match-history-20261230`
 
 ## Validation / release state
 
-- Implementation and tests are on this branch; PR CI, Cloudflare Preview, merge, main CI and production deployment are pending.
-- A real authenticated GLOBAL scan from the user's Android browser is still needed after deployment to measure actual 10/10 availability in live fixtures. Aggregate archive row counts or a completed API transport batch do not prove every team has ten eligible results.
+- **PR #815 merged and deployed:** `4b002b7c4b0d9205653277d4b3954b78649fd652`. It changed the live GLOBAL forecast gate to 10/10 + 55%, widened the browser team-history request to `last=99`, versioned the cache to v5 and updated the UI.
+- **PR #816 merged:** `46ce1ba2c7b24ecc7e569327bd872ac3f0156121`. The public-archive Poisson and API-Football xG research backtests now use the same production minimum through `GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES`.
+- **CI / deploy:** PR #815 CI succeeded (36/36); PR #816 CI succeeded (36/36); post-merge Main CI succeeded (36/36); Cloudflare production deploy for the stage-2 code succeeded (31/31); production health returned `ok=true`, with all four D1 databases ready, 36/36 migrations and no missing tables.
+- **Independent production gates:** post-merge G4 and G6 audits both succeeded. GLOBAL coupon generation remains analysis-only / behind its existing G3-G4-G6 gates; this history change does not activate it.
+- **Public-archive chronological benchmark after the threshold update:** 10,197 unique public archive fixtures; evaluated 3,431 development, 1,473 validation and 1,959 untouched holdout forecasts. Validation Brier/log-loss/ECE: 0.61198 / 1.01682 / 0.01841; baseline 0.62336 / 1.03478 / 0.02432. Holdout Brier/log-loss/ECE: 0.60125 / 1.00351 / 0.04186; baseline 0.61987 / 1.03345 / 0.01477. The predeclared validation/holdout Brier and log-loss thresholds were met; holdout ECE difference was about 0.0271, within the +0.03 ceiling. No matched historical prematch bookmaker triplets were available, so this report does not establish historical market EV, betting returns or coupon profitability. Public archive rows are not settlement-eligible.
+- **API-Football xG research benchmark:** report confirms `team_history_min=10`, but found zero complete paired xG fixtures; xG model quality therefore remains unevaluated.
+- **Live-device check remains outstanding:** a real authenticated GLOBAL scan from the user's Android browser is still needed to measure current fixtures' live 10/10 availability. A team with fewer than ten eligible senior results, or with unsupported/missing source coverage, correctly remains blocked. Aggregate archive row counts or a completed API transport batch do not prove every team has ten eligible results.
 
 ## Provider reference
 
