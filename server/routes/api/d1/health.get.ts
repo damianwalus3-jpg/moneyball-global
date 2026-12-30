@@ -772,7 +772,7 @@ export default defineHandler(async (event) => {
           ? "SOURCE_FORMAT_NOT_RECOGNIZED"
           : detail === "HTTP_404"
             ? "SOURCE_FILE_NOT_FOUND"
-            : /^HTTP_429$|^HTTP_5\\d\\d$|timeout|network|fetch failed/i.test(detail)
+            : /^HTTP_429$|^HTTP_5\d\d$|timeout|network|fetch failed/i.test(detail)
               ? "UPSTREAM_TRANSIENT"
               : detail ? "OTHER_IMPORT_ERROR" : "UNKNOWN";
         return {
