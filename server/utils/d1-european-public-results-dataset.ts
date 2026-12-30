@@ -87,7 +87,7 @@ export const EUROPEAN_PUBLIC_RESULTS_LEAGUES: EuropeanPublicResultsLeague[] = [
   { key: "scot1", file: "leagues/scotland-league-one.csv", country: "Scotland", competition: "League One" },
   { key: "scot2", file: "leagues/scotland-league-two.csv", country: "Scotland", competition: "League Two" },
   { key: "scot-premier", file: "leagues/scotland-premiership.csv", country: "Scotland", competition: "Premiership" },
-  { key: "serbia", file: "leagues/serbia.csv", country: "Serbia", competition: "Serbia" },
+  { key: "serbia", file: "leagues/serbia.csv", country: "Serbia", competition: "Serbia", source_league_key: "serbia1" },
   { key: "slovenia1", file: "leagues/slovenia-prva-liga.csv", country: "Slovenia", competition: "Prva liga" },
   { key: "spain1", file: "leagues/spain-la-liga.csv", country: "Spain", competition: "La Liga" },
   { key: "spain2", file: "leagues/spain-la-liga2.csv", country: "Spain", competition: "La Liga2" },
@@ -186,7 +186,12 @@ export async function runD1EuropeanPublicResultsDatasetBatch(
     if (freshComplete(league)) { summary.skipped++; continue; }
     const prior=stateByKey.get(league.key);
     const priorAt=Date.parse(String(prior?.updated_at??""));
-    const retryDelay=String(prior?.last_id??"").includes("HTTP_404")?24*60*60*1000:6*60*60*1000;
+    const priorError=String(prior?.last_id??"");
+    // A prior empty-result error can become retryable after a source-key or
+    // allow-list correction; retry it on the next cursor pass instead of
+    // preserving a six-hour delay. Other provider errors keep their cooldown.
+    const retryDelay=priorError.includes("HTTP_404")?24*60*60*1000:
+      priorError==="EUROPEAN_PUBLIC_RESULTS_NO_ELIGIBLE_ROWS"?0:6*60*60*1000;
     if(prior?.status==="error"&&Number.isFinite(priorAt)&&now.getTime()-priorAt<retryDelay){summary.skipped++;continue;}
     try {
       const response=await fetcher(SOURCE_BASE+league.file,{
