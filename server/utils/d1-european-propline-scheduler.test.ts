@@ -28,13 +28,13 @@ describe("EUROPA PropLine Free scheduler", () => {
     expect(isEuropeanPropLineCronSlot(Date.parse("2026-12-30T12:15:00.000Z"))).toBe(false);
   });
 
-  it("builds a seven-day Brussels-local polling window", () => {
+  it("builds a two-day Brussels-local polling window for today and tomorrow", () => {
     const window = getEuropeanPropLineOddsWindow(Date.parse("2026-12-30T12:00:00.000Z"));
     expect(window).toMatchObject({
       day_start: "2026-12-30",
-      day_end_exclusive: "2027-01-06",
+      day_end_exclusive: "2027-01-01",
     });
-    expect(Date.parse(window!.end_at) - Date.parse(window!.start_at)).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(Date.parse(window!.end_at) - Date.parse(window!.start_at)).toBe(2 * 24 * 60 * 60 * 1000);
   });
 
   it("allows only senior-men fixtures that pass the existing EUROPA fixture boundary and upcoming filter", () => {
