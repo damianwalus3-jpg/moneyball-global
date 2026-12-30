@@ -62,8 +62,8 @@ describe("public-safe European archive health summary", () => {
   it("returns an unavailable zero-count summary when D1 is absent or unreadable", async () => {
     expect(await readD1EuropeanArchiveHealthSummary(undefined)).toMatchObject({
       status: "unavailable",
-      requests_per_run: 4,
-      daily_request_ceiling: 384,
+      requests_per_run: 8,
+      daily_request_ceiling: 768,
       league_seasons: 0,
       verified_results_imported: 0,
     });
