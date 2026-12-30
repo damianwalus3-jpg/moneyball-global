@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEuropeanCouponProposalPlan, isEuropeanWaitingForFreshQuote } from "./coupon-proposal-policy";
+import { buildEuropeanCouponProposalPlan, buildEuropeanModelTrackingPlan, isEuropeanWaitingForFreshQuote } from "./coupon-proposal-policy";
 
 describe("EUROPA quote-free coupon proposal planner", () => {
   it("waits only for true missing fresh-quote rejections, not a price that fails EV", () => {
@@ -74,5 +74,34 @@ describe("EUROPA quote-free coupon proposal planner", () => {
       { predictionId: "p3", matchId: "m3", calibratedProbability: 82 },
     ]);
     expect(groups.every(group => Object.keys(group).sort().join(",") === "predictionIds,proposalType")).toBe(true);
+  });
+
+
+  it("builds up to three independent one-leg recommendations by calibrated win probability without odds inputs", () => {
+    const plan = buildEuropeanModelTrackingPlan([
+      { predictionId: "p1", matchId: "m1", calibratedProbability: 79 },
+      { predictionId: "p2", matchId: "m2", calibratedProbability: 74 },
+      { predictionId: "p3", matchId: "m3", calibratedProbability: 71 },
+      { predictionId: "p4", matchId: "m4", calibratedProbability: 69 },
+      { predictionId: "p5", matchId: "m5", calibratedProbability: 64 },
+    ]);
+    expect(plan).toEqual([
+      { proposalType: "MAIN", predictionIds: ["p1"] },
+      { proposalType: "MAIN", predictionIds: ["p2"] },
+      { proposalType: "MAIN", predictionIds: ["p3"] },
+    ]);
+  });
+
+  it("keeps only the strongest selection per fixture and rejects the 65% boundary", () => {
+    const plan = buildEuropeanModelTrackingPlan([
+      { predictionId: "lower", matchId: "same", calibratedProbability: 70 },
+      { predictionId: "higher", matchId: "same", calibratedProbability: 76 },
+      { predictionId: "boundary", matchId: "other", calibratedProbability: 65 },
+      { predictionId: "next", matchId: "third", calibratedProbability: 73 },
+    ]);
+    expect(plan).toEqual([
+      { proposalType: "MAIN", predictionIds: ["higher"] },
+      { proposalType: "MAIN", predictionIds: ["next"] },
+    ]);
   });
 });
