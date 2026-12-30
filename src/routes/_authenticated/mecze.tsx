@@ -1289,7 +1289,12 @@ async function importGlobalG3ManualCsv(){
    const fixtureCoverageSummary=coverage
     ?" · przedmeczowo: "+coverage.analyzed+"/"+(coverage.discovered??result.matches_found)+
      (coverage.european_coupon_history_gate
-      ?" · historia EUROPA 10/10 + 55%: "+coverage.european_coupon_history_gate.fixtures_ready+" gotowych / "+coverage.european_coupon_history_gate.fixtures_blocked+" zablokowanych"
+      ?" · historia EUROPA 10/10 + 55%: "+coverage.european_coupon_history_gate.fixtures_ready+" gotowych / "+coverage.european_coupon_history_gate.fixtures_blocked+" zablokowanych"+
+       (coverage.european_coupon_history_gate.blocked_samples?.length
+        ?" · przykładowe braki: "+coverage.european_coupon_history_gate.blocked_samples.slice(0,3).map(item=>
+          item.home+" "+item.home_history_matches+"/10, "+item.away+" "+item.away_history_matches+"/10"
+         ).join("; ")
+        :"")
       :"")+
      (coverage.european_elo_shadow
       ?" · Elo shadow 30%: "+coverage.european_elo_shadow.fixtures_ready+" gotowych / "+coverage.european_elo_shadow.fixtures_unavailable+" bez pełnej ligi"
@@ -1311,7 +1316,22 @@ async function importGlobalG3ManualCsv(){
    if(result.global_analysis_only){
     toast.success("GLOBAL · "+result.matches_found+" meczów światowych · przedmeczowe: "+(result.global_analysis_fixtures_analyzed??coverage?.analyzed??0)+" · live/zakończone: "+(result.global_analysis_fixtures_not_pre_match??coverage?.not_pre_match??0)+" · rynki modelu: "+(result.global_analysis_markets??0)+" · świeży kurs dla dokładnego rynku/selekcji: "+(result.model_markets_with_quotes??0)+"/"+(result.global_analysis_markets??0)+" · bez świeżego kursu dla selekcji: "+(result.global_analysis_markets_without_fresh_quotes??0)+" · raw EV >= +3%: "+(result.global_analysis_markets_raw_ev_at_least_3pct??0)+" · raw EV < +3%: "+(result.global_analysis_markets_raw_ev_below_3pct??0)+" · prognozy: "+(result.global_analysis_forecasts_created??0)+" utworzone / "+(result.global_analysis_forecasts_updated??0)+" zaktualizowane · historia: "+(result.global_analysis_fixtures_with_history??0)+" gotowych / "+(result.global_analysis_fixtures_without_history??0)+" bez historii · wszystkie świeże kursy w bazie: "+(result.fresh_bookmaker_quotes??0)+".");
     if(result.history_sync){
-     toast.info("Historia API-Football · zapisano "+result.history_sync.results_saved+" wyników · drużyny "+result.history_sync.teams_requested+"/"+result.history_sync.teams_total+" · żądania API "+(result.history_sync.requests_made??result.history_sync.teams_requested)+" · cache "+result.history_sync.cached_teams+" · oczekuje "+result.history_sync.teams_pending+(result.history_sync.skipped_reason?" · "+result.history_sync.skipped_reason:"")+".");
+     const shortHistorySamples=Array.isArray(result.history_sync.short_history_samples)?result.history_sync.short_history_samples:[];
+     const shortHistoryLabel=shortHistorySamples.slice(0,3).map(item=>
+      String(item.team??"Drużyna")+" "+String(item.matches??0)+"/10"
+     ).join("; ");
+     toast.info(
+      "Historia API-Football · zapisano "+result.history_sync.results_saved+" wyników · drużyny "+result.history_sync.teams_requested+"/"+result.history_sync.teams_total+
+      " · żądania API "+(result.history_sync.requests_made??result.history_sync.teams_requested)+
+      " · cache "+result.history_sync.cached_teams+
+      " · próbki ≥10: "+(result.history_sync.teams_with_minimum_history??0)+
+      " · próbki <10 po sprawdzeniu: "+(result.history_sync.teams_with_short_history??0)+
+      " · nierozstrzygnięte: "+result.history_sync.teams_pending+
+      (shortHistoryLabel?" · <10: "+shortHistoryLabel:"")+
+      (result.history_sync.complete?" · pobieranie zakończone":" · pobieranie częściowe")+
+      (result.history_sync.history_ready?" · API-history-ready":"")+
+      (result.history_sync.skipped_reason?" · "+result.history_sync.skipped_reason:"")+"."
+     );
     }
    }else{
     toast.success((result.tomorrow_analysis_only?"Analiza JUTRO zakończona: ":"Analiza zakończona: ")+result.matches_found+" meczów · "+result.approved+" zatwierdzonych typów · "+result.rejected+" odrzuconych rynków."+fixtureCoverageSummary+apiFixtureSummary+
