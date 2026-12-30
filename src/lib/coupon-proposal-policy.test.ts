@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEuropeanCouponProposalPlan, buildEuropeanModelTrackingPlan, isEuropeanWaitingForFreshQuote, selectEuropeanModelTrackingMatchIds } from "./coupon-proposal-policy";
+import { buildEuropeanCouponProposalPlan, buildEuropeanModelTrackingPlan, getEuropeanModelTrackingOutcome, isEuropeanWaitingForFreshQuote, selectEuropeanModelTrackingMatchIds } from "./coupon-proposal-policy";
 
 describe("EUROPA quote-free coupon proposal planner", () => {
   it("waits only for true missing fresh-quote rejections, not a price that fails EV", () => {
@@ -113,5 +113,24 @@ describe("EUROPA quote-free coupon proposal planner", () => {
     )).toEqual(["new-1", "new-2"]);
     expect(selectEuropeanModelTrackingMatchIds(["new-1", "new-2"], ["a", "b", "c"], 3))
       .toEqual([]);
+  });
+
+  it("settles only complete verified scores for model tracking picks", () => {
+    expect(getEuropeanModelTrackingOutcome(
+      { market: "1X2", selection: "1" },
+      { verified: false, home_score: 2, away_score: 0 },
+    )).toBeNull();
+    expect(getEuropeanModelTrackingOutcome(
+      { market: "1X2", selection: "1" },
+      { verified: true, home_score: null, away_score: null },
+    )).toBeNull();
+    expect(getEuropeanModelTrackingOutcome(
+      { market: "1X2", selection: "1" },
+      { verified: true, home_score: 2, away_score: 0 },
+    )).toBe("won");
+    expect(getEuropeanModelTrackingOutcome(
+      { market: "GOALS", selection: "OVER_2.5" },
+      { verified: true, home_goals: 1, away_goals: 1 },
+    )).toBe("lost");
   });
 });
