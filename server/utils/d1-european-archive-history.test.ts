@@ -852,7 +852,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     expect(sql).toContain("p.season>=2024");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<?");
     expect(sql).toContain("lower(trim(p.country))<>'egypt'");
-    expect(bindings).toHaveLength(12);
+    expect(bindings).toHaveLength(13);
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       id: "GLOBAL_ARCHIVE:-1000000000001",
@@ -940,7 +940,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     expect(sql).toContain("p.season>=2024");
     expect(sql).not.toContain("mb_global_public_results");
     expect(sql).not.toContain("mb_open_matchday_global_results");
-    expect(bindings).toHaveLength(8);
+    expect(bindings).toHaveLength(9);
     expect(bindings[0]).toBe("Belgium");
     expect(bindings[1]).toBe("2025-01-01T00:00:00.000Z");
     expect(bindings[4]).toBe("Belgium");
