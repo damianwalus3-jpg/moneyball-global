@@ -386,7 +386,7 @@ describe("browser-direct API-Football scan transport", () => {
       }), { status: 201, headers: { "content-type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await runD1DailyScan();
+    const result = await runD1DailyScan("europe", false);
     expect(result.scan_id).toBe("scan-1");
     expect(fetchMock).toHaveBeenCalledTimes(7);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
