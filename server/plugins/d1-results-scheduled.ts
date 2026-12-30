@@ -51,10 +51,12 @@ export default definePlugin((nitroApp) => {
   nitroApp.hooks.hook("cloudflare:scheduled", async (payload) => {
     const event = payload as unknown as CloudflareScheduledHookPayload;
 
-    // One bounded, keyless EUROPA results file per minute. This isolated
-    // trigger accelerates the 68-league archive without increasing GLOBAL
-    // polling frequency or sharing its schedule with unrelated importers.
+    // The existing 10,25,40,55 slot is replaced by a single minute trigger.
+    // EUROPA history advances by one allow-listed CSV each minute; unrelated
+    // GLOBAL/public feeds keep their former 15-minute cadence in their old
+    // minute positions, with no additional Cron Trigger.
     if (event.controller.cron === "* * * * *") {
+      const minute = new Date(event.controller.scheduledTime).getUTCMinutes();
       try {
         const progress = await runD1EuropeanPublicResultsDatasetBatch(
           event.env,
@@ -65,59 +67,50 @@ export default definePlugin((nitroApp) => {
         const reason = error instanceof Error ? error.message : "EUROPEAN_PUBLIC_RESULTS_FAST_BACKFILL_FAILED";
         console.error("[moneyball-european-public-results-fast-backfill] failed", reason.slice(0, 180));
       }
+
+      if (minute % 15 === 10) {
+        try {
+          // OpenFootball remains optional and does not gate the other free feeds.
+          if (isOpenFootballArchiveCronEnabled(event.env)) {
+            try {
+              const summary = await runD1OpenFootballArchiveBatch(event.env);
+              console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
+            } catch (error) {
+              const reason = error instanceof Error ? error.message : "OPENFOOTBALL_ARCHIVE_FAILED";
+              console.error("[moneyball-openfootball-archive] failed", reason.slice(0, 180));
+            }
+          } else {
+            console.log("[moneyball-openfootball-archive] scheduled import disabled; GLOBAL independent feeds continue");
+          }
+
+          try {
+            const publicResults = await runD1GlobalPublicResultsDatasetBatch(event.env);
+            console.log("[moneyball-global-public-results-dataset]", JSON.stringify(publicResults));
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : "GLOBAL_PUBLIC_RESULTS_IMPORT_FAILED";
+            console.error("[moneyball-global-public-results-dataset] failed", reason.slice(0, 180));
+          }
+
+          try {
+            const openMatchday = await runD1OpenMatchdayGlobalBatch(event.env);
+            console.log("[moneyball-open-matchday-global]", JSON.stringify(openMatchday));
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : "OPEN_MATCHDAY_GLOBAL_FAILED";
+            console.error("[moneyball-open-matchday-global] failed", reason.slice(0, 180));
+          }
+        } finally {
+          // Preserve the existing 15-minute GLOBAL history-import release slot.
+          scheduleGlobalG3ApiFootballHistory(event);
+        }
+      }
       return;
     }
     if (event.controller.cron === EUROPEAN_ARCHIVE_CRON) {
       try {
         const summary = await runD1EuropeanArchiveBatch(event.env);
         console.log("[moneyball-european-season-archive]", JSON.stringify(summary));
-
-        // OpenFootball remains optional. A disabled OpenFootball archive must
-        // never return before the independent GLOBAL sources get their slot.
-        if (isOpenFootballArchiveCronEnabled(event.env)) {
-          try {
-            const summary = await runD1OpenFootballArchiveBatch(event.env);
-            console.log("[moneyball-openfootball-archive]", JSON.stringify(summary));
-          } catch (error) {
-            const reason = error instanceof Error ? error.message : "OPENFOOTBALL_ARCHIVE_FAILED";
-            console.error("[moneyball-openfootball-archive] failed", reason.slice(0, 180));
-          }
-        } else {
-          console.log("[moneyball-openfootball-archive] scheduled import disabled; GLOBAL independent feeds continue");
-        }
-
-        // One free, CC BY 4.0 EUROPA-only results CSV per cycle.
-        // This isolated table is read only by EUROPA archive-history queries.
-        try {
-          const europeanPublicResults = await runD1EuropeanPublicResultsDatasetBatch(event.env);
-          console.log("[moneyball-european-public-results-dataset]", JSON.stringify(europeanPublicResults));
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : "EUROPEAN_PUBLIC_RESULTS_IMPORT_FAILED";
-          console.error("[moneyball-european-public-results-dataset] failed", reason.slice(0, 180));
-        }
-
-        // Import one bounded CC BY 4.0 results CSV. Its separate table is
-        // read only by GLOBAL; it contributes no bookmaker quotes.
-        try {
-          const publicResults = await runD1GlobalPublicResultsDatasetBatch(event.env);
-          console.log("[moneyball-global-public-results-dataset]", JSON.stringify(publicResults));
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : "GLOBAL_PUBLIC_RESULTS_IMPORT_FAILED";
-          console.error("[moneyball-global-public-results-dataset] failed", reason.slice(0, 180));
-        }
-
-        // Private non-commercial Open-Matchday archive/feed: bounded to three
-        // leagues per run. Named bookmaker 1X2 prices are embedded only when
-        // the upstream file carries a fresh update_utc and explicit book name.
-        try {
-          const openMatchday = await runD1OpenMatchdayGlobalBatch(event.env);
-          console.log("[moneyball-open-matchday-global]", JSON.stringify(openMatchday));
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : "OPEN_MATCHDAY_GLOBAL_FAILED";
-          console.error("[moneyball-open-matchday-global] failed", reason.slice(0, 180));
-        }
       } finally {
-        // A failure in any archive/feed batch must not starve the independent GLOBAL odds-history importer.
+        // A failed archive batch must not starve the independent GLOBAL odds-history importer.
         scheduleGlobalG3ApiFootballHistory(event);
       }
       return;
