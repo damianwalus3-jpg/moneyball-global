@@ -118,7 +118,7 @@ describe("OpenFootball public archive importer", () => {
       sql.includes("archive_source='OpenFootball'") &&
       sql.includes("last_error_detail='INVALID_OR_EMPTY_SEASON_FILE'"),
     )).toBe(true);
-    expect(parserVersion).toBe("score-before-teams-and-numeric-dates-v2");
+    expect(parserVersion).toBe("score-before-teams-numeric-dates-and-real-indentation-v3");
 
     await runD1OpenFootballArchiveBatch(
       { DB: db } as never,
@@ -499,6 +499,68 @@ describe("OpenFootball public archive importer", () => {
     expect(statements.some((sql) =>
       sql.includes("INSERT INTO mb_european_archive_fixtures") && sql.includes("'OpenFootball'")
     )).toBe(true);
+  });
+
+
+  it("parses real 2026 European files with unindented date headers and two-space timed rows", () => {
+    const samples: Array<{
+      file: OpenFootballLeagueFile;
+      date: string;
+      row: string;
+      expected: {
+        home_team: string;
+        away_team: string;
+        home_score: number;
+        away_score: number;
+        halftime_home: number;
+        halftime_away: number;
+      };
+    }> = [
+      {
+        file: { path: "czech-republic/2026-27_cz1.txt", repository: "europe", country: "Czech Republic", league: "Czech First League", season: 2026, current: true },
+        date: "Sat Jul 25 2026",
+        row: "  17:00   FK Teplice  3-1 (1-0)  Bohemians 1905",
+        expected: { home_team: "FK Teplice", away_team: "Bohemians 1905", home_score: 3, away_score: 1, halftime_home: 1, halftime_away: 0 },
+      },
+      {
+        file: { path: "greece/2026-27_gr1.txt", repository: "europe", country: "Greece", league: "Super League Greece", season: 2026, current: true },
+        date: "Sat Aug 22 2026",
+        row: "  20:00   Kalamata  2-3 (1-1)  Aris Thessaloniki",
+        expected: { home_team: "Kalamata", away_team: "Aris Thessaloniki", home_score: 2, away_score: 3, halftime_home: 1, halftime_away: 1 },
+      },
+      {
+        file: { path: "scotland/2026-27_sco1.txt", repository: "europe", country: "Scotland", league: "Scottish Premiership", season: 2026, current: true },
+        date: "Fri Jul 31 2026",
+        row: "  20:00   Dundee United  1-1 (1-0)  Rangers",
+        expected: { home_team: "Dundee United", away_team: "Rangers", home_score: 1, away_score: 1, halftime_home: 1, halftime_away: 0 },
+      },
+      {
+        file: { path: "switzerland/2026-27_ch1.txt", repository: "europe", country: "Switzerland", league: "Swiss Super League", season: 2026, current: true },
+        date: "Sat Jul 25 2026",
+        row: "  18:00   Servette FC  0-1 (0-0)  FC Basel",
+        expected: { home_team: "Servette FC", away_team: "FC Basel", home_score: 0, away_score: 1, halftime_home: 0, halftime_away: 0 },
+      },
+      {
+        file: { path: "turkey/2026-27_tr1.txt", repository: "europe", country: "Turkey", league: "Super Lig", season: 2026, current: true },
+        date: "Fri Aug 14 2026",
+        row: "  21:30   Galatasaray  2-2 (0-0)  Çorum",
+        expected: { home_team: "Galatasaray", away_team: "Çorum", home_score: 2, away_score: 2, halftime_home: 0, halftime_away: 0 },
+      },
+    ];
+
+    for (const sample of samples) {
+      const rows = parseOpenFootballTextMatches(
+        ["= " + sample.file.country + " | " + sample.file.league + " 2026/27", "", sample.date, sample.row].join("\n"),
+        sample.file,
+      );
+      expect(rows, sample.file.path).toHaveLength(1);
+      expect(rows[0]).toMatchObject(sample.expected);
+      const dateParts = sample.date.match(/^[A-Z][a-z]{2} ([A-Z][a-z]{2}) (\d{1,2}) (\d{4})$/);
+      expect(dateParts).not.toBeNull();
+      const month = dateParts?.[1] === "Jul" ? "07" : "08";
+      const day = String(Number(dateParts?.[2])).padStart(2, "0");
+      expect(rows[0]?.kickoff_at).toBe("2026-" + month + "-" + day + "T23:59:59.999Z");
+    }
   });
 
 });

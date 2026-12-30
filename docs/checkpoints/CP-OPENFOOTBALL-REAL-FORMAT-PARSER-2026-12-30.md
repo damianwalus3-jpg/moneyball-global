@@ -37,7 +37,21 @@ The official Nigeria 2024/25 file exists in `openfootball/world`; it uses the su
 - The retry only changes import queue/status metadata for OpenFootball rows with the exact previous parser-empty failure detail.
 - Result rows remain source-isolated and are written through the existing stable-ID upsert path.
 
-## Validation / deployment boundary
-- Branch: `fix/openfootball-real-world-text-parser-20261230`
-- Validation and Cloudflare Preview deployment are pending.
-- Do not claim the six imports are fixed until Moneyball CI passes, the Worker is deployed, the importer cron reprocesses the queued entries, and production health confirms failed count decreased and imported result count increased.
+## First parser revision — deployed, but not sufficient
+- Branch: `fix/openfootball-real-world-text-parser-20261230`; PR #805 was merged and Cloudflare production deploy succeeded.
+- Production verification after the first retry showed Nigeria was recovered, but the five current European 2026/27 files still failed. The earlier synthetic tests had not reproduced the exact upstream indentation.
+
+## Follow-up production diagnosis — 2026-12-30
+- Inspected the actual first 45 lines of all five official OpenFootball Europe source files (Czech Republic, Greece, Scotland, Switzerland, Turkey).
+- Their date headings start at column 1, for example `Sat Jul 25 2026`; the v2 parser required two leading whitespace characters before named dates.
+- Their timed result rows start with two spaces, for example `  17:00   FK Teplice  3-1 (1-0)  Bohemians 1905`; the v2 parser required at least four leading whitespace characters before fixture rows.
+- This exactly explains why the v2 unit example passed (it used an indented date line and a four-space match row) while the official files still returned zero parsed rows.
+- The 21:25 Belgium production health snapshot (20:25 UTC) showed 142/147 complete, 5 failed (the five European current-season files), 30,172 imported results. Nigeria was no longer failing and its 311-result file had been imported.
+
+## Second parser revision — submitted for validation
+- Parser version marker advanced to `score-before-teams-numeric-dates-and-real-indentation-v3`, which requeues only OpenFootball rows with the exact previous parser-empty failure detail, once.
+- Named date headers now accept zero or more leading spaces and an optional weekday; numeric `DD.MM.` headings also accept source whitespace consistently.
+- Both `v`-separated and score-before-away-team fixture rows now accept the actual two-space indentation used by official upstream timed match rows.
+- Added regression coverage using representative actual source rows from all five failing competitions, including team names, FT/HT scores and source dates.
+- Stable source IDs and idempotent upserts remain unchanged. No API-Football quota, bookmaker odds, forecasts, predictions, coupons, settlements, bankroll, or financial rows are touched.
+- Do not claim the five imports are fixed until Moneyball CI passes, Cloudflare production deploy succeeds, and production health confirms 147/147 complete, 0 failed, with the result count increased.
