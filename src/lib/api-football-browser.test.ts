@@ -1097,6 +1097,114 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
+  it("resumes a quota-interrupted EUROPA history batch from the next season without repeating last=99", async () => {
+    saveBrowserApiFootballKey(KEY);
+    const homeId = 2010;
+    const awayId = 3010;
+    const cachedRecent = Array.from({ length: 7 }, (_, index) => ({
+      external_id: String(9000 + index),
+      team_id: String(homeId),
+      competition: "Premier League",
+      league_type: "League",
+      country: "England",
+      home_team: "Arsenal",
+      away_team: "Cached Opponent " + index,
+      kickoff_at: "2025-08-" + String(10 + index).padStart(2, "0") + "T18:00:00.000Z",
+      home_score: 2,
+      away_score: 1,
+    }));
+    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v3.2010", JSON.stringify({
+      cachedAt: Date.now(),
+      rows: cachedRecent,
+      complete: false,
+      needsRecent: false,
+      nextSeason: 2026,
+    }));
+    // This other side is already complete and must not consume any API calls.
+    window.localStorage.setItem("moneyball.apiFootball.teamHistory.v3.3010", JSON.stringify({
+      cachedAt: Date.now(),
+      rows: [],
+      complete: true,
+    }));
+
+    const firstFetch = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(response({
+        errors: [], response: [leagueEntry(1010, "Premier League", "England", "League", true)],
+        paging: { current: 1, total: 1 },
+      }))
+      // Two requests remain: reserve one for odds, use one for history continuation.
+      .mockResolvedValueOnce(accountResponse(2, 2))
+      .mockResolvedValueOnce(response({ errors: [], response: [] }))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10));
+    vi.stubGlobal("fetch", firstFetch);
+
+    const partial = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
+
+    expect(String(firstFetch.mock.calls.find(([url]) => String(url).includes("/fixtures?team="))?.[0]))
+      .toContain("/fixtures?team=2010&season=2026");
+    expect(firstFetch.mock.calls.some(([url]) => String(url).includes("/fixtures?team=2010&last=99"))).toBe(false);
+    expect(partial.api_football_history_stats).toMatchObject({
+      teams_total: 2,
+      teams_requested: 1,
+      requests_made: 1,
+      teams_pending: 1,
+      cached_teams: 1,
+      complete: false,
+      request_budget: 1,
+    });
+    expect(JSON.parse(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.2010") ?? "{}"))
+      .toMatchObject({ complete: false, needsRecent: false, nextSeason: 2025 });
+
+    vi.unstubAllGlobals();
+    // Force the second scan to observe the refreshed provider quota, not the 45-second status cache.
+    window.localStorage.removeItem("moneyball.apiFootball.accountStatus.v1");
+    const season2025 = [
+      teamHistoryMatch(9000, "England", "Premier League", "League",
+        "Arsenal", "Cached Opponent 0", homeId, 8100,
+        "2025-08-10T18:00:00+00:00", 39, 2025),
+      ...Array.from({ length: 3 }, (_, index) =>
+        teamHistoryMatch(9020 + index, "England", "Premier League", "League",
+          "Arsenal", "2025 Opponent " + index, homeId, 8300 + index,
+          "2025-04-" + String(10 + index).padStart(2, "0") + "T18:00:00+00:00", 39, 2025)),
+    ];
+    const resumeFetch = vi.fn()
+      .mockResolvedValueOnce(response({
+        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        paging: { current: 1, total: 1 },
+      }))
+      .mockResolvedValueOnce(accountResponse(100, 100))
+      .mockResolvedValueOnce(response({ errors: [], response: season2025 }))
+      .mockResolvedValueOnce(oddsForAllBookmakers(10));
+    vi.stubGlobal("fetch", resumeFetch);
+
+    const resumed = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
+
+    const historyUrls = resumeFetch.mock.calls
+      .map(([url]) => String(url))
+      .filter(url => url.includes("/fixtures?team="));
+    expect(historyUrls).toEqual([
+      expect.stringContaining("/fixtures?team=2010&season=2025"),
+    ]);
+    expect(historyUrls.some(url => url.includes("&last=99"))).toBe(false);
+    expect(historyUrls.some(url => url.includes("season=2026"))).toBe(false);
+    expect(resumed.api_football_history_stats?.error).toBeUndefined();
+    expect(resumed.api_football_history_stats).toMatchObject({
+      teams_total: 2,
+      teams_requested: 1,
+      requests_made: 1,
+      teams_pending: 0,
+      complete: true,
+    });
+    const homeRows = resumed.api_football_history?.filter(row => row["team_id"] === String(homeId)) ?? [];
+    expect(homeRows).toHaveLength(10);
+    expect(new Set(homeRows.map(row => String(row["external_id"]))).size).toBe(10);
+    expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.2010")).not.toBeNull();
+  });
+
   it("does not mark team history complete when an API request fails", async () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
