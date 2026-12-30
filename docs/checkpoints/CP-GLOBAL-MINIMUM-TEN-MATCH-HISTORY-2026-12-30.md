@@ -47,6 +47,7 @@ Branch: `feat/global-minimum-ten-match-history-20261230`
 - The shared Global archive (OpenFootball, CC BY public results and personal/non-commercial OpenMatchday archive) is still read with target kickoff cutoffs and source-specific provenance.
 - No standings, inferred scores, synthetic xG, fake odds or placeholder results are added.
 - EUROPA logic and its 10-match coupon gate are untouched.
+- The separate G3 calibration benchmark retains its own four-match minimum for historical diagnostic sampling; the UI now labels it as distinct from the live GLOBAL Beta 10/10 forecast requirement.
 - No live odds selection, bookmaker policy, EV/probability thresholds, G3/G4/G6 or coupon-writer settings are changed. GLOBAL remains analysis-only; coupon generation stays closed behind its existing production gates.
 
 ## Validation / release state
