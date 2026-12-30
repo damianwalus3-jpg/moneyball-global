@@ -10,6 +10,9 @@ export interface EuropeanArchiveHistoryTarget {
   kickoff_at: string | null;
   /** Exact competition label for GLOBAL same-competition history filtering. */
   competition?: string | null;
+  /** Stable API-Football team IDs; public result feeds may not have these IDs. */
+  home_team_provider_id?: number | null;
+  away_team_provider_id?: number | null;
 }
 
 export interface EuropeanArchiveHistoryRead {
@@ -149,10 +152,16 @@ function validExpectedGoals(value: unknown): number | null {
  */
 export function buildEuropeanArchiveHistorySearchPlan(
   targets: EuropeanArchiveHistoryTarget[],
-): { countries: string[]; search_terms: string[]; search_entries: Array<{ country: string; term: string }> } {
+): {
+  countries: string[];
+  search_terms: string[];
+  search_entries: Array<{ country: string; term: string }>;
+  identity_entries: Array<{ country: string; team_id: number }>;
+} {
   const countries = new Set<string>();
   const terms = new Set<string>();
   const entries = new Map<string, { country: string; term: string }>();
+  const identityEntries = new Map<string, { country: string; team_id: number }>();
 
   for (const target of targets) {
     const rawCountry = validString(target.country);
@@ -169,6 +178,12 @@ export function buildEuropeanArchiveHistorySearchPlan(
     if (genericCountry && !approvedGlobalCup) continue;
     const country = canonicalArchiveCountry(rawCountry);
     countries.add(country);
+    for (const providerTeamId of [target.home_team_provider_id, target.away_team_provider_id]) {
+      const teamId = Number(providerTeamId);
+      if (Number.isSafeInteger(teamId) && teamId > 0) {
+        identityEntries.set(country.toLowerCase() + "|" + teamId, { country, team_id: teamId });
+      }
+    }
 
     for (const teamName of [target.home_team, target.away_team]) {
       for (const token of new Set(buildEuropeanArchiveTeamSearchVariants(teamName).flat())) {
@@ -183,6 +198,7 @@ export function buildEuropeanArchiveHistorySearchPlan(
     countries: [...countries].sort((a, b) => a.localeCompare(b)),
     search_terms: [...terms].sort((a, b) => a.localeCompare(b)),
     search_entries: [...entries.values()].sort((a, b) => a.country.localeCompare(b.country) || a.term.localeCompare(b.term)),
+    identity_entries: [...identityEntries.values()].sort((a, b) => a.country.localeCompare(b.country) || a.team_id - b.team_id),
   };
 }
 
