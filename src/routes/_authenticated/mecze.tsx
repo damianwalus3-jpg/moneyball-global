@@ -1474,7 +1474,7 @@ async function importGlobalG3ManualCsv(){
       ?"Uruchamiam GLOBAL na niezależnym darmowym źródle kursów PropLine."
       :resumePendingOdds
         ?"Automatycznie wznawiam pobieranie kursów GLOBAL."
-        :"Automatycznie uruchamiam / odświeżam skan GLOBAL (co 30 minut).");
+        :"Automatycznie uruchamiam / odświeżam skan GLOBAL (co 3 godziny).");
   scan.mutate({
    scope:"global",
    includeTeamHistory:!independentGlobal&&shouldRequestGlobalTeamHistory("global",apiKeySaved,globalHistoryEnabled),
