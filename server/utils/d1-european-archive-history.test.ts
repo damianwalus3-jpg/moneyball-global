@@ -333,7 +333,8 @@ describe("shared European archive history integration", () => {
     expect(result.max_matches_per_team).toBe(80);
     const entries = JSON.parse(String(capturedBindings[3])) as Array<{ country: string; term: string }>;
     expect(entries).toEqual(expect.arrayContaining([
-      { country: "England", term: "arsenal" },
+      { country: "England", term: "north" },
+      { country: "England", term: "london" },
       { country: "England", term: "chelsea" },
     ]));
     expect(result.fetched_rows).toBe(3);
