@@ -55,3 +55,27 @@ The official Nigeria 2024/25 file exists in `openfootball/world`; it uses the su
 - Added regression coverage using representative actual source rows from all five failing competitions, including team names, FT/HT scores and source dates.
 - Stable source IDs and idempotent upserts remain unchanged. No API-Football quota, bookmaker odds, forecasts, predictions, coupons, settlements, bankroll, or financial rows are touched.
 - Do not claim the five imports are fixed until Moneyball CI passes, Cloudflare production deploy succeeds, and production health confirms 147/147 complete, 0 failed, with the result count increased.
+
+
+## Second parser revision — merged and deployed
+- PR: #806 — https://github.com/damianwalus3-jpg/moneyball-global/pull/806
+- Squash merge commit on `main`: `ea15476bdfc500d26aafb0ef49cd47a8ecfd3476`.
+- PR CI run #4617: **148/148 test files passed, 1,724/1,724 tests passed**; TypeScript type-check, build, generated Cron Trigger verification and Wrangler Worker dry-run all passed.
+- Post-merge main CI run #4618: **success**.
+- Cloudflare production deploy run #2059: **success**. Worker publish and all post-deploy checks passed, including archive indexes, required prediction/odds indexes, four D1 databases at 36/36 migrations, login smoke test and ephemeral-owner login/session flow.
+- Vercel preview status remains quota-limited on its free tier; Cloudflare production deployment is independent and succeeded.
+
+## Full upstream-source parser validation
+The exact v3 date and fixture patterns were run against the full current source files (not only synthetic snippets). Recognized completed score rows:
+- Czech Republic: 71
+- Greece: 35
+- Scotland: 42
+- Switzerland: 54
+- Turkey: 36
+
+These are source-parser validation counts, not a claim that those rows have already been written into production D1.
+
+## Production data acceptance still pending
+- Last production health read immediately after deploy, before the next importer slot, remained **142/147 complete, 5 failed, 30,172 results**; cursor still showed the prior Nigeria pass at `2026-12-30T20:25:12.774Z`.
+- The next scheduled OpenFootball run is expected at 20:40 UTC / 21:40 Europe/Brussels, followed by 20:55 UTC / 21:55 Europe/Brussels if the three-files-per-run cap leaves entries pending.
+- The v3 one-time retry marker should requeue only the five previous parser-empty OpenFootball errors. Do not mark the archive repaired until production health confirms **147/147 complete, 0 failed**, and the imported-result counter has risen beyond 30,172.
