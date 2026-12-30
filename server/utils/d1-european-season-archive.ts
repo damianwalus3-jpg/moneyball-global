@@ -20,10 +20,10 @@ import { readD1ApiFootballCircuitBreaker } from "./d1-api-football-circuit-break
 export const EUROPEAN_ARCHIVE_SEASON_IMPORT_ORDER = "is_current DESC,season DESC,COALESCE(last_synced_at,''),league_id";
 export const EUROPEAN_ARCHIVE_STANDINGS_IMPORT_ORDER = "is_current DESC,season DESC,COALESCE(standings_synced_at,''),league_id";
 export const EUROPEAN_ARCHIVE_CRON = "5,20,35,50 * * * *";
-// Four requests per 15-minute run raise the bounded archive ceiling to 384/day
-// (about 5.12% of API-Football Pro's 7,500/day allowance). Keep a one-second
-// gap between requests and always respect the shared API-Football circuit breaker.
-export const EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN = 4;
+// Eight requests per 15-minute run raise the bounded archive ceiling to 768/day
+// (about 10.24% of API-Football Pro's 7,500/day allowance), leaving most quota
+// for live scans and result sync. Keep a one-second gap and obey the shared circuit breaker.
+export const EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN = 8;
 const API_REQUEST_GAP_MS = 1_000;
 const RETRY_DELAY_MS = 6 * 60 * 60 * 1000;
 const RATE_LIMIT_RETRY_DELAY_MS = 12 * 60 * 60 * 1000;
