@@ -6,6 +6,7 @@ import type {
   MatchResult,
   Prediction,
 } from "../../src/lib/types";
+import type { CouponProposal, CouponProposalLeg } from "../../src/lib/db";
 
 export interface D1CouponPageData {
   matches: Match[];
@@ -13,6 +14,8 @@ export interface D1CouponPageData {
   coupons: Coupon[];
   legs: CouponLeg[];
   results: MatchResult[];
+  proposals?: CouponProposal[];
+  proposal_legs?: CouponProposalLeg[];
 }
 
 export interface D1CouponLedgerAggregate {
