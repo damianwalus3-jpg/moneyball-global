@@ -266,6 +266,43 @@ export default defineHandler(async (event) => {
       verifiedGroups.push({ input: group, candidates, fingerprint });
     }
 
+    if (trackingMode === "MODEL_TRACKING") {
+      const existingProposals = await db.prepare(
+        "SELECT id FROM coupon_proposals WHERE owner_id=? AND target_date=? " +
+          "AND tracking_mode='MODEL_TRACKING' AND status='WAITING_FOR_ODDS'",
+      ).bind(user.id, targetDate).all<{ id: string }>();
+      const existingIds = (existingProposals.results ?? []).map(row => String(row.id)).filter(Boolean);
+      const existingPredictionRows = existingIds.length
+        ? await db.prepare(
+            "SELECT prediction_id FROM coupon_proposal_legs WHERE owner_id=? AND proposal_id IN (" +
+              existingIds.map(() => "?").join(",") + ")",
+          ).bind(user.id, ...existingIds).all<{ prediction_id: string }>()
+        : { results: [] as { prediction_id: string }[] };
+      const existingPredictionIds = new Set(
+        (existingPredictionRows.results ?? []).map(row => String(row.prediction_id)),
+      );
+      const selectedThisRequest = new Set<string>();
+      const newGroups = verifiedGroups.filter(group => {
+        const predictionId = group.input.prediction_ids[0];
+        if (!predictionId || existingPredictionIds.has(predictionId) || selectedThisRequest.has(predictionId)) return false;
+        selectedThisRequest.add(predictionId);
+        return true;
+      });
+      const remainingDailySlots = Math.max(0, 3 - existingPredictionIds.size);
+      verifiedGroups.splice(0, verifiedGroups.length, ...newGroups.slice(0, remainingDailySlots));
+      if (!verifiedGroups.length) {
+        return jsonResponse({
+          ok: true,
+          target_date: targetDate,
+          proposal_groups_saved: 0,
+          proposal_legs_saved: 0,
+          status: "WAITING_FOR_ODDS",
+          tracking_mode: trackingMode,
+          disclaimer: "Dzienne trzy miejsca na niezależne typy modelowe są już wykorzystane; brak nowych wpisów.",
+        }, 200);
+      }
+    }
+
     const createdAt = new Date(now).toISOString();
     const retentionMs = trackingMode === "MODEL_TRACKING" ? 90 * 24 * 60 * 60 * 1000 : 48 * 60 * 60 * 1000;
     const expiresAt = new Date(now + retentionMs).toISOString();
