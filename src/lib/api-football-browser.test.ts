@@ -1656,7 +1656,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     };
     window.localStorage.setItem("moneyball.apiFootball.fixtureOddsProbe.v1", JSON.stringify({
       version: 1,
-      attemptedAt: { [futureKickoff.slice(0, 10) + ":811"]: Date.now() - 30 * 60 * 1000 },
+      attemptedAt: { [futureKickoff.slice(0, 10) + ":811"]: Date.now() - 5 * 60 * 1000 },
     }));
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({ errors: [], response: [upcoming], paging: { current: 1, total: 1 } }))
