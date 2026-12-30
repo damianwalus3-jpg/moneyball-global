@@ -10,6 +10,7 @@ import {
   summarizeOddsRelayG3SchedulerTelemetry,
 } from "../../../utils/d1-global-g3-oddsrelay-scheduler";
 import { D1_PAUSED_RESULT_PROVIDERS, D1_RESULT_PROVIDERS } from "../../../utils/d1-result-provider-list";
+import { readD1EuropeanPublicResultsDatasetStatus } from "../../../utils/d1-european-public-results-dataset";
 import { buildD1CouponFinanceIntegrityQuery, buildD1GlobalCouponSettlementIntegrityQuery } from "../../../utils/d1-coupon-finance";
 import { inspectD1ImportMarker } from "../../../utils/d1-import-readiness";
 import {
@@ -76,6 +77,8 @@ const REQUIRED_MIGRATIONS = [
   "0032_provider_odds_observation_history.sql",
   "0033_open_matchday_global_results.sql",
   "0034_europe_pending_prediction_refresh_idx.sql",
+  "0035_coupon_legs_owner_prediction_idx.sql",
+  "0036_european_coupon_proposals_and_public_results.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -153,7 +156,8 @@ export default defineHandler(async (event) => {
       "moneyball_device_pairing_codes", "moneyball_auth_attempts", "mb_european_archive_catalog",
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
       "mb_european_archive_standings", "api_football_forecasts", "mb_european_archive_fixture_stats",
-      "mb_global_public_results", "mb_open_matchday_global_results",
+      "mb_global_public_results", "mb_open_matchday_global_results", "mb_european_public_results",
+      "coupon_proposals", "coupon_proposal_legs",
     ]),
     inspectDatabase(env.PREDICTIONS_A, databaseNames.predictionsA, [
       "app_users", "app_sessions", "scan_runs", "matches", "predictions",
@@ -170,6 +174,7 @@ export default defineHandler(async (event) => {
   ]);
 
   const databases = { main, predictions_a: predictionsA, predictions_b: predictionsB, odds };
+  const europeanPublicResultsDataset = await readD1EuropeanPublicResultsDatasetStatus(env.DB);
 
   // Public health exposes only aggregate G3 archive-import progress. Owner
   // identifiers and the serialized D1 import plan are never returned.
@@ -913,6 +918,7 @@ export default defineHandler(async (event) => {
     schema_ready: schemaReady,
     databases,
     openfootball_archive: openFootballArchive,
+    european_public_results_dataset: europeanPublicResultsDataset,
     global_public_results_dataset: globalPublicResultsDataset,
     global_open_matchday: openMatchdayGlobal,
     global_g3_oddspapi_history_import: globalG3OddsHistoryImport,
