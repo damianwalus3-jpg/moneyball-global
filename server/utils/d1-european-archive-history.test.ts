@@ -943,8 +943,9 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     expect(bindings).toHaveLength(9);
     expect(bindings[0]).toBe("Belgium");
     expect(bindings[1]).toBe("2025-01-01T00:00:00.000Z");
-    expect(bindings[4]).toBe("Belgium");
-    expect(bindings[5]).toBe("2024-01-01T00:00:00.000Z");
+    expect(bindings[4]).toBe("[]");
+    expect(bindings[5]).toBe("Belgium");
+    expect(bindings[6]).toBe("2024-01-01T00:00:00.000Z");
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       id: "EUROPEAN_ARCHIVE:-3000000000001",
