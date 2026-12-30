@@ -34,7 +34,7 @@ export function shouldRefreshEuropeanCouponEvidence(input: {
   targetDate: string;
   today: string;
 }): boolean {
-  return input.refreshEnabled !== false &&
+  return input.refreshEnabled === true &&
     input.scope === "europe" &&
     Boolean(input.scanRunId) &&
     input.bootstrapG6 !== true &&
