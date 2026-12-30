@@ -1097,7 +1097,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(JSON.stringify(result)).not.toContain(KEY);
   });
 
-  it("resumes a quota-interrupted EUROPA history batch from the next season without repeating last=99", async () => {
+  it("resumes EUROPA history through API season 2024 but rejects fixtures dated before 2025", async () => {
     saveBrowserApiFootballKey(KEY);
     const homeId = 2010;
     const awayId = 3010;
@@ -1144,8 +1144,8 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const partial = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
 
-    expect(String(firstFetch.mock.calls.find(([url]) => String(url).includes("/fixtures?team="))?.[0]))
-      .toContain("/fixtures?team=2010&season=2026");
+    const firstHistoryUrl = String(firstFetch.mock.calls.find(([url]) => String(url).includes("/fixtures?team="))?.[0]);
+    expect(firstHistoryUrl).toContain("/fixtures?team=2010&season=2026&from=2025-01-01");
     expect(firstFetch.mock.calls.some(([url]) => String(url).includes("/fixtures?team=2010&last=99"))).toBe(false);
     expect(partial.api_football_history_stats).toMatchObject({
       teams_total: 2,
@@ -1166,10 +1166,21 @@ describe("browser-direct API-Football full daily scan transport", () => {
       teamHistoryMatch(9000, "England", "Premier League", "League",
         "Arsenal", "Cached Opponent 0", homeId, 8100,
         "2025-08-10T18:00:00+00:00", 39, 2025),
-      ...Array.from({ length: 3 }, (_, index) =>
+      ...Array.from({ length: 2 }, (_, index) =>
         teamHistoryMatch(9020 + index, "England", "Premier League", "League",
           "Arsenal", "2025 Opponent " + index, homeId, 8300 + index,
           "2025-04-" + String(10 + index).padStart(2, "0") + "T18:00:00+00:00", 39, 2025)),
+    ];
+    const season2024 = [
+      teamHistoryMatch(9040, "England", "Premier League", "League",
+        "Arsenal", "2025 Spring Opponent", homeId, 8500,
+        "2025-05-10T18:00:00+00:00", 39, 2024),
+      teamHistoryMatch(9041, "England", "Premier League", "League",
+        "Arsenal", "2024 Winter Opponent", homeId, 8501,
+        "2024-12-10T18:00:00+00:00", 39, 2024),
+      teamHistoryMatch(9042, "England", "Premier League", "League",
+        "Arsenal", "2024 Autumn Opponent", homeId, 8502,
+        "2024-11-10T18:00:00+00:00", 39, 2024),
     ];
     const resumeFetch = vi.fn()
       .mockResolvedValueOnce(response({
@@ -1178,6 +1189,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       }))
       .mockResolvedValueOnce(accountResponse(100, 100))
       .mockResolvedValueOnce(response({ errors: [], response: season2025 }))
+      .mockResolvedValueOnce(response({ errors: [], response: season2024 }))
       .mockResolvedValueOnce(oddsForAllBookmakers(10));
     vi.stubGlobal("fetch", resumeFetch);
 
@@ -1186,22 +1198,24 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const historyUrls = resumeFetch.mock.calls
       .map(([url]) => String(url))
       .filter(url => url.includes("/fixtures?team="));
-    expect(historyUrls).toEqual([
-      expect.stringContaining("/fixtures?team=2010&season=2025"),
-    ]);
+    expect(historyUrls).toHaveLength(2);
+    expect(historyUrls[0]).toContain("/fixtures?team=2010&season=2025&from=2025-01-01");
+    expect(historyUrls[1]).toContain("/fixtures?team=2010&season=2024&from=2025-01-01");
     expect(historyUrls.some(url => url.includes("&last=99"))).toBe(false);
     expect(historyUrls.some(url => url.includes("season=2026"))).toBe(false);
     expect(resumed.api_football_history_stats?.error).toBeUndefined();
     expect(resumed.api_football_history_stats).toMatchObject({
       teams_total: 2,
       teams_requested: 1,
-      requests_made: 1,
+      requests_made: 2,
       teams_pending: 0,
       complete: true,
     });
     const homeRows = resumed.api_football_history?.filter(row => row["team_id"] === String(homeId)) ?? [];
     expect(homeRows).toHaveLength(10);
     expect(new Set(homeRows.map(row => String(row["external_id"]))).size).toBe(10);
+    expect(homeRows.every(row => String(row["kickoff_at"]) >= "2025-01-01T00:00:00.000Z")).toBe(true);
+    expect(homeRows.some(row => row["external_id"] === "9041" || row["external_id"] === "9042")).toBe(false);
     expect(window.localStorage.getItem("moneyball.apiFootball.teamHistory.v3.2010")).not.toBeNull();
   });
 
