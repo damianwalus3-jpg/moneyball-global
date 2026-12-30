@@ -87,7 +87,7 @@ export const EUROPEAN_PUBLIC_RESULTS_LEAGUES: EuropeanPublicResultsLeague[] = [
   { key: "scot1", file: "leagues/scotland-league-one.csv", country: "Scotland", competition: "League One" },
   { key: "scot2", file: "leagues/scotland-league-two.csv", country: "Scotland", competition: "League Two" },
   { key: "scot-premier", file: "leagues/scotland-premiership.csv", country: "Scotland", competition: "Premiership" },
-  { key: "serbia1", file: "leagues/serbia.csv", country: "Serbia", competition: "Serbia" },
+  { key: "serbia", file: "leagues/serbia.csv", country: "Serbia", competition: "Serbia" },
   { key: "slovenia1", file: "leagues/slovenia-prva-liga.csv", country: "Slovenia", competition: "Prva liga" },
   { key: "spain1", file: "leagues/spain-la-liga.csv", country: "Spain", competition: "La Liga" },
   { key: "spain2", file: "leagues/spain-la-liga2.csv", country: "Spain", competition: "La Liga2" },
@@ -222,13 +222,17 @@ export async function runD1EuropeanPublicResultsDatasetBatch(
 export async function readD1EuropeanPublicResultsDatasetStatus(db: D1WorkerEnv["DB"]): Promise<Record<string,unknown>> {
   if(!db) return {status:"unavailable",source_name:SOURCE_NAME,source_license:SOURCE_LICENSE};
   try {
-    const [cursor,rows]=await Promise.all([
+    const [cursor,rows,progress]=await Promise.all([
       db.prepare("SELECT last_id,status,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1").bind(IMPORT_DATASET).first<{last_id:string|null;status:string;updated_at:string|null}>(),
       db.prepare("SELECT COUNT(*) AS results,COUNT(DISTINCT league_key) AS leagues,COUNT(DISTINCT country) AS countries,MAX(imported_at) AS last_import_at FROM mb_european_public_results WHERE kickoff_at>=?").bind(HISTORY_START_AT).first<{results:number;leagues:number;countries:number;last_import_at:string|null}>(),
+      db.prepare("SELECT COUNT(*) AS completed FROM moneyball_import_state WHERE dataset LIKE ? AND status='complete' AND imported_rows>0")
+        .bind(LEAGUE_STATE_PREFIX + "%").first<{completed:number}>(),
     ]);
+    const completed = Number(progress?.completed ?? 0);
     return {
-      status:String(cursor?.status??"not_started"),source:"football-results-dataset",source_name:SOURCE_NAME,source_license:SOURCE_LICENSE,
-      source_license_url:SOURCE_LICENSE_URL,expected_leagues:EUROPEAN_PUBLIC_RESULTS_LEAGUES.length,completed_leagues:0,
+      status:completed>=EUROPEAN_PUBLIC_RESULTS_LEAGUES.length?"complete":cursor?.status==="active"?"in_progress":String(cursor?.status??"not_started"),
+      source:"football-results-dataset",source_name:SOURCE_NAME,source_license:SOURCE_LICENSE,
+      source_license_url:SOURCE_LICENSE_URL,expected_leagues:EUROPEAN_PUBLIC_RESULTS_LEAGUES.length,completed_leagues:completed,
       last_processed_league:cursor?.last_id??null,results:Number(rows?.results??0),leagues:Number(rows?.leagues??0),
       countries:Number(rows?.countries??0),history_start_at:HISTORY_START_AT,last_import_at:rows?.last_import_at??null,
       updated_at:cursor?.updated_at??null,
