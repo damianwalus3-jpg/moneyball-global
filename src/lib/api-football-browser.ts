@@ -1509,9 +1509,8 @@ async function fetchRecentTeamHistory(
     try {
       const parsed = raw ? JSON.parse(raw) : null;
       const parsedRows = parsed && Array.isArray(parsed["rows"]) ? parsed["rows"] as unknown[] : [];
-      const terminalShortEuropeSample = scanScope === "europe" &&
-        parsed?.["complete"] === true && parsedRows.length < 10;
-      const cacheTtlMs = terminalShortEuropeSample
+      const shortEuropeSample = scanScope === "europe" && parsedRows.length < 10;
+      const cacheTtlMs = shortEuropeSample
         ? EUROPEAN_SHORT_HISTORY_CACHE_TTL_MS
         : TEAM_HISTORY_CACHE_TTL_MS;
       if (parsed && typeof parsed.cachedAt === "number" &&
@@ -1525,7 +1524,12 @@ async function fetchRecentTeamHistory(
     if (parsedCache && (scanScope === "global" || parsedCache["complete"] === true)) {
       cached++;
       const cachedHistoryRows = parsedCache["rows"] as Record<string, unknown>[];
-      if (cachedHistoryRows.length >= 10) {
+      const uniqueCachedHistoryRows = new Map<string, Record<string, unknown>>();
+      for (const row of cachedHistoryRows) {
+        const fixtureId = String(row["external_id"] ?? "").trim();
+        if (fixtureId) uniqueCachedHistoryRows.set(fixtureId, row);
+      }
+      if (uniqueCachedHistoryRows.size >= 10) {
         teamsWithMinimumHistory++;
       } else {
         teamsWithShortHistory++;
@@ -1536,15 +1540,12 @@ async function fetchRecentTeamHistory(
             team: lookup.teamName,
             country: lookup.country,
             competition: lookup.competition,
-            matches: cachedHistoryRows.length,
+            matches: uniqueCachedHistoryRows.size,
             next_season: Number.isSafeInteger(nextSeasonValue) ? nextSeasonValue : null,
           });
         }
       }
-      for (const row of cachedHistoryRows) {
-        const fixtureId = String(row["external_id"] ?? "");
-        if (fixtureId) rows.set(fixtureId, row);
-      }
+      for (const [fixtureId, row] of uniqueCachedHistoryRows) rows.set(fixtureId, row);
       continue;
     }
 
@@ -1567,7 +1568,7 @@ async function fetchRecentTeamHistory(
       rows: partialRows,
       needsRecent,
       needsSeasonDiscovery: lookup.season == null && (
-        !parsedCache || parsedCache["needsSeasonDiscovery"] === true
+        !parsedCache || parsedCache["needsSeasonDiscovery"] !== false
       ),
       nextSeason: needsRecent
         ? null
@@ -1747,18 +1748,19 @@ async function fetchRecentTeamHistory(
         work.nextSeason = scanScope === "europe" && lookup.season != null
           ? lookup.season - 1
           : null;
-        if (scanScope === "europe" && work.needsSeasonDiscovery && work.rows.size < 10 && requested < budget) {
-          if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
-          noteTeamRequest();
-          requested++;
-          requestsUsed++;
-          const seasonsBody = await requestProviderPayload(
-            key,
-            "/teams/seasons?team=" + encodeURIComponent(String(lookup.teamId)),
-          );
-          work.nextSeason = getEuropeanTeamHistoryFallbackStartSeason(seasonsBody.response);
-          work.needsSeasonDiscovery = false;
-        }
+      }
+
+      if (scanScope === "europe" && work.needsSeasonDiscovery && work.rows.size < 10 && requested < budget) {
+        if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+        noteTeamRequest();
+        requested++;
+        requestsUsed++;
+        const seasonsBody = await requestProviderPayload(
+          key,
+          "/teams/seasons?team=" + encodeURIComponent(String(lookup.teamId)),
+        );
+        work.nextSeason = getEuropeanTeamHistoryFallbackStartSeason(seasonsBody.response);
+        work.needsSeasonDiscovery = false;
       }
 
       if (scanScope === "europe") {
