@@ -981,9 +981,10 @@ describe("browser-direct API-Football full daily scan transport", () => {
       home_score: 2,
       away_score: 1,
     }));
+    const homeRows = makeRows(homeId, "Arsenal", 7);
     window.localStorage.setItem("moneyball.apiFootball.teamHistory.v4." + homeId, JSON.stringify({
       cachedAt: Date.now(),
-      rows: makeRows(homeId, "Arsenal", 7),
+      rows: [...homeRows, homeRows[0], homeRows[1]],
       complete: true,
       needsRecent: false,
       nextSeason: 2023,
