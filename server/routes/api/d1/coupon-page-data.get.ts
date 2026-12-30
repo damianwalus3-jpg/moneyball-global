@@ -105,7 +105,8 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "BRUSSELS_DAY_RANGE_INVALID" }, 503);
     }
 
-    const [matchesResult, couponsResult, legsResult, couponLedgerResult] = await Promise.all([
+    const nowIso = new Date().toISOString();
+    const [matchesResult, couponsResult, legsResult, couponLedgerResult, proposalsResult] = await Promise.all([
       atStage("load_today_and_tomorrow_matches", db.prepare(
         "SELECT * FROM matches WHERE owner_id = ? AND " +
           "((kickoff_at >= ? AND kickoff_at < ?) OR (kickoff_at IS NULL AND kickoff_date BETWEEN ? AND ?)) " +
@@ -126,6 +127,10 @@ export default defineHandler(async (event) => {
           "FROM bankroll_transactions WHERE owner_id = ? AND coupon_id IS NOT NULL " +
           "AND lower(COALESCE(transaction_type, '')) IN ('stake','return') GROUP BY coupon_id",
       ).bind(user.id).all<D1CouponLedgerAggregate>()),
+      atStage("load_waiting_coupon_proposals", db.prepare(
+        "SELECT * FROM coupon_proposals WHERE owner_id=? AND target_date IN (?,?) " +
+          "AND status='WAITING_FOR_ODDS' AND expires_at>? ORDER BY target_date ASC,created_at DESC",
+      ).bind(user.id, day, tomorrow, nowIso).all<Record<string, unknown>>()),
     ]);
 
     // The coupon generator needs both today's and tomorrow's fixtures so it can
@@ -191,6 +196,14 @@ export default defineHandler(async (event) => {
       atStage("load_historical_matches", selectByIds(db, "matches", "id", user.id, allMatchIds)),
       atStage("load_match_results", selectByIds(db, "match_results", "match_id", user.id, allMatchIds)),
     ]);
+    const proposalRows = proposalsResult.results ?? [];
+    const proposalIds = proposalRows.map(row => String(row["id"] ?? "")).filter(Boolean);
+    const proposalLegRows = proposalIds.length
+      ? await atStage("load_waiting_coupon_proposal_legs", db.prepare(
+          "SELECT * FROM coupon_proposal_legs WHERE owner_id=? AND proposal_id IN (" +
+            proposalIds.map(() => "?").join(",") + ") ORDER BY proposal_id ASC,leg_number ASC",
+        ).bind(user.id, ...proposalIds).all<Record<string, unknown>>())
+      : { results: [] as Record<string, unknown>[], success: true };
 
     const data = buildD1CouponPageData({
       todayMatches,
@@ -205,6 +218,8 @@ export default defineHandler(async (event) => {
       legs,
       results,
     });
+    data.proposals = proposalRows as never;
+    data.proposal_legs = proposalLegRows.results as never;
 
     return jsonResponse({
       ok: true,
