@@ -872,7 +872,9 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2810&last=99");
     expect(String(fetchMock.mock.calls[4]?.[0])).not.toContain("&league=");
-    expect(result.api_football_history).toHaveLength(10);
+    expect(result.api_football_history).toHaveLength(20);
+    expect(result.api_football_history?.filter(row => row["team_id"] === String(homeId))).toHaveLength(10);
+    expect(result.api_football_history?.filter(row => row["team_id"] === String(awayId))).toHaveLength(10);
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2,
       teams_requested: 1,
