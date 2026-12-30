@@ -1505,6 +1505,12 @@ export default defineHandler(async(event)=>{
       teams_pending:historyPending,
       fixtures_received:Math.max(0,Number(clientHistoryStats["fixtures_received"]??historySyncBase.fixtures_received)||0),
       cached_teams:historyCached,
+      teams_with_minimum_history:Math.max(0,Number(clientHistoryStats["teams_with_minimum_history"]??0)||0),
+      teams_with_short_history:Math.max(0,Number(clientHistoryStats["teams_with_short_history"]??0)||0),
+      short_history_samples:Array.isArray(clientHistoryStats["short_history_samples"])
+        ?clientHistoryStats["short_history_samples"].filter(item=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,50)
+        :[],
+      history_ready:clientHistoryStats["history_ready"]===true,
       request_budget:Math.max(0,Number(clientHistoryStats["request_budget"]??0)||0),
       request_interval_ms:Math.max(0,Number(clientHistoryStats["request_interval_ms"]??0)||0),
       account_plan:typeof clientHistoryStats["account_plan"]==="string"?clientHistoryStats["account_plan"]:null,
@@ -1977,7 +1983,7 @@ export default defineHandler(async(event)=>{
         if(hasEuropeanCouponHistory(home.matches,away.matches,coverage))europeanFixturesWithCouponHistory++;
         else{
           europeanFixturesBelowCouponHistoryGate++;
-          if(europeanHistoryGateSamples.length<10)europeanHistoryGateSamples.push({
+          if(europeanHistoryGateSamples.length<50)europeanHistoryGateSamples.push({
             country:match.country,competition:match.competition??"Nieznane rozgrywki",
             home:match.home_team,away:match.away_team,
             home_history_matches:home.matches,away_history_matches:away.matches,coverage,
