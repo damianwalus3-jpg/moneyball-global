@@ -1501,6 +1501,7 @@ export default defineHandler(async(event)=>{
     const historySync=browserHistoryLookupRequested?{
       teams_total:historyTotal,
       teams_requested:historyRequested,
+      requests_made:Math.max(0,Number(clientHistoryStats["requests_made"]??historyRequested)||0),
       teams_pending:historyPending,
       fixtures_received:Math.max(0,Number(clientHistoryStats["fixtures_received"]??historySyncBase.fixtures_received)||0),
       cached_teams:historyCached,
