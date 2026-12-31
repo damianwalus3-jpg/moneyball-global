@@ -1002,7 +1002,7 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     expect(sql).toContain("(t.target_competition IS NULL OR lower(trim(o.competition))=lower(trim(t.target_competition)))");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at");
     expect(sql).toContain("o.kickoff_at>=? AND o.kickoff_at<t.target_kickoff_at");
-    expect(JSON.parse(String(bindings[0]))[0].competition).toBe("Iraqi Stars League");
+    expect(JSON.parse(String(bindings[0]))[0].competition).toBe("Indian Super League");
     expect(bindings).toHaveLength(4);
     expect(bindings[1]).toBe("2024-01-01T00:00:00.000Z");
     expect(bindings[2]).toBe("2024-01-01T00:00:00.000Z");
