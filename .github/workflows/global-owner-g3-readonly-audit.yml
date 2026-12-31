@@ -10,19 +10,14 @@ on:
   # the deployed live GLOBAL forecast gate is 10/10 per team and is tested separately.
   schedule:
     - cron: "20,50 * * * *"
-  push:
+  # Run after the production deploy workflow completes. Starting the read-heavy
+  # owner benchmark on the same push as deployment caused D1 resource-window
+  # contention and incomplete shared-archive reads.
+  workflow_run:
+    workflows:
+      - "Deploy Moneyball Global to Cloudflare Workers"
+    types: [completed]
     branches: [main]
-    paths:
-      - "server/utils/d1-global-owner-history-benchmark.ts"
-      - "server/utils/d1-european-archive-history.ts"
-      - "server/utils/d1-global-g3-oddsrelay.ts"
-      - "server/utils/d1-global-g3-oddsrelay-scheduler.ts"
-      - "server/plugins/d1-results-scheduled.ts"
-      - "server/utils/d1-oddsrelay.ts"
-      - "server/routes/api/d1/scan/global-model-validation.get.ts"
-      - "scripts/d1/global-owner-g3-readonly-audit.ts"
-      - "scripts/d1/tipsaudit-public-market-evidence.ts"
-      - ".github/workflows/global-owner-g3-readonly-audit.yml"
 
 permissions:
   contents: read
@@ -38,7 +33,7 @@ jobs:
       - name: Checkout deployed source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
