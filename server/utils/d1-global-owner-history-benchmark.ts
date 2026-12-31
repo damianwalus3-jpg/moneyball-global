@@ -1911,13 +1911,22 @@ export function buildGlobalOwnerG3RecencyParameterShadowReport(
   history: HistoricalMatchRow[],
   marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
 ): GlobalOwnerG3RecencyParameterShadowReport {
+  // Prepare each target's strict-cutoff history/team form only once. All
+  // candidates reuse these immutable summaries; only Poisson options differ.
+  const developmentPrepared = prepareGlobalOwnerG3Targets(developmentTargets, history);
+  const validationPrepared = prepareGlobalOwnerG3Targets(validationTargets, history);
+  const holdoutPrepared = prepareGlobalOwnerG3Targets(holdoutTargets, history);
   const candidates = GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_CANDIDATES.flatMap(recencyHalfLifeDays =>
     GLOBAL_OWNER_G3_VENUE_SHRINKAGE_CANDIDATES.map(venueShrinkageMatches => {
       const options = {
         recency_half_life_days: recencyHalfLifeDays,
         venue_shrinkage_matches: venueShrinkageMatches,
       };
-      const rows = evaluate(developmentTargets, history, marketProbabilitiesByFixture, options);
+      const rows = evaluatePreparedGlobalOwnerG3Targets(
+        developmentPrepared,
+        marketProbabilitiesByFixture,
+        options,
+      );
       return {
         options,
         rows,
@@ -1940,20 +1949,32 @@ export function buildGlobalOwnerG3RecencyParameterShadowReport(
     (left.options.recency_half_life_days - right.options.recency_half_life_days) ||
     (left.options.venue_shrinkage_matches - right.options.venue_shrinkage_matches)
   );
-  const selected = developmentTargets.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS
+  const selected = developmentPrepared.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS
     ? comparable[0]
     : undefined;
   const options = selected?.options ?? {
     recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
     venue_shrinkage_matches: 4,
   };
-  const validation = evaluate(validationTargets, history, marketProbabilitiesByFixture, options);
-  const holdout = evaluate(holdoutTargets, history, marketProbabilitiesByFixture, options);
+  const validation = evaluatePreparedGlobalOwnerG3Targets(
+    validationPrepared,
+    marketProbabilitiesByFixture,
+    options,
+  );
+  const holdout = evaluatePreparedGlobalOwnerG3Targets(
+    holdoutPrepared,
+    marketProbabilitiesByFixture,
+    options,
+  );
   const fallbackDevelopment = selected ? selected.rows :
-    evaluate(developmentTargets, history, marketProbabilitiesByFixture, {
-      recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
-      venue_shrinkage_matches: 4,
-    });
+    evaluatePreparedGlobalOwnerG3Targets(
+      developmentPrepared,
+      marketProbabilitiesByFixture,
+      {
+        recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
+        venue_shrinkage_matches: 4,
+      },
+    );
   return {
     status: selected ? "COMPLETE" : "INSUFFICIENT_DEVELOPMENT",
     selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS",
