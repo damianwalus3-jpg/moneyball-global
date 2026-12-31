@@ -37,7 +37,6 @@ import {
 import { sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import {
   GLOBAL_G3_DISCOVERY_DELAY_MS,
-  GLOBAL_G3_ODDS_HISTORY_START_AT,
   selectGlobalG3HistoricalTargets,
   getGlobalG3HistoricalFixturesPerStep,
   getNextGlobalG3DiscoveryAt,
