@@ -1775,6 +1775,9 @@ interface PreparedGlobalOwnerG3Target {
   away: ReturnType<typeof summarizeTeamForm>;
   baseline: [number, number, number];
   elo_home_expectation: number | null;
+  league_home_goals_avg: number | null;
+  league_away_goals_avg: number | null;
+  league_history_sample: number;
 }
 
 function prepareGlobalOwnerG3Targets(
@@ -1802,6 +1805,26 @@ function prepareGlobalOwnerG3Targets(
     const baseline = baselineProbabilities(target, priorHistory);
     const actual = outcome(target);
     if (!baseline || !actual) continue;
+    const targetKickoffMs = Date.parse(String(target.kickoff_at ?? ""));
+    const resultAvailabilityCutoff = targetKickoffMs - GLOBAL_OWNER_G3_MINIMUM_RESULT_AVAILABILITY_DELAY_MS;
+    const leagueRows = Number.isFinite(resultAvailabilityCutoff)
+      ? priorHistory.filter(row => {
+          const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
+          return Number.isFinite(kickoffMs) &&
+            kickoffMs <= resultAvailabilityCutoff &&
+            Number.isSafeInteger(row.home_score) && (row.home_score ?? -1) >= 0 &&
+            Number.isSafeInteger(row.away_score) && (row.away_score ?? -1) >= 0;
+        })
+      : [];
+    const leagueHomeGoalsAvg = leagueRows.length
+      ? leagueRows.reduce((sum, row) => sum + Number(row.home_score), 0) / leagueRows.length
+      : null;
+    const leagueAwayGoalsAvg = leagueRows.length
+      ? leagueRows.reduce((sum, row) => sum + Number(row.away_score), 0) / leagueRows.length
+      : null;
+    const hasUsableLeagueBaseline = leagueRows.length >= 30 &&
+      leagueHomeGoalsAvg != null && leagueHomeGoalsAvg >= 0.3 && leagueHomeGoalsAvg <= 4.5 &&
+      leagueAwayGoalsAvg != null && leagueAwayGoalsAvg >= 0.2 && leagueAwayGoalsAvg <= 4.0;
     prepared.push({
       target_id: String(target.id ?? ""),
       actual,
@@ -1809,6 +1832,9 @@ function prepareGlobalOwnerG3Targets(
       away,
       baseline,
       elo_home_expectation: eloExpectationsByTargetId.get(String(target.id ?? "")) ?? null,
+      league_home_goals_avg: hasUsableLeagueBaseline ? leagueHomeGoalsAvg : null,
+      league_away_goals_avg: hasUsableLeagueBaseline ? leagueAwayGoalsAvg : null,
+      league_history_sample: leagueRows.length,
     });
   }
   return prepared;
@@ -1821,12 +1847,21 @@ function evaluatePreparedGlobalOwnerG3Targets(
     PoissonModelOptions,
     "recency_half_life_days" | "venue_shrinkage_matches" | "dixon_coles_rho" | "probability_temperature" | "elo_blend_weight" | "xg_blend_weight"
   >,
+  includeLeagueBaseline = false,
 ): ForecastRow[] {
   const output: ForecastRow[] = [];
   for (const target of prepared) {
-    const targetModelOptions = target.elo_home_expectation == null || (modelOptions.elo_blend_weight ?? 0) <= 0
-      ? modelOptions
-      : { ...modelOptions, elo_home_expectation: target.elo_home_expectation };
+    const leagueOptions = includeLeagueBaseline &&
+      target.league_home_goals_avg != null && target.league_away_goals_avg != null
+      ? {
+          league_home_goals_avg: target.league_home_goals_avg,
+          league_away_goals_avg: target.league_away_goals_avg,
+        }
+      : {};
+    const eloOptions = target.elo_home_expectation != null && (modelOptions.elo_blend_weight ?? 0) > 0
+      ? { elo_home_expectation: target.elo_home_expectation }
+      : {};
+    const targetModelOptions = { ...modelOptions, ...leagueOptions, ...eloOptions };
     const picks = calculatePoissonPicks(target.home, target.away, targetModelOptions)
       .filter((pick) => pick.market === "1X2");
     const find = (selection: "1" | "X" | "2") =>
@@ -2716,6 +2751,181 @@ export function buildGlobalOwnerG3XgBlendShadowReport(
   };
 }
 
+
+export interface GlobalOwnerG3LeagueBaselineShadowReport {
+  status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT_BASELINES";
+  selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS";
+  candidate_count: number;
+  selected_options: {
+    recency_half_life_days: number;
+    venue_shrinkage_matches: number;
+  } | null;
+  development_targets: number;
+  development_with_league_baseline: number;
+  validation_targets: number;
+  validation_with_league_baseline: number;
+  untouched_holdout_targets: number;
+  untouched_holdout_with_league_baseline: number;
+  development_selection_metrics: GlobalOwnerG3Metrics | null;
+  candidates: Array<{
+    recency_half_life_days: number;
+    venue_shrinkage_matches: number;
+    development: GlobalOwnerG3Metrics;
+  }>;
+  development: GlobalOwnerG3Metrics;
+  validation: GlobalOwnerG3Metrics;
+  untouched_holdout: GlobalOwnerG3Metrics;
+  validation_baseline: GlobalOwnerG3Metrics;
+  untouched_holdout_baseline: GlobalOwnerG3Metrics;
+  validation_model_same_market_sample: GlobalOwnerG3Metrics;
+  validation_market: GlobalOwnerG3Metrics;
+  untouched_holdout_model_same_market_sample: GlobalOwnerG3Metrics;
+  untouched_holdout_market: GlobalOwnerG3Metrics;
+  selected_candidate_meets_unchanged_model_and_market_rules: boolean;
+  validation_used_for_selection: false;
+  untouched_holdout_used_for_selection: false;
+  market_used_for_selection: false;
+  applied_to_live_scan: false;
+}
+
+const GLOBAL_OWNER_G3_LEAGUE_BASELINE_HALF_LIFE_CANDIDATES = [90, 180, 365] as const;
+const GLOBAL_OWNER_G3_LEAGUE_BASELINE_SHRINKAGE_CANDIDATES = [2, 4, 8] as const;
+
+/**
+ * Shadow-only league-normalized Poisson challenger. Competition means are
+ * calculated from exact-country/competition completed results that were
+ * available at least three hours before each target kickoff. Candidates are
+ * selected on development Brier only, frozen, then checked on later splits.
+ */
+export function buildGlobalOwnerG3LeagueBaselineShadowReport(
+  developmentTargets: HistoricalMatchRow[],
+  validationTargets: HistoricalMatchRow[],
+  holdoutTargets: HistoricalMatchRow[],
+  history: HistoricalMatchRow[],
+  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
+): GlobalOwnerG3LeagueBaselineShadowReport {
+  const developmentPrepared = prepareGlobalOwnerG3Targets(developmentTargets, history)
+    .filter(target => target.league_home_goals_avg != null && target.league_away_goals_avg != null);
+  const validationPrepared = prepareGlobalOwnerG3Targets(validationTargets, history)
+    .filter(target => target.league_home_goals_avg != null && target.league_away_goals_avg != null);
+  const holdoutPrepared = prepareGlobalOwnerG3Targets(holdoutTargets, history)
+    .filter(target => target.league_home_goals_avg != null && target.league_away_goals_avg != null);
+  const candidates = GLOBAL_OWNER_G3_LEAGUE_BASELINE_HALF_LIFE_CANDIDATES.flatMap(recencyHalfLifeDays =>
+    GLOBAL_OWNER_G3_LEAGUE_BASELINE_SHRINKAGE_CANDIDATES.map(venueShrinkageMatches => {
+      const options = { recency_half_life_days: recencyHalfLifeDays, venue_shrinkage_matches: venueShrinkageMatches };
+      const rows = evaluatePreparedGlobalOwnerG3Targets(
+        developmentPrepared, new Map(), options, true,
+      );
+      return { options, rows, metrics: calculateMetrics(rows, "model") };
+    }),
+  );
+  const comparable = candidates.filter(candidate =>
+    candidate.metrics.brier_score != null &&
+    candidate.metrics.log_loss != null &&
+    candidate.metrics.top_label_ece != null
+  );
+  comparable.sort((left, right) =>
+    (left.metrics.brier_score! - right.metrics.brier_score!) ||
+    (left.metrics.log_loss! - right.metrics.log_loss!) ||
+    (Math.abs(left.options.recency_half_life_days - GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS) -
+      Math.abs(right.options.recency_half_life_days - GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS)) ||
+    (Math.abs(left.options.venue_shrinkage_matches - 4) -
+      Math.abs(right.options.venue_shrinkage_matches - 4))
+  );
+  const selected = developmentPrepared.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS
+    ? comparable[0]
+    : undefined;
+  const options = selected?.options ?? {
+    recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
+    venue_shrinkage_matches: 4,
+  };
+  const developmentRows = selected?.rows ?? evaluatePreparedGlobalOwnerG3Targets(
+    developmentPrepared, new Map(), options, true,
+  );
+  const validationRows = evaluatePreparedGlobalOwnerG3Targets(
+    validationPrepared, marketProbabilitiesByFixture, options, true,
+  );
+  const holdoutRows = evaluatePreparedGlobalOwnerG3Targets(
+    holdoutPrepared, marketProbabilitiesByFixture, options, true,
+  );
+  const validationMetrics = calculateMetrics(validationRows, "model");
+  const holdoutMetrics = calculateMetrics(holdoutRows, "model");
+  const validationBaseline = calculateMetrics(validationRows, "baseline");
+  const holdoutBaseline = calculateMetrics(holdoutRows, "baseline");
+  const validationMarketRows = validationRows.filter(row => row.market !== null);
+  const holdoutMarketRows = holdoutRows.filter(row => row.market !== null);
+  const validationModelSameMarketSample = calculateMetrics(validationMarketRows, "model");
+  const validationMarket = calculateMetrics(validationMarketRows, "market");
+  const holdoutModelSameMarketSample = calculateMetrics(holdoutMarketRows, "model");
+  const holdoutMarket = calculateMetrics(holdoutMarketRows, "market");
+  const enoughSamples =
+    validationMetrics.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    holdoutMetrics.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    validationMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    holdoutMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
+  const meetsRules = Boolean(
+    selected && enoughSamples &&
+    validationMetrics.brier_score != null && validationBaseline.brier_score != null &&
+    holdoutMetrics.brier_score != null && holdoutBaseline.brier_score != null &&
+    validationMetrics.log_loss != null && validationBaseline.log_loss != null &&
+    holdoutMetrics.log_loss != null && holdoutBaseline.log_loss != null &&
+    validationMetrics.top_label_ece != null && validationBaseline.top_label_ece != null &&
+    holdoutMetrics.top_label_ece != null && holdoutBaseline.top_label_ece != null &&
+    validationMetrics.brier_score <= validationBaseline.brier_score + 0.01 &&
+    holdoutMetrics.brier_score <= holdoutBaseline.brier_score + 0.01 &&
+    validationMetrics.log_loss <= validationBaseline.log_loss + 0.02 &&
+    holdoutMetrics.log_loss <= holdoutBaseline.log_loss + 0.02 &&
+    validationMetrics.top_label_ece <= validationBaseline.top_label_ece + 0.03 &&
+    holdoutMetrics.top_label_ece <= holdoutBaseline.top_label_ece + 0.03 &&
+    validationModelSameMarketSample.brier_score != null && validationMarket.brier_score != null &&
+    holdoutModelSameMarketSample.brier_score != null && holdoutMarket.brier_score != null &&
+    validationModelSameMarketSample.log_loss != null && validationMarket.log_loss != null &&
+    holdoutModelSameMarketSample.log_loss != null && holdoutMarket.log_loss != null &&
+    validationModelSameMarketSample.top_label_ece != null && validationMarket.top_label_ece != null &&
+    holdoutModelSameMarketSample.top_label_ece != null && holdoutMarket.top_label_ece != null &&
+    validationModelSameMarketSample.sample === validationMarket.sample &&
+    holdoutModelSameMarketSample.sample === holdoutMarket.sample &&
+    validationModelSameMarketSample.brier_score <= validationMarket.brier_score + 0.01 &&
+    holdoutModelSameMarketSample.brier_score <= holdoutMarket.brier_score + 0.01 &&
+    validationModelSameMarketSample.log_loss <= validationMarket.log_loss + 0.02 &&
+    holdoutModelSameMarketSample.log_loss <= holdoutMarket.log_loss + 0.02 &&
+    validationModelSameMarketSample.top_label_ece <= validationMarket.top_label_ece + 0.03 &&
+    holdoutModelSameMarketSample.top_label_ece <= holdoutMarket.top_label_ece + 0.03
+  );
+  return {
+    status: selected ? "COMPLETE" : "INSUFFICIENT_DEVELOPMENT_BASELINES",
+    selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS",
+    candidate_count: candidates.length,
+    selected_options: selected ? { ...selected.options } : null,
+    development_targets: developmentTargets.length,
+    development_with_league_baseline: developmentPrepared.length,
+    validation_targets: validationTargets.length,
+    validation_with_league_baseline: validationPrepared.length,
+    untouched_holdout_targets: holdoutTargets.length,
+    untouched_holdout_with_league_baseline: holdoutPrepared.length,
+    development_selection_metrics: selected?.metrics ?? null,
+    candidates: candidates.map(candidate => ({
+      recency_half_life_days: candidate.options.recency_half_life_days,
+      venue_shrinkage_matches: candidate.options.venue_shrinkage_matches,
+      development: candidate.metrics,
+    })),
+    development: calculateMetrics(developmentRows, "model"),
+    validation: validationMetrics,
+    untouched_holdout: holdoutMetrics,
+    validation_baseline: validationBaseline,
+    untouched_holdout_baseline: holdoutBaseline,
+    validation_model_same_market_sample: validationModelSameMarketSample,
+    validation_market: validationMarket,
+    untouched_holdout_model_same_market_sample: holdoutModelSameMarketSample,
+    untouched_holdout_market: holdoutMarket,
+    selected_candidate_meets_unchanged_model_and_market_rules: meetsRules,
+    validation_used_for_selection: false,
+    untouched_holdout_used_for_selection: false,
+    market_used_for_selection: false,
+    applied_to_live_scan: false,
+  };
+}
+
 export interface GlobalOwnerG3Report {
   gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
@@ -2730,6 +2940,7 @@ export interface GlobalOwnerG3Report {
   dixon_coles_temperature_shadow: GlobalOwnerG3DixonColesTemperatureShadowReport;
   elo_blend_shadow: GlobalOwnerG3EloBlendShadowReport;
   xg_blend_shadow: GlobalOwnerG3XgBlendShadowReport;
+  league_baseline_shadow: GlobalOwnerG3LeagueBaselineShadowReport;
   market_implied_comparison: {
     status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
     sample: number;
@@ -2920,6 +3131,13 @@ export function buildGlobalOwnerG3Report(
     modelHistory,
     marketProbabilitiesByFixture,
   );
+  const leagueBaselineShadow = buildGlobalOwnerG3LeagueBaselineShadowReport(
+    chronological.development,
+    chronological.validation,
+    chronological.holdout,
+    modelHistory,
+    marketProbabilitiesByFixture,
+  );
   const devModel = calculateMetrics(development, "model");
   const devBaseline = calculateMetrics(development, "baseline");
   const validationModel = calculateMetrics(validation, "model");
@@ -3004,6 +3222,7 @@ export function buildGlobalOwnerG3Report(
     dixon_coles_temperature_shadow: dixonColesTemperatureShadow,
     elo_blend_shadow: eloBlendShadow,
     xg_blend_shadow: xgBlendShadow,
+    league_baseline_shadow: leagueBaselineShadow,
     market_implied_comparison: {
       status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
       sample: marketComparisonSample,
