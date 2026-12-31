@@ -426,8 +426,11 @@ async function writeHistoricalQuotes(
   ];
   const values: Array<Array<string | number | null>> = [];
   for (const quote of quotes) {
+    // Use a new immutable ID namespace so previously imported rows without
+    // the stricter target/result provenance are not silently retained by
+    // ON CONFLICT DO NOTHING when the corrected plan replays existing fixtures.
     const id = await stableOddsQuoteId({
-      provider: "OddsPapi-Historical",
+      provider: "OddsPapi-Historical-G3-v2",
       fixtureId: target.owner_id + ":" + fixture.fixtureId,
       bookmaker: quote.bookmakerSlug,
       marketGroupId: quote.marketId,
@@ -436,7 +439,7 @@ async function writeHistoricalQuotes(
       mappedSelection: quote.selection,
     });
     const closingBatchId = await stableOddsQuoteId({
-      provider: "OddsPapi-Historical-Closing",
+      provider: "OddsPapi-Historical-Closing-G3-v2",
       fixtureId: target.owner_id + ":" + fixture.fixtureId,
       bookmaker: quote.bookmakerSlug,
       marketGroupId: quote.marketId,
