@@ -66,6 +66,37 @@ export function shouldDeferGlobalG3UntilQuotaReset(
   return Number.isFinite(resumeAt) && resumeAt > now;
 }
 
+/** A transient provider failure must not trigger an initialize/step loop every five minutes. */
+export function shouldDeferGlobalG3ScheduledRetry(
+  state: Record<string, unknown> | null,
+  now = Date.now(),
+): boolean {
+  if (!state || state["status"] !== "retry_wait" ||
+      state["reason"] !== "ODDSPAPI_TRANSIENT_PROVIDER_ERROR") return false;
+  const resumeAt = Date.parse(String(state["resume_at"] ?? ""));
+  return Number.isFinite(resumeAt) && resumeAt > now;
+}
+
+/** Convert only known transient HTTP/rate-limit failures into a bounded retry time. */
+export function getGlobalG3ScheduledRetryAt(
+  reason: unknown,
+  now = Date.now(),
+): string | null {
+  const detail = String(reason ?? "");
+  const historicalRateLimit = detail.match(/ODDSPAPI_HISTORICAL_RATE_LIMITED_RETRY_MS_(\d+)/);
+  if (historicalRateLimit) {
+    const retryMs = Number(historicalRateLimit[1]);
+    if (Number.isSafeInteger(retryMs) && retryMs >= 0) {
+      return new Date(now + Math.max(3_200, retryMs) + 1_000).toISOString();
+    }
+  }
+  if (/ODDSPAPI_(?:HISTORICAL_)?HTTP_(?:429|5\d\d)\b/.test(detail) ||
+      /ODDSPAPI_(?:NETWORK|FETCH)_FAILED|ODDSPAPI_TIMEOUT/.test(detail)) {
+    return new Date(now + 5 * 60 * 1000).toISOString();
+  }
+  return null;
+}
+
 /** Persist a secret-free execution trace separately from the resumable import plan. */
 export async function saveGlobalG3SchedulerState(
   db: D1DatabaseBinding,
@@ -213,6 +244,15 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
         resume_at: priorState?.["resume_at"],
       };
     }
+    if (shouldDeferGlobalG3ScheduledRetry(priorState, now)) {
+      return {
+        status: "retry_wait",
+        action: priorState?.["action"] ?? null,
+        phase: priorState?.["phase"] ?? "unknown",
+        reason: "ODDSPAPI_TRANSIENT_PROVIDER_ERROR",
+        resume_at: priorState?.["resume_at"],
+      };
+    }
     await record({ status: "running", phase: "status_read" });
     const statusResponse = await runGlobalG3HistoryAction(db, oddsDb, ownerId, apiKey, "status");
     const progress = await readProgress(statusResponse);
@@ -260,6 +300,18 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
         };
         await record(deferred);
         return deferred;
+      }
+      const retryAt = getGlobalG3ScheduledRetryAt(failureReason);
+      if (retryAt) {
+        const retryWait = {
+          status: "retry_wait",
+          action,
+          phase: step.phase ?? progress.phase ?? "unknown",
+          reason: "ODDSPAPI_TRANSIENT_PROVIDER_ERROR",
+          resume_at: retryAt,
+        };
+        await record(retryWait);
+        return retryWait;
       }
       const blocked = {
         status: "blocked",
