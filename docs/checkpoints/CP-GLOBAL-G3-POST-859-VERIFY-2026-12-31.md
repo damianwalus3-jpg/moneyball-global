@@ -56,12 +56,14 @@ ECE remains within the configured market tolerance, but Brier and log-loss fail,
 
 ### Olivier Sports Data — targeted external-source lead
 
-G3 #114 reports 122 Botola Pro, 111 Botola 2 and 46 Algeria Ligue 1 development fixtures. Public source documentation lists Algeria's Ligue Professionnelle 1 and Morocco's Botola Pro among its seven Asia/Africa leagues; Botola 2 is not listed.
+G3 #115 reports 122 Botola Pro, 111 Botola 2 and 46 Algeria Ligue 1 development fixtures. Public source documentation lists Algeria's Ligue Professionnelle 1 and Morocco's Botola Pro among its seven Asia/Africa leagues; Botola 2 is not listed.
 
-- Archive end advertised for the relevant dataset: 2026-11-30.
-- Date-eligible upper bound: 104 Botola Pro + 38 Algeria = **142 potential development fixtures** (13.1% of the 1,081 development targets). This is only date/competition eligibility, not exact fixture or quote coverage.
-- The seller's public sample repository contains 20 matches and exposes custom-file tables joined by Match_ID. The timestamped table schema includes bookmaker, market, phase, UTC timestamp, 1X2 prices and suspension flag; pre-match is distinguished from in-play and the closing price is defined as the last valid pre-match quote.
-- The seller offers a free custom sample of up to 25 owner-listed matches. A larger custom extract requires written confirmation of coverage, licence and price. The USD 1,490 price applies to the separate 90-competition All-in-One archive; it is not a confirmed price for the seven-league Asia/Africa pack or a target-specific custom extract.
+- The dedicated Asia/Africa package is listed at **USD 499**. The vendor README says 17,329 matches from seven top flights (including Morocco Botola Pro and Algeria Ligue Professionnelle 1) from 2016-08-28 to 2026-09-27, with coverage through 2026-09-30.
+- For this **$499 Asia/Africa package**, the target-month breakdown gives 53 Botola Pro + 11 Algeria development fixtures through 2026-09-30 = **64 date-eligible candidates (5.9% of 1,081)**, before checking exact fixture IDs, bookmaker rows and complete 1X2.
+- The separate **$1,490 All-in-One** archive has 90 competitions and an advertised end date of 2026-11-30. It includes the seven Asia/Africa leagues among 90 competitions. For that wider horizon, 104 Botola Pro + 38 Algeria = **142 date-eligible candidates (13.1%)**, still only an upper bound and not actual quote coverage.
+- The $1,490 price applies to the All-in-One, not the $499 dedicated Asia/Africa package. A smaller custom extract may be quoted separately; no written custom price has been received.
+- The seller's public sample repository contains 20 matches and exposes custom-file tables joined by Match_ID. The timestamped table schema includes bookmaker, market, phase, UTC timestamp, 1X2 prices and suspension flag; pre-match is distinguished from in-play and closing is the last valid pre-match quote.
+- The seller offers a free custom sample of up to 25 owner-listed matches. A larger custom extract requires written confirmation of coverage, licence and price.
 - No vendor contact, purchase, sample request, fixture-identity disclosure or quote import has occurred. Owner fixture identities are not sent externally without approval.
 - The 25-match sample alone cannot pass the 30-distinct-development-fixture acceptance minimum. It is a parser/matching/coverage smoke test; a larger custom extract would be needed if the sample proves viable.
 
