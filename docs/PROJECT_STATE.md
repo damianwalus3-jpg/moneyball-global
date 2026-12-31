@@ -1,3 +1,18 @@
+## Current verified update — PR #847 and latest official G3/G4/G6 audit (2026-12-31)
+
+- PR #847 merged to main: https://github.com/damianwalus3-jpg/moneyball-global/pull/847; merge commit `506446da151d72fd265603a2c899210284c58429`.
+- CI #4743 / run `52973218907`: SUCCESS — 1,752 tests across 149 files; TypeScript, production build, Cloudflare Cron validation and Wrangler dry-run all PASS.
+- Test-only change: isolate the G3 recency/venue leakage test from unrelated full-report challenger computations; preserve the 15-candidate and future-outcome invariance assertions. No runtime/model/coupon behavior changed.
+- Latest owner G3 audit #102 / run `52972050313`: audit COMPLETE, business gate `BLOCKED_MODEL_OR_SAMPLE`; 1,803 owner-verified targets, splits 1,081/361/361, evaluated 364/304/317; shared archive 1,225 rows COMPLETE; 0 development targets with market quotes; validation/holdout market samples 52/117; 995 complete bookmaker triplets.
+- Same-fixture model-market gap still fails established G3 tolerances, especially untouched holdout Brier +0.037333 (limit +0.01) and log-loss +0.055796 (limit +0.02). Development-only model challengers remain shadow-only.
+- Latest G4 #379 / run `52972050192`: PASS — 5,134 fresh quotes, 9 future fixtures with complete 1X2, 325 complete provider/bookmaker triplets, 67 bookmakers; 48 stale rows rejected. G4 is availability, not profitability.
+- Latest G6 #311 / run `52972050122`: `G6_BLOCKED` — zero official GLOBAL coupons, zero dual-source verified coupon results, zero settlements in last 24h.
+- OddsPapi discovery importer remains deferred, zero historical requests/quotes, resume recorded `2027-01-01T00:00:00Z` / 01:00 Brussels. The free `/v4/historical-odds` endpoint is not monthly-quota metered, but requires 3 seconds between calls, max 3 bookmakers/call, settled fixtures on free plan and has history since Jan 2026 (official docs linked in checkpoint).
+- Stage 3 engineering progress remains **69.17% (69% rounded)**; PR #847 is CI hardening and does not change the workstream average. Business acceptance remains BLOCKED; GLOBAL generator remains disabled.
+- Full checkpoint: `docs/checkpoints/CP-GLOBAL-G3-POST-847-AUDIT-2026-12-31.md`.
+
+---
+
 ## Current verified update — PR #845 and official post-deploy G3/G4/G6 audit (2026-12-31)
 
 ### Merged and deployed
