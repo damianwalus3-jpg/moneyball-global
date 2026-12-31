@@ -1645,15 +1645,19 @@ export function splitGlobalOwnerHistoryChronologically<T>(rows: T[]): { developm
   };
 }
 
-function evaluate(
+interface PreparedGlobalOwnerG3Target {
+  target_id: string;
+  actual: "1" | "X" | "2";
+  home: ReturnType<typeof summarizeTeamForm>;
+  away: ReturnType<typeof summarizeTeamForm>;
+  baseline: [number, number, number];
+}
+
+function prepareGlobalOwnerG3Targets(
   targets: HistoricalMatchRow[],
   history: HistoricalMatchRow[],
-  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
-  modelOptions: Pick<PoissonModelOptions, "recency_half_life_days" | "venue_shrinkage_matches"> = {
-    recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
-  },
-): ForecastRow[] {
-  const output: ForecastRow[] = [];
+): PreparedGlobalOwnerG3Target[] {
+  const prepared: PreparedGlobalOwnerG3Target[] = [];
   for (const target of targets) {
     const country = String(target.country ?? "");
     const competition = String(target.competition ?? "");
@@ -1669,8 +1673,28 @@ function evaluate(
       undefined, country, GLOBAL_BETA_MAX_MATCHES_PER_TEAM, competition,
     );
     if (home.matches < 4 || away.matches < 4) continue;
+    const baseline = baselineProbabilities(target, priorHistory);
+    const actual = outcome(target);
+    if (!baseline || !actual) continue;
+    prepared.push({
+      target_id: String(target.id ?? ""),
+      actual,
+      home,
+      away,
+      baseline,
+    });
+  }
+  return prepared;
+}
 
-    const picks = calculatePoissonPicks(home, away, modelOptions)
+function evaluatePreparedGlobalOwnerG3Targets(
+  prepared: PreparedGlobalOwnerG3Target[],
+  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]>,
+  modelOptions: Pick<PoissonModelOptions, "recency_half_life_days" | "venue_shrinkage_matches">,
+): ForecastRow[] {
+  const output: ForecastRow[] = [];
+  for (const target of prepared) {
+    const picks = calculatePoissonPicks(target.home, target.away, modelOptions)
       .filter((pick) => pick.market === "1X2");
     const find = (selection: "1" | "X" | "2") =>
       picks.find((pick) => pick.selection === selection)?.probability;
@@ -1679,17 +1703,27 @@ function evaluate(
     const p2 = find("2");
     if (p1 == null || px == null || p2 == null) continue;
     const total = p1 + px + p2;
-    const baseline = baselineProbabilities(target, priorHistory);
-    const actual = outcome(target);
-    if (!Number.isFinite(total) || total <= 0 || !baseline || !actual) continue;
+    if (!Number.isFinite(total) || total <= 0) continue;
     output.push({
-      actual,
+      actual: target.actual,
       model: [p1 / total, px / total, p2 / total],
-      baseline,
-      market: marketProbabilitiesByFixture.get(String(target.id ?? "")) ?? null,
+      baseline: target.baseline,
+      market: marketProbabilitiesByFixture.get(target.target_id) ?? null,
     });
   }
   return output;
+}
+
+function evaluate(
+  targets: HistoricalMatchRow[],
+  history: HistoricalMatchRow[],
+  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
+  modelOptions: Pick<PoissonModelOptions, "recency_half_life_days" | "venue_shrinkage_matches"> = {
+    recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
+  },
+): ForecastRow[] {
+  const prepared = prepareGlobalOwnerG3Targets(targets, history);
+  return evaluatePreparedGlobalOwnerG3Targets(prepared, marketProbabilitiesByFixture, modelOptions);
 }
 
 function calculateMetrics(rows: ForecastRow[], key: "model" | "baseline" | "market"): GlobalOwnerG3Metrics {
