@@ -14,7 +14,7 @@ export const GLOBAL_G3_ODDS_HISTORY_START_AT = "2026-01-01T00:00:00.000Z";
  * Keep every chronological partition inside that archive window: development
  * is training evidence, validation/holdout are evaluation-only evidence.
  */
-export function selectGlobalG3HistoricalTargets<T extends { kickoff_at: string }>(
+export function selectGlobalG3HistoricalTargets<T extends { kickoff_at?: string | null }>(
   targets: readonly T[],
 ): T[] {
   const cutoff = Date.parse(GLOBAL_G3_ODDS_HISTORY_START_AT);
