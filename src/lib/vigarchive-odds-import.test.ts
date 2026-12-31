@@ -139,6 +139,15 @@ describe("Vigarchive Africa CSV preparation", () => {
     });
   });
 
+  it("fails closed on a duplicate match id with conflicting competition or country", () => {
+    const csv = [
+      matchesHeader,
+      matchRow("3002", "Morocco", "Botola Pro 1", "2026-10-12T18:00:00Z", "Raja Casablanca", "Wydad AC"),
+      matchRow("3002", "Algeria", "Algerian Ligue Professionnelle 1", "2026-10-12T18:00:00Z", "Raja Casablanca", "Wydad AC"),
+    ].join("\n");
+    expect(() => parseVigarchiveMatchesCsv(csv)).toThrow("VIGARCHIVE_CONFLICTING_MATCH_ID:3002");
+  });
+
   it("fails closed on a duplicate match id with conflicting kickoff or teams", () => {
     const csv = [
       matchesHeader,
