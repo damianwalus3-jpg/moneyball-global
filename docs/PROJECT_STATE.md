@@ -1,3 +1,22 @@
+## Current verified update — PR #859, final CI/deploy and G3/G4/G6 audit (2026-12-31)
+
+- Latest main commit: `1a664f6f641d251376edec53194c5fd5f573bdd6`.
+- PR #859 merged: exact overlap review for Olivier Sports Data's timestamped Asia/Africa odds data and updated source/licence/sample documentation. PR CI #4773: SUCCESS.
+- Main CI #4774 / run `52983538773`: SUCCESS.
+- Cloudflare production deploy #2106 / run `52983538900`: SUCCESS.
+- Latest owner G3 audit #114 / run `52982722116`: workflow SUCCESS, report COMPLETE, business gate `BLOCKED_MODEL_OR_SAMPLE`; targets 1,803; chronological split 1,081/361/361; evaluated 364/304/317; shared archive history 1,225 rows COMPLETE.
+- Latest G3 quote evidence: 3,114 source-linked quote rows across 191 distinct targets; **zero development targets with market quotes**. Market comparison remains 52 validation / 117 untouched holdout, 995 complete bookmaker triplets. The main model beats the historical baseline but still misses market tolerances on both Brier and log-loss in the later splits.
+- Validation same-fixture model/market: Brier 0.597337/0.583911 (gap +0.013426; limit +0.01), log-loss 1.004424/0.986851 (gap +0.017573; limit +0.02). Untouched holdout: Brier 0.626744/0.589412 (gap +0.037333; limit +0.01), log-loss 1.040591/0.984795 (gap +0.055796; limit +0.02). ECE is within the allowed tolerance; G3 remains blocked.
+- Latest G4 #391 / run `52982722284`: PASS — 5,136 fresh valid quotes, 9 scheduled GLOBAL fixtures in the seven-day horizon, 67 bookmakers, 325 complete fixture/provider/bookmaker 1X2 triplets; 48 stale rows rejected.
+- Latest G6 #323 / run `52982722124`: `G6_BLOCKED` — zero official GLOBAL coupons, zero verified dual-source results, zero official settlements in the last 24 hours. Zero finance mismatches with zero settlement records is not a pass.
+- OddsPapi importer remains `not_started`, with 0 discovery windows queried, 0 historical requests, 0 complete triplets and 0 quotes saved. Its resume time is `2027-01-01T00:00:00Z` (01:00 Europe/Brussels). Discovery budget remains 37/80 quota-metered requests, 36 nine-day windows plus one market-catalogue call.
+- Olivier source lead: G3 currently has 122 Morocco Botola Pro, 111 Botola 2 and 46 Algeria Ligue 1 development fixtures. The publicly documented seven-league Africa/Asia file lists Botola Pro and Algeria Ligue Professionnelle 1, not Botola 2. At most 104 Botola Pro + 38 Algeria targets = 142 development fixtures fall on/before the vendor's 2026-11-30 advertised archive end; this is a date-eligibility upper bound, not verified match or quote coverage. The free public sample is 20 matches; custom sample is up to 25 matches. Full 90-competition All-in-One is advertised at USD 1,490, but the Asia/Africa pack/custom extract price is not confirmed. No vendor contact, purchase or data import has occurred.
+- All new model challengers remain diagnostic-only. xG coverage is 0 for development; league baseline, Elo, Dixon-Coles/temperature and draw calibration have not passed unchanged market acceptance rules. No challenger is applied to live scanning.
+- Stage 3 engineering readiness remains **70.83% (71% rounded)**. Business acceptance is still BLOCKED; GLOBAL automatic coupon generation remains disabled.
+- Detailed final checkpoint: `docs/checkpoints/CP-GLOBAL-G3-POST-859-VERIFY-2026-12-31.md`.
+
+---
+
 ## Current verified update — Olivier Sports Data targeted development coverage review (2026-12-31)
 
 - Main baseline for this documentation review: `eb1c09f67eb17349d10860970a2d8ef42cc1b361`; PR #858 checkpoint is merged. Latest verified main CI #4769 and Cloudflare deploy #2104 were SUCCESS on `55271fa3328b46064b7779064cdb51e8df6b2f41`; doc-only checkpoint commit follows.
