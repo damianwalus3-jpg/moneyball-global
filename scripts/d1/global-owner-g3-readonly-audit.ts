@@ -333,7 +333,7 @@ async function main(): Promise<void> {
       scheduler_status: String(schedulerRow?.status ?? "not_run"),
       scheduler_action: String(scheduler["action"] ?? ""),
       scheduler_phase: String(scheduler["phase"] ?? ""),
-      scheduler_reason: String(scheduler["reason"] ?? "").slice(0, 100),
+      scheduler_reason: String(scheduler["reason"] ?? "").split(":")[0].replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80),
       resume_at: scheduler["resume_at"] ?? null,
       scheduler_updated_at: schedulerRow?.updated_at ?? null,
       updated_at: planRow?.updated_at ?? null,
