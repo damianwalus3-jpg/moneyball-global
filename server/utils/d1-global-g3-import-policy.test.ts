@@ -84,10 +84,19 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
       );
       const fixturesPerStep = getGlobalG3HistoricalFixturesPerStep(bookmakerCount);
       expect(fixturesPerStep).toBeGreaterThanOrEqual(1);
-      expect(fixturesPerStep * bookmakerBatches).toBeLessThanOrEqual(
-        GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP,
-      );
       expect(fixturesPerStep).toBeLessThanOrEqual(GLOBAL_G3_FIXTURES_PER_STEP);
+      if (bookmakerBatches <= GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP) {
+        expect(fixturesPerStep * bookmakerBatches).toBeLessThanOrEqual(
+          GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP,
+        );
+      } else {
+        // One fixture is resumed across Cron slots. The importer persists its
+        // bookmaker cursor after each successful call and stops at call 18.
+        expect(fixturesPerStep).toBe(1);
+        expect(canRunNextGlobalG3HistoricalBookmakerCall(
+          GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP,
+        )).toBe(false);
+      }
     }
   });
 
