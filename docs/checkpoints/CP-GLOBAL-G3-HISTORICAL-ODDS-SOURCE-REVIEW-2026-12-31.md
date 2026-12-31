@@ -45,6 +45,10 @@ At most **142 development targets (13.1% of 1,081)** are therefore date/competit
 - No vendor contact, purchase, sample request, fixture-list disclosure or quote import has occurred. The 20-match sample can validate parser/schema only; it cannot meet the 30-distinct-development-fixture acceptance minimum.
 
 Decision: **Best available currently listed partial historical source, not yet acquired or imported.** First validate a legally obtained sample and exact fixture/book coverage; then request written coverage/licence/pricing if a larger target-specific extract is needed.
+## Exact public sample row used by parser regression test
+
+- Public sample row: Match_ID `2822950`, China / Chinese Super League, Shanghai Shenhua vs Shanghai Port. Pinnacle FT 1X2 closing odds: Home 6.87, Draw 3.85, Away 1.581; kickoff 2020-10-18T11:35:00Z, recorded close 2020-10-18T11:34:47Z.
+- The test asserts the actual match identity, 1X2 values and UTC timestamp. It also checks a separate synthetic row using the spaced HTML-preview timestamp form. Neither test fixture is written to production.
 ## Candidate 2 — OddsPapi historical odds endpoint
 
 Official docs:
