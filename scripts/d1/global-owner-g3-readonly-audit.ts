@@ -29,6 +29,7 @@ import {
   GLOBAL_OWNER_G3_SOURCE_ROWS_HARD_LIMIT,
   type GlobalOwnerHistoryInput,
   type GlobalOwnerMarketQuoteRow,
+  summarizeGlobalOwnerArchiveFloorEligibility,
 } from "../../server/utils/d1-global-owner-history-benchmark";
 
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
@@ -676,12 +677,7 @@ async function main(): Promise<void> {
       targets_before_oddsrelay_archive_floor: rows.filter(row =>
         String(row.kickoff_at ?? "").slice(0, 10) < oddsRelayArchiveFloor,
       ).length,
-      targets_on_or_after_oddspapi_archive_floor: rows.filter(row =>
-        String(row.kickoff_at ?? "").slice(0, 10) >= oddsPapiArchiveFloor,
-      ).length,
-      targets_before_oddspapi_archive_floor: rows.filter(row =>
-        String(row.kickoff_at ?? "").slice(0, 10) < oddsPapiArchiveFloor,
-      ).length,
+      ...summarizeGlobalOwnerArchiveFloorEligibility(rows, oddsPapiArchiveFloor),
     };
   };
   const g3TemporalCoverage = {
