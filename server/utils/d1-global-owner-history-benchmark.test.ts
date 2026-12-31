@@ -3,6 +3,7 @@ import { summarizeTeamForm, type HistoricalMatchRow } from "./d1-prediction-engi
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildGlobalOwnerG3Report,
+  buildGlobalOwnerG3RecencyParameterShadowReport,
   buildGlobalOwnerG3MarketBlendShadowReport,
   buildGlobalOwnerG3DixonColesTemperatureShadowReport,
   buildGlobalOwnerG3EloBlendShadowReport,
@@ -2082,18 +2083,33 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     const changedFuture = rows.map((item, index) => index < 120
       ? item
       : { ...item, home_score: item.away_score, away_score: item.home_score });
-    const original = buildGlobalOwnerG3Report(rows);
-    const changed = buildGlobalOwnerG3Report(changedFuture);
+    const originalSplit = splitGlobalOwnerHistoryChronologically(rows);
+    const changedSplit = splitGlobalOwnerHistoryChronologically(changedFuture);
 
-    expect(original.recency_parameter_shadow.status).toBe("COMPLETE");
-    expect(original.recency_parameter_shadow.candidate_count).toBe(15);
-    expect(original.recency_parameter_shadow.selected_options).not.toBeNull();
-    expect(original.recency_parameter_shadow.development_selection_metrics?.sample).toBeGreaterThanOrEqual(30);
-    expect(original.recency_parameter_shadow.selected_options)
-      .toEqual(changed.recency_parameter_shadow.selected_options);
-    expect(original.recency_parameter_shadow.holdout_used_for_selection).toBe(false);
-    expect(original.recency_parameter_shadow.validation_used_for_selection).toBe(false);
-    expect(original.recency_parameter_shadow.applied_to_live_scan).toBe(false);
+    // Exercise the recency challenger directly. Running the full G3 report
+    // twice here redundantly benchmarks every other shadow and made this
+    // leakage test prone to the default five-second Vitest timeout.
+    const original = buildGlobalOwnerG3RecencyParameterShadowReport(
+      originalSplit.development,
+      originalSplit.validation,
+      originalSplit.holdout,
+      rows,
+    );
+    const changed = buildGlobalOwnerG3RecencyParameterShadowReport(
+      changedSplit.development,
+      changedSplit.validation,
+      changedSplit.holdout,
+      changedFuture,
+    );
+
+    expect(original.status).toBe("COMPLETE");
+    expect(original.candidate_count).toBe(15);
+    expect(original.selected_options).not.toBeNull();
+    expect(original.development_selection_metrics?.sample).toBeGreaterThanOrEqual(30);
+    expect(original.selected_options).toEqual(changed.selected_options);
+    expect(original.holdout_used_for_selection).toBe(false);
+    expect(original.validation_used_for_selection).toBe(false);
+    expect(original.applied_to_live_scan).toBe(false);
   });
 
   it("selects Dixon-Coles and 1X2 temperature from development outcomes only", () => {
