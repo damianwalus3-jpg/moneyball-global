@@ -1,3 +1,27 @@
+## Current verified development-source integration — Vigarchive Africa adapter (2026-12-31)
+
+- Main remains `c70a56ce371cad95425f259d8a1171e9d6546e84` (PR #865 already merged). New adapter/UI work is on branch `cp866-vigarchive-africa-tick-import-20261231`; **not yet merged or deployed**.
+- Latest production G3 #122 (`53026437323`) completed 2026-12-31T19:36:19.630Z, report COMPLETE, gate `BLOCKED_MODEL_OR_SAMPLE`, source rows 3,259, shared archive 1,225 COMPLETE, 1,803 targets / dev 1,081 / validation 361 / untouched holdout 361. Market quote rows 3,114 across191 targets, **0 dev targets with market quotes**. Market comparison remains 52 validation /117 holdout;995 bookmaker triplets.
+- G4 #399 PASS; 5,280 fresh quote rows,11 scheduled fixtures,67 bookmakers,333 complete current 1X2 triplets;59 stale rows rejected. G6 #331 remains `G6_BLOCKED`, no official GLOBAL coupons/dual-source results/settlements in previous24h.
+- OddsPapi still deferred to 2027-01-01T00:00:00Z (01:00 Brussels): 1,774 eligible targets,37/80 discovery request budget, zero history calls/quotes. OddsRelay 209/525 targets mapped,5,412 quotes/902 triplets, but archive starts2026-11-16 and does not resolve dev history.
+
+### New higher-coverage source: Vigarchive Africa
+
+- Official product: https://vigarchive.com/datasets/football-odds-africa/ — USD139 one-time snapshot,44,741 matches in57 competitions/18 regions,July2007–November2026,20,338,643 rows,295MB.
+- Target competitions: 3,438 Botola Pro 1 matches and 3,714 Algerian Ligue Professionnelle 1 matches. Source describes four 1X2 bookmakers (Pinnacle, Singbet/Crown, SBOBET,Bet365) and 1,396,054 1X2 price updates with UTC timestamps.
+- Public free Kaggle sample: Egypt 2025/26,322 matches and 18,488 odds_1x2 rows. Inspection: 18,487 pre-kickoff rows,0 post-kickoff,1 invalid/incomplete row,0 orphan rows,0 sequence gaps/time inversions. Real sample Pinnacle example: Wadi Degla SC–Pyramids FC (2025-08-08), last pre-kickoff quote seq27 at14:38Z, 7.10/3.23/1.66. This validates schema only, not Morocco/Algeria coverage.
+- Current branch adds parser/preparation, test coverage, Android multi-file UI and uses only the last complete pre-kickoff 1X2 per selected bookmaker/match. It never mixes books; preserves match_id, kickoff, quote_time_utc, sequence and odds. Removes all quotes at/after kickoff. Scopes to Morocco Botola Pro and Algeria Ligue1, dates2024-01-01 through2026-11-30.
+- UI expects locally held matches.csv.gz (or matches.csv) plus odds_1x2 CSV chunks, one bookmaker at a time (Pinnacle/Bet365/SBOBET/Singbet). Raw ZIP is not uploaded; files are extracted locally. Each odds chunk is <=4MB, up to50 files; generated import batches have <=4,500 matches and pass the existing exact fixture/identity/time validation. No fixture list is sent to seller.
+- Paid source is not purchased. Seller standard licence is single user/internal research/model use, no raw-file redistribution; purchase is not authorized by this work. No sample quotes imported to production yet.
+
+### Verified progress accounting
+
+- Stage3 engineering readiness remains **70.83% exact (71% rounded)**. Adapter/UI work is not yet merged/deployed and cannot count as completed evidence. Gap to requested77% is6.17 percentage points.
+- Equal-weight readiness remains archive/D1 100%, OddsPapi 90%, G3 diagnostics100%, model fit/tuning35%, G4 100%, G6 0%. The path to77% still requires real historical development quotes, model calibration on development only, unchanged validation/holdout acceptance thresholds, and a genuine official coupon/settlement lifecycle. No thresholds are lowered.
+
+Detailed source assessment: `docs/checkpoints/CP-GLOBAL-G3-HISTORICAL-ODDS-SOURCE-REVIEW-2026-12-31.md`.
+
+---
 ## Current corrected Olivier archive reference — 2026-12-31
 
 - The live Gumroad listing for the dedicated Asia & Africa opening/closing file is **$199**, not $499: 17,689 matches, seven leagues, through 2026-11-30, 832,079 opening/closing prices, five named books, UTC timestamps, 142 columns.
