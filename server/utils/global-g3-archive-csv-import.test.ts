@@ -314,6 +314,36 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     )).toBe(false);
   });
 
+  it("parses Vigarchive quote_time_utc as the original immutable pre-kickoff timestamp", () => {
+    const csv = [
+      "Match_ID,Country,Competition,Kickoff_UTC,Home_Team,Away_Team,Bookmaker,Quote_Time_UTC,Home_Odds,Draw_Odds,Away_Odds,Sequence,Source_Competition,Source_Season,Source_Round",
+      "1001,Morocco,Botola Pro,2026-10-12T18:00:00Z,Raja Casablanca,Wydad AC,Pinnacle,2026-10-12T17:58:00Z,2.1,3.1,3.7,2,Botola Pro 1,2026-2027,Round 1",
+    ].join("\\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Vigarchive Africa",
+      bookmaker: "Pinnacle",
+      sourceUrl: "https://vigarchive.com/datasets/football-odds-africa/",
+      fileName: "vigarchive-pinnacle.csv",
+      timeKind: "timestamped",
+    });
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      source_match_id: "1001",
+      source_match_day: "2026-10-12",
+      source_match_kickoff_at: "2026-10-12T18:00:00.000Z",
+      country: "Morocco",
+      competition: "Botola Pro",
+      home_team: "Raja Casablanca",
+      away_team: "Wydad AC",
+      provider: "Vigarchive Africa",
+      bookmaker: "Pinnacle",
+      price_timestamp: "2026-10-12T17:58:00.000Z",
+      odds_1: 2.1,
+      odds_x: 3.1,
+      odds_2: 3.7,
+    });
+  });
+
   it("rejects incomplete triplets and timestamped rows without actual price timestamps", () => {
     const csv = [
       "matchDate,homeTeam,awayTeam,H,D,A,price_timestamp",
