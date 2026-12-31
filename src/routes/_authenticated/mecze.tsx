@@ -1845,18 +1845,18 @@ async function importGlobalG3ManualCsv(){
       <p className="mt-2 text-[10px] leading-4 text-warning">Źródła obejmują archiwa do 2025 r. i nie zawierają wszystkich lig GLOBAL. Nie podmieniamy nazw rozgrywek ani nie dopasowujemy podobnych par drużyn na siłę.</p>
      </div>
      <div className="mt-3 rounded-lg border border-border bg-muted/20 p-3">
-      <div className="text-xs font-semibold">Olivier Sports Data · pakiet timestampowany 7 lig · $499</div>
-      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Pakiet obejmuje 17 329 meczów do 30.09.2026 i ruch kursów pięciu nazwanych bukmacherów. Wybierz bukmachera, aby ustawić parser pliku 1-mecz-na-wiersz. Import czyta jego własne kolumny Close 1/X/2 i odpowiadający im czas UTC. Kickoff, Match_ID, kraj i liga są sprawdzane przed zapisem.</p>
+      <div className="text-xs font-semibold">Olivier Sports Data · archiwum open/closing 7 lig · $199</div>
+      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Aktualna oferta obejmuje 17 689 meczów do 30.11.2026 i 832 079 cen otwarcia/zamknięcia od pięciu nazwanych bukmacherów. Każda cena ma własny czas UTC. To nie jest pełna historia każdego ruchu kursu — tick-by-tick jest dostępne na zapytanie. Wybierz bukmachera; parser czyta tylko jego kolumny Close 1/X/2 i czas UTC.</p>
       <div className="mt-2 flex flex-wrap gap-2">
        <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Pinnacle")}>Pinnacle</Button>
        <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Bet365")}>Bet365</Button>
        <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Unibet")}>Unibet</Button>
        <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Betfair Sportsbook")}>Betfair</Button>
        <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Betsson")}>Betsson</Button>
-       <a className="self-center text-xs text-primary underline underline-offset-2" href="https://sportsdataolivier.gumroad.com/l/gxvqou" target="_blank" rel="noreferrer" onClick={()=>configureOlivierArchive("Pinnacle")}>Oferta $499</a>
+       <a className="self-center text-xs text-primary underline underline-offset-2" href="https://sportsdataolivier.gumroad.com/l/gxvqou" target="_blank" rel="noreferrer" onClick={()=>configureOlivierArchive("Pinnacle")}>Oferta $199</a>
        <a className="self-center text-xs text-primary underline underline-offset-2" href="https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats" target="_blank" rel="noreferrer" onClick={()=>configureOlivierArchive("Pinnacle","https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats")}>Darmowa próbka 20 meczów</a>
       </div>
-      <p className="mt-2 text-[10px] leading-4 text-warning">To osobny pakiet od All-in-One za $1 490. Dla Botola Pro i ligi algierskiej maksymalnie 64 cele development mieszczą się w dacie końcowej pakietu (30.09.2026); nie oznacza to potwierdzonych kursów, a Botola 2 nie jest w pakiecie. Darmowa próbka 20 meczów nie zalicza progu 30. Pełny ZIP ma ok. 375 MB — importuj wyciąg CSV z celami G3; limit pojedynczego importu to 4 MB i 5 000 wierszy. Każdy bukmacher osobno. Niczego nie pobieramy ani nie kupujemy automatycznie.</p>
+      <p className="mt-2 text-[10px] leading-4 text-warning">W archiwum są tylko 7 lig: Algeria, China, Japan, Morocco Botola Pro, Saudi Arabia, South Korea i Tunisia; Botola 2 nie występuje. Z historii G3 maksymalnie 104 Botola Pro +38 Algeria = 142 datowo pasujące mecze development do 30.11.2026 — to górna granica, nie potwierdzone kursy. Darmowa próbka ma 20 meczów (sprzedawca deklaruje też darmowy custom sample do 25), więc nie spełnia progu 30. ZIP ma ok. 12 MB; podziel CSV na części do 4 MB i 5 000 wierszy, a następnie wybierz kilka plików naraz. Każdy bukmacher osobno. Pełna historia każdego ruchu kursu jest dostępna na zapytanie i ma osobne warunki/cenę. Niczego nie kupujemy ani nie pobieramy automatycznie.</p>
      </div>
      <div className="mt-3 grid gap-2 sm:grid-cols-2">
       <label className="text-xs">Dostawca / archiwum
