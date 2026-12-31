@@ -30,6 +30,16 @@ export function isGlobalG3ImportCronSlot(scheduledTime: number): boolean {
   return minute === 0 || minute === 30;
 }
 
+/**
+ * Run the unmetered historical-odds backfill on the existing 15-minute
+ * result-release slots (10/25/40/55 UTC). One step is capped at 18 calls
+ * with a 3.2-second per-key delay, so the import finishes before the next slot.
+ */
+export function isGlobalG3OddsPapiHistoryCronSlot(scheduledTime: number): boolean {
+  if (!Number.isSafeInteger(scheduledTime) || scheduledTime <= 0) return false;
+  return new Date(scheduledTime).getUTCMinutes() % 15 === 10;
+}
+
 const SCHEDULER_STATE_PREFIX = "oddspapi_g3_scheduler_v1:";
 
 export function getGlobalG3SchedulerStateDataset(ownerId: string): string {
