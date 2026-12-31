@@ -349,7 +349,9 @@ function archiveHistoryTargetsSql(
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx " +
-      "WHERE p.season>=2024 AND p.country=t.target_country AND p.kickoff_at>=? " +
+      "WHERE p.season>=2024 AND p.country=t.target_country " +
+      "AND (t.target_competition IS NULL OR lower(trim(p.competition))=lower(trim(t.target_competition))) " +
+      "AND p.kickoff_at>=? " +
       "AND p.kickoff_at<t.target_kickoff_at AND p.status_short='FT' " +
       "AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
       "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
@@ -366,6 +368,7 @@ function archiveHistoryTargetsSql(
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country=t.target_country AND lower(trim(p.country))<>'egypt' " +
+      "AND (t.target_competition IS NULL OR lower(trim(p.competition))=lower(trim(t.target_competition))) " +
       "AND p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at " +
       "AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
       "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
@@ -380,6 +383,7 @@ function archiveHistoryTargetsSql(
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
       "FROM targets t CROSS JOIN mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx " +
       "WHERE o.season>=2024 AND o.country=t.target_country AND lower(trim(o.country))<>'egypt' " +
+      "AND (t.target_competition IS NULL OR lower(trim(o.competition))=lower(trim(t.target_competition))) " +
       "AND o.kickoff_at>=? AND o.kickoff_at<t.target_kickoff_at " +
       "AND o.status_short='FT' AND o.fulltime_home IS NOT NULL AND o.fulltime_away IS NOT NULL " +
       "AND EXISTS (SELECT 1 FROM json_each(t.search_entries) AS search_entry " +
@@ -398,6 +402,7 @@ function archiveHistoryTargetsSql(
     "WITH targets AS (" +
       "SELECT CAST(json_extract(t.value,'$.fixture_id') AS INTEGER) AS target_id," +
       "json_extract(t.value,'$.country') AS target_country," +
+      "json_extract(t.value,'$.competition') AS target_competition," +
       "json_extract(t.value,'$.kickoff_at') AS target_kickoff_at," +
       "json_extract(t.value,'$.search_entries') AS search_entries " +
       "FROM json_each(?) AS t" +
@@ -411,6 +416,7 @@ function archiveHistoryTargetsSql(
       "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
       "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
       "WHERE s.season>=2024 AND s.country=t.target_country " +
+      "AND (t.target_competition IS NULL OR lower(trim(s.league_name))=lower(trim(t.target_competition))) " +
       "AND f.league_id=s.league_id AND f.season=s.season " +
       "AND f.kickoff_at>=? AND f.kickoff_at<t.target_kickoff_at " +
       "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
@@ -603,6 +609,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
     const payload: Array<{
       fixture_id: number;
       country: string;
+      competition: string | null;
       kickoff_at: string;
       search_entries: Array<{ country: string; term: string }>;
     }> = [];
@@ -614,6 +621,9 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
       payload.push({
         fixture_id: target.fixture_id,
         country: plan.countries[0]!,
+        // GLOBAL production history is exact-country + exact-competition.
+        // EUROPA intentionally keeps its existing cross-competition history.
+        competition: sourceType === "GLOBAL_ARCHIVE" ? validString(target.competition) : null,
         kickoff_at: new Date(cutoff).toISOString(),
         search_entries: plan.search_entries,
       });
