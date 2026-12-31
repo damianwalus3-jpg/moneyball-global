@@ -471,6 +471,8 @@ describe("owner-scoped historical prematch market evidence", () => {
       fixtureId: "oddspapi-fixture-123",
       target_match_id: "oddspapi-old-close-fixture",
       target_kickoff_at: "2026-09-10T18:00:00.000Z",
+      provider_fixture_start_time: "2026-09-10T18:00:00.000Z",
+      provider_fixture_status_id: 2,
       target_result_verified: true,
       target_home_score: 2,
       target_away_score: 1,
@@ -523,6 +525,8 @@ describe("owner-scoped historical prematch market evidence", () => {
       fixtureId: "oddspapi-fixture-123",
       target_match_id: "oddspapi-target",
       target_kickoff_at: kickoff,
+      provider_fixture_start_time: kickoff,
+      provider_fixture_status_id: 2,
       target_result_verified: true,
       target_home_score: 2,
       target_away_score: 1,
@@ -561,6 +565,8 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(accepted(raw({ fixtureId: "wrong-provider-fixture" })).complete_bookmaker_triplets).toBe(0);
     expect(accepted(raw({ target_match_id: "another-target" })).complete_bookmaker_triplets).toBe(0);
     expect(accepted(raw({ target_kickoff_at: "2026-09-10T18:01:00.000Z" })).complete_bookmaker_triplets).toBe(0);
+    expect(accepted(raw({ provider_fixture_start_time: "2026-09-10T22:00:01.000Z" })).complete_bookmaker_triplets).toBe(0);
+    expect(accepted(raw({ provider_fixture_status_id: 1 })).complete_bookmaker_triplets).toBe(0);
     expect(accepted(raw({ target_result_verified: false })).complete_bookmaker_triplets).toBe(0);
     expect(accepted(raw({ target_result_source: "" })).complete_bookmaker_triplets).toBe(0);
     expect(accepted(raw({ price_timestamp: "2026-09-10T18:00:00.000Z" })).complete_bookmaker_triplets).toBe(0);
