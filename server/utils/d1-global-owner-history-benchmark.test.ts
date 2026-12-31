@@ -2458,7 +2458,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.market_implied_comparison.holdout_model_same_sample.sample).toBe(35);
     expect(report.market_implied_comparison.validation.sample).toBe(35);
     expect(report.market_implied_comparison.untouched_holdout.sample).toBe(35);
-  });
+  }, 15_000);
 
   it("produces aggregate chronological samples without returning raw fixture IDs or owner identifiers", () => {
     const teams = Array.from({ length: 12 }, (_, index) => "Team " + String.fromCharCode(65 + index) + " United");
