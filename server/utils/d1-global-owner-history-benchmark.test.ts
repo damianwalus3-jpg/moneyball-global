@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { HistoricalMatchRow } from "./d1-prediction-engine";
+import { summarizeTeamForm, type HistoricalMatchRow } from "./d1-prediction-engine";
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildGlobalOwnerG3Report,
@@ -1764,7 +1764,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(selected.map((item) => item.id)).toEqual(["same-competition"]);
   });
 
-  it("keeps the latest 17 past matches per target team from the exact competition", () => {
+  it("preserves the full past-only exact-scope pool for availability-aware team selection", () => {
     const target: HistoricalMatchRow = {
       id: "target-cap",
       home_team: "Alpha United",
@@ -1788,20 +1788,50 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
 
     const selected = selectGlobalOwnerHistoryForTarget(target, history);
     const ids = new Set(selected.map(item => item.id));
-    expect(selected).toHaveLength(34);
-    expect(ids.has("home-0")).toBe(false);
-    expect(ids.has("home-1")).toBe(false);
-    expect(ids.has("home-2")).toBe(false);
-    expect(ids.has("home-3")).toBe(true);
+    expect(selected).toHaveLength(40);
+    expect(ids.has("home-0")).toBe(true);
     expect(ids.has("home-19")).toBe(true);
-    expect(ids.has("away-0")).toBe(false);
-    expect(ids.has("away-2")).toBe(false);
-    expect(ids.has("away-3")).toBe(true);
+    expect(ids.has("away-0")).toBe(true);
     expect(ids.has("away-19")).toBe(true);
     expect(ids.has("future")).toBe(false);
     expect(ids.has("at-kickoff")).toBe(false);
     expect(ids.has("other-competition")).toBe(false);
     expect(ids.has("other-country")).toBe(false);
+  });
+
+  it("applies result-availability delay before the latest-17 team cap", () => {
+    const target: HistoricalMatchRow = {
+      id: "target-availability",
+      home_team: "Alpha United",
+      away_team: "Beta Town",
+      country: "United States",
+      competition: "Major League Soccer",
+      kickoff_at: "2025-02-01T18:00:00.000Z",
+      home_score: 1,
+      away_score: 0,
+    };
+    const history: HistoricalMatchRow[] = [];
+    for (let index = 0; index < 18; index += 1) {
+      const kickoff = new Date(Date.UTC(2025, 0, index + 1, 18)).toISOString();
+      history.push(row("available-" + index, kickoff, "Alpha United", "Opponent " + index));
+    }
+    history.push(row("not-yet-available", "2025-02-01T17:00:00.000Z", "Alpha United", "Recent Opponent"));
+
+    const pastPool = selectGlobalOwnerHistoryForTarget(target, history);
+    const form = summarizeTeamForm(
+      pastPool,
+      "Alpha United",
+      target.kickoff_at ?? undefined,
+      undefined,
+      target.country,
+      17,
+      target.competition,
+    );
+    expect(pastPool).toHaveLength(19);
+    expect(pastPool.some(item => item.id === "not-yet-available")).toBe(true);
+    // The 1-hour-old result is excluded by the 3-hour availability guard;
+    // the next older result fills the seventeenth slot instead.
+    expect(form.matches).toBe(17);
   });
 
   it("does not approve truncated source history even when the available sample could score", () => {
