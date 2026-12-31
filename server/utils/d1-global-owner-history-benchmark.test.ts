@@ -1891,10 +1891,20 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     const validation = makeRows(40, true, "validation");
     const holdout = makeRows(40, true, "holdout");
     const original = buildGlobalOwnerG3MarketBlendShadowReport(development, validation, holdout);
+    const changedValidation: ForecastRow[] = validation.map(row => ({
+      ...row,
+      actual: row.actual === "1" ? "2" : "1",
+      market: [0.2, 0.3, 0.5],
+    }));
+    const changedHoldout: ForecastRow[] = holdout.map(row => ({
+      ...row,
+      actual: row.actual === "X" ? "1" : "X",
+      market: [0.1, 0.2, 0.7],
+    }));
     const changedFuture = buildGlobalOwnerG3MarketBlendShadowReport(
       development,
-      validation.map(row => ({ ...row, actual: row.actual === "1" ? "2" : "1", market: [0.2, 0.3, 0.5] })),
-      holdout.map(row => ({ ...row, actual: row.actual === "X" ? "1" : "X", market: [0.1, 0.2, 0.7] })),
+      changedValidation,
+      changedHoldout,
     );
     expect(original.status).toBe("COMPLETE");
     expect(original.selection_method).toBe("MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS");
