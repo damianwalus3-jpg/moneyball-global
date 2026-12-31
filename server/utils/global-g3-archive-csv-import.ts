@@ -128,7 +128,12 @@ function parseOdds(value: string): number | null {
 function parseSourceDate(value: string): { iso: string; day: string; has_time: boolean } | null {
   const raw = value.trim();
   if (!raw) return null;
-  const dayFirst = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  // The seller's public CSV sample writes ISO UTC as "2020-10-18 T11:35:00 Z".
+  // Normalize only whitespace around the ISO separator and UTC marker.
+  const normalizedRaw = raw
+    .replace(/^(\d{4}-\d{2}-\d{2})\s+T\s*/i, "$1T")
+    .replace(/\s+Z$/i, "Z");
+  const dayFirst = normalizedRaw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
   if (dayFirst) {
     const day = Number(dayFirst[1]);
     const month = Number(dayFirst[2]);
@@ -147,8 +152,8 @@ function parseSourceDate(value: string): { iso: string; day: string; has_time: b
     };
   }
 
-  const isoPrefix = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
-  const parsed = Date.parse(raw);
+  const isoPrefix = normalizedRaw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  const parsed = Date.parse(normalizedRaw);
   if (!Number.isFinite(parsed)) return null;
   const date = new Date(parsed);
   const day = isoPrefix
@@ -157,7 +162,7 @@ function parseSourceDate(value: string): { iso: string; day: string; has_time: b
   return {
     iso: date.toISOString(),
     day,
-    has_time: /(?:T|\s)\d{1,2}:\d{2}/.test(raw),
+    has_time: /(?:T|\s)\d{1,2}:\d{2}/.test(normalizedRaw),
   };
 }
 
