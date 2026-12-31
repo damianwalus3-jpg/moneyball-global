@@ -242,6 +242,7 @@ function sanitizedReport(report: ReturnType<typeof buildGlobalOwnerG3Report>) {
     elo_blend_shadow: report.elo_blend_shadow,
     xg_blend_shadow: report.xg_blend_shadow,
     league_baseline_shadow: report.league_baseline_shadow,
+    draw_calibration_shadow: report.draw_calibration_shadow,
     market_implied_comparison: report.market_implied_comparison,
     policy: report.policy,
     source_rows_truncated: report.source_rows_truncated,

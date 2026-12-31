@@ -2927,6 +2927,171 @@ export function buildGlobalOwnerG3LeagueBaselineShadowReport(
   };
 }
 
+
+export interface GlobalOwnerG3DrawCalibrationShadowReport {
+  status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT";
+  selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS";
+  candidate_count: number;
+  selected_draw_odds_multiplier: number | null;
+  development_selection_metrics: GlobalOwnerG3Metrics | null;
+  candidates: Array<{
+    draw_odds_multiplier: number;
+    development: GlobalOwnerG3Metrics;
+  }>;
+  development: GlobalOwnerG3Metrics;
+  validation: GlobalOwnerG3Metrics;
+  untouched_holdout: GlobalOwnerG3Metrics;
+  validation_baseline: GlobalOwnerG3Metrics;
+  untouched_holdout_baseline: GlobalOwnerG3Metrics;
+  validation_model_same_market_sample: GlobalOwnerG3Metrics;
+  validation_market: GlobalOwnerG3Metrics;
+  untouched_holdout_model_same_market_sample: GlobalOwnerG3Metrics;
+  untouched_holdout_market: GlobalOwnerG3Metrics;
+  selected_candidate_meets_unchanged_model_and_market_rules: boolean;
+  validation_used_for_selection: false;
+  untouched_holdout_used_for_selection: false;
+  market_used_for_selection: false;
+  applied_to_live_scan: false;
+}
+
+const GLOBAL_OWNER_G3_DRAW_ODDS_MULTIPLIERS = [0.7, 0.85, 1, 1.15, 1.3, 1.5] as const;
+
+/**
+ * Apply a draw-odds multiplier by changing only the unnormalised draw mass,
+ * then renormalizing the 1X2 vector. This is diagnostic calibration, not a
+ * prediction-engine default.
+ */
+function scaleGlobalOwnerG3DrawProbability(
+  probabilities: [number, number, number],
+  multiplier: number,
+): [number, number, number] {
+  if (!Number.isFinite(multiplier) || multiplier < 0.5 || multiplier > 2) {
+    return probabilities;
+  }
+  const scaled: [number, number, number] = [
+    Math.max(0, probabilities[0]),
+    Math.max(0, probabilities[1]) * multiplier,
+    Math.max(0, probabilities[2]),
+  ];
+  const total = scaled[0] + scaled[1] + scaled[2];
+  if (!Number.isFinite(total) || total <= 0) return probabilities;
+  return [scaled[0] / total, scaled[1] / total, scaled[2] / total];
+}
+
+/**
+ * Selects a draw-only probability adjustment using development Brier score,
+ * freezes it, and then evaluates validation/holdout and same-sample markets.
+ * It cannot use market probabilities for selection or change live scanning.
+ */
+export function buildGlobalOwnerG3DrawCalibrationShadowReport(
+  developmentRows: ForecastRow[],
+  validationRows: ForecastRow[],
+  holdoutRows: ForecastRow[],
+): GlobalOwnerG3DrawCalibrationShadowReport {
+  const candidates = GLOBAL_OWNER_G3_DRAW_ODDS_MULTIPLIERS.map(drawOddsMultiplier => {
+    const rows = developmentRows.map(row => ({
+      ...row,
+      model: scaleGlobalOwnerG3DrawProbability(row.model, drawOddsMultiplier),
+    }));
+    return {
+      drawOddsMultiplier,
+      rows,
+      metrics: calculateMetrics(rows, "model"),
+    };
+  });
+  const comparable = candidates.filter(candidate =>
+    candidate.metrics.brier_score != null &&
+    candidate.metrics.log_loss != null &&
+    candidate.metrics.top_label_ece != null
+  );
+  comparable.sort((left, right) =>
+    (left.metrics.brier_score! - right.metrics.brier_score!) ||
+    (left.metrics.log_loss! - right.metrics.log_loss!) ||
+    (Math.abs(left.drawOddsMultiplier - 1) - Math.abs(right.drawOddsMultiplier - 1)) ||
+    (left.drawOddsMultiplier - right.drawOddsMultiplier)
+  );
+  const selected = developmentRows.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS
+    ? comparable[0]
+    : undefined;
+  const multiplier = selected?.drawOddsMultiplier ?? 1;
+  const apply = (rows: ForecastRow[]) => rows.map(row => ({
+    ...row,
+    model: scaleGlobalOwnerG3DrawProbability(row.model, multiplier),
+  }));
+  const selectedDevelopmentRows = selected?.rows ?? developmentRows;
+  const validation = apply(validationRows);
+  const holdout = apply(holdoutRows);
+  const validationModel = calculateMetrics(validation, "model");
+  const holdoutModel = calculateMetrics(holdout, "model");
+  const validationBaseline = calculateMetrics(validation, "baseline");
+  const holdoutBaseline = calculateMetrics(holdout, "baseline");
+  const validationMarketRows = validation.filter(row => row.market !== null);
+  const holdoutMarketRows = holdout.filter(row => row.market !== null);
+  const validationModelSameMarket = calculateMetrics(validationMarketRows, "model");
+  const validationMarket = calculateMetrics(validationMarketRows, "market");
+  const holdoutModelSameMarket = calculateMetrics(holdoutMarketRows, "model");
+  const holdoutMarket = calculateMetrics(holdoutMarketRows, "market");
+  const enoughSamples =
+    validationModel.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    holdoutModel.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    validationMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    holdoutMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
+  const meetsRules = Boolean(
+    selected && enoughSamples &&
+    validationModel.brier_score != null && validationBaseline.brier_score != null &&
+    holdoutModel.brier_score != null && holdoutBaseline.brier_score != null &&
+    validationModel.log_loss != null && validationBaseline.log_loss != null &&
+    holdoutModel.log_loss != null && holdoutBaseline.log_loss != null &&
+    validationModel.top_label_ece != null && validationBaseline.top_label_ece != null &&
+    holdoutModel.top_label_ece != null && holdoutBaseline.top_label_ece != null &&
+    validationModel.brier_score <= validationBaseline.brier_score + 0.01 &&
+    holdoutModel.brier_score <= holdoutBaseline.brier_score + 0.01 &&
+    validationModel.log_loss <= validationBaseline.log_loss + 0.02 &&
+    holdoutModel.log_loss <= holdoutBaseline.log_loss + 0.02 &&
+    validationModel.top_label_ece <= validationBaseline.top_label_ece + 0.03 &&
+    holdoutModel.top_label_ece <= holdoutBaseline.top_label_ece + 0.03 &&
+    validationModelSameMarket.brier_score != null && validationMarket.brier_score != null &&
+    holdoutModelSameMarket.brier_score != null && holdoutMarket.brier_score != null &&
+    validationModelSameMarket.log_loss != null && validationMarket.log_loss != null &&
+    holdoutModelSameMarket.log_loss != null && holdoutMarket.log_loss != null &&
+    validationModelSameMarket.top_label_ece != null && validationMarket.top_label_ece != null &&
+    holdoutModelSameMarket.top_label_ece != null && holdoutMarket.top_label_ece != null &&
+    validationModelSameMarket.sample === validationMarket.sample &&
+    holdoutModelSameMarket.sample === holdoutMarket.sample &&
+    validationModelSameMarket.brier_score <= validationMarket.brier_score + 0.01 &&
+    holdoutModelSameMarket.brier_score <= holdoutMarket.brier_score + 0.01 &&
+    validationModelSameMarket.log_loss <= validationMarket.log_loss + 0.02 &&
+    holdoutModelSameMarket.log_loss <= holdoutMarket.log_loss + 0.02 &&
+    validationModelSameMarket.top_label_ece <= validationMarket.top_label_ece + 0.03 &&
+    holdoutModelSameMarket.top_label_ece <= holdoutMarket.top_label_ece + 0.03
+  );
+  return {
+    status: selected ? "COMPLETE" : "INSUFFICIENT_DEVELOPMENT",
+    selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS",
+    candidate_count: candidates.length,
+    selected_draw_odds_multiplier: selected?.drawOddsMultiplier ?? null,
+    development_selection_metrics: selected?.metrics ?? null,
+    candidates: candidates.map(candidate => ({
+      draw_odds_multiplier: candidate.drawOddsMultiplier,
+      development: candidate.metrics,
+    })),
+    development: calculateMetrics(selectedDevelopmentRows, "model"),
+    validation: validationModel,
+    untouched_holdout: holdoutModel,
+    validation_baseline: validationBaseline,
+    untouched_holdout_baseline: holdoutBaseline,
+    validation_model_same_market_sample: validationModelSameMarket,
+    validation_market: validationMarket,
+    untouched_holdout_model_same_market_sample: holdoutModelSameMarket,
+    untouched_holdout_market: holdoutMarket,
+    selected_candidate_meets_unchanged_model_and_market_rules: meetsRules,
+    validation_used_for_selection: false,
+    untouched_holdout_used_for_selection: false,
+    market_used_for_selection: false,
+    applied_to_live_scan: false,
+  };
+}
+
 export interface GlobalOwnerG3Report {
   gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
@@ -2942,6 +3107,7 @@ export interface GlobalOwnerG3Report {
   elo_blend_shadow: GlobalOwnerG3EloBlendShadowReport;
   xg_blend_shadow: GlobalOwnerG3XgBlendShadowReport;
   league_baseline_shadow: GlobalOwnerG3LeagueBaselineShadowReport;
+  draw_calibration_shadow: GlobalOwnerG3DrawCalibrationShadowReport;
   market_implied_comparison: {
     status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
     sample: number;
@@ -3139,6 +3305,11 @@ export function buildGlobalOwnerG3Report(
     modelHistory,
     marketProbabilitiesByFixture,
   );
+  const drawCalibrationShadow = buildGlobalOwnerG3DrawCalibrationShadowReport(
+    development,
+    validation,
+    holdout,
+  );
   const devModel = calculateMetrics(development, "model");
   const devBaseline = calculateMetrics(development, "baseline");
   const validationModel = calculateMetrics(validation, "model");
@@ -3224,6 +3395,7 @@ export function buildGlobalOwnerG3Report(
     elo_blend_shadow: eloBlendShadow,
     xg_blend_shadow: xgBlendShadow,
     league_baseline_shadow: leagueBaselineShadow,
+    draw_calibration_shadow: drawCalibrationShadow,
     market_implied_comparison: {
       status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
       sample: marketComparisonSample,
