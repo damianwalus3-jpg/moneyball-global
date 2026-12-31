@@ -91,7 +91,8 @@ export function getGlobalG3ScheduledRetryAt(
     }
   }
   if (/ODDSPAPI_(?:HISTORICAL_)?HTTP_(?:429|5\d\d)\b/.test(detail) ||
-      /ODDSPAPI_(?:NETWORK|FETCH)_FAILED|ODDSPAPI_TIMEOUT/.test(detail)) {
+      /ODDSPAPI_(?:NETWORK|FETCH)_FAILED|ODDSPAPI_TIMEOUT/.test(detail) ||
+      /fetch failed|network error|network request failed|timed out|timeout/i.test(detail)) {
     return new Date(now + 5 * 60 * 1000).toISOString();
   }
   return null;
