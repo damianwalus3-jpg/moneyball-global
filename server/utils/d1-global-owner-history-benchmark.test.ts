@@ -4,7 +4,6 @@ import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerG3TemperatureShadowReport,
-  buildGlobalOwnerG3RecencyParameterShadowReport,
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerHistoryPageQuery,
   readGlobalOwnerHistoryRows,
