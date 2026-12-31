@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isApprovedG3ManualClosingSourceUrl, parseG3ArchiveOddsCsv } from "./global-g3-archive-csv-import";
+import {
+  isApprovedG3ManualClosingSourceUrl,
+  isG3ArchiveKickoffWithinTolerance,
+  parseG3ArchiveOddsCsv,
+} from "./global-g3-archive-csv-import";
 
 describe("GLOBAL G3 manual closing source allowlist", () => {
   it("allows league-specific Footiqo and Bet-Done HTTPS archive pages", () => {
@@ -209,6 +213,91 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
       fileName: "season.csv",
       timeKind: "closing_before_kickoff",
     })).toThrow("CSV_REQUIRED_COLUMNS_MISSING:homeOdds,drawOdds,awayOdds");
+  });
+
+
+  it("parses Olivier 142-column closing headers and keeps the selected bookmaker's original UTC time", () => {
+    const csv = [
+      "Match_ID,Country,Competition,Kickoff_UTC,Home_Team,Away_Team,Bet365_FT_1X2_Close_Home,Bet365_FT_1X2_Close_Draw,Bet365_FT_1X2_Close_Away,Bet365_FT_1X2_Close_Time,Pinnacle_FT_1X2_Close_Home,Pinnacle_FT_1X2_Close_Draw,Pinnacle_FT_1X2_Close_Away,Pinnacle_FT_1X2_Close_Time",
+      "33001,Morocco,Botola Pro,2026-10-12T18:00:00Z,Raja Casablanca,Wydad AC,2.1,3.2,3.8,2026-10-12T17:55:00Z,2.2,3.1,3.7,2026-10-12T17:57:00Z",
+    ].join("\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Olivier Sports Data",
+      bookmaker: "Pinnacle",
+      sourceUrl: "https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats",
+      fileName: "AsiaAfrica_Opening_Closing_Odds.csv",
+      timeKind: "timestamped",
+    });
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      source_match_id: "33001",
+      source_match_day: "2026-10-12",
+      source_match_kickoff_at: "2026-10-12T18:00:00.000Z",
+      country: "Morocco",
+      competition: "Botola Pro",
+      home_team: "Raja Casablanca",
+      away_team: "Wydad AC",
+      provider: "Olivier Sports Data",
+      bookmaker: "Pinnacle",
+      price_timestamp: "2026-10-12T17:57:00.000Z",
+      odds_1: 2.2,
+      odds_x: 3.1,
+      odds_2: 3.7,
+    });
+  });
+
+  it("supports the Betfair Sportsbook product label without falling back to another book", () => {
+    const csv = [
+      "Match_ID,Country,Competition,Kickoff_UTC,Home_Team,Away_Team,Betfair_FT_1X2_Close_Home,Betfair_FT_1X2_Close_Draw,Betfair_FT_1X2_Close_Away,Betfair_FT_1X2_Close_Time,Bet365_FT_1X2_Close_Home,Bet365_FT_1X2_Close_Draw,Bet365_FT_1X2_Close_Away,Bet365_FT_1X2_Close_Time",
+      "33002,Algeria,Ligue 1,2026-09-10T19:00:00Z,USM Alger,CR Belouizdad,2.0,3.1,3.6,2026-09-10T18:57:00Z,2.05,3.2,3.7,2026-09-10T18:58:00Z",
+    ].join("\n");
+    const result = parseG3ArchiveOddsCsv(csv, {
+      provider: "Olivier Sports Data",
+      bookmaker: "Betfair Sportsbook",
+      sourceUrl: "https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats",
+      fileName: "AsiaAfrica_Opening_Closing_Odds.csv",
+      timeKind: "timestamped",
+    });
+    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes[0]).toMatchObject({
+      bookmaker: "Betfair Sportsbook",
+      odds_1: 2.0,
+      odds_x: 3.1,
+      odds_2: 3.6,
+      price_timestamp: "2026-09-10T18:57:00.000Z",
+    });
+  });
+
+  it("does not accept an opening-only row as a closing 1X2 quote for Olivier", () => {
+    const csv = [
+      "Match_ID,Country,Competition,Kickoff_UTC,Home_Team,Away_Team,Bet365_FT_1X2_Open_Home,Bet365_FT_1X2_Open_Draw,Bet365_FT_1X2_Open_Away,Bet365_FT_1X2_Open_Time",
+      "33003,Morocco,Botola Pro,2026-10-12T18:00:00Z,Raja Casablanca,Wydad AC,2.2,3.1,3.7,2026-10-12T12:00:00Z",
+    ].join("\n");
+    expect(() => parseG3ArchiveOddsCsv(csv, {
+      provider: "Olivier Sports Data",
+      bookmaker: "Bet365",
+      sourceUrl: "https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats",
+      fileName: "AsiaAfrica_Opening_Closing_Odds.csv",
+      timeKind: "timestamped",
+    })).toThrow("CSV_REQUIRED_COLUMNS_MISSING:homeOdds,drawOdds,awayOdds");
+  });
+
+  it("requires precise source kickoff agreement within four hours when timestamped kickoff is provided", () => {
+    expect(isG3ArchiveKickoffWithinTolerance(
+      "2026-10-12T18:00:00.000Z",
+      "2026-10-12T21:59:59.000Z",
+      4,
+    )).toBe(true);
+    expect(isG3ArchiveKickoffWithinTolerance(
+      "2026-10-12T18:00:00.000Z",
+      "2026-10-12T22:00:01.000Z",
+      4,
+    )).toBe(false);
+    expect(isG3ArchiveKickoffWithinTolerance(
+      "not-a-date",
+      "2026-10-12T18:00:00.000Z",
+      4,
+    )).toBe(false);
   });
 
   it("rejects incomplete triplets and timestamped rows without actual price timestamps", () => {
