@@ -56,8 +56,10 @@ import {
 
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 const ODDS_HISTORY_START_AT = "2026-01-01T00:00:00.000Z";
-const PLAN_VERSION = 3;
-const PLAN_PREFIX = "oddspapi_g3_history_v2:";
+// v4 expands the source plan to every 2026 chronological split (including development)
+ // and writes the exact target/result identity fields required by the G3 SQL verifier.
+const PLAN_VERSION = 4;
+const PLAN_PREFIX = "oddspapi_g3_history_v3:";
 const MONTHLY_QUOTA_PREFIX = "oddspapi_bwin_be_monthly_";
 // Bounded step sizes are centralised in d1-global-g3-import-policy.ts.
 const PROVIDER_DELAY_MS = GLOBAL_G3_DISCOVERY_DELAY_MS;
@@ -72,6 +74,9 @@ type G3Target = {
   gender: string;
   home_team: string;
   away_team: string;
+  home_score: number;
+  away_score: number;
+  result_source: string;
   kickoff_at: string;
 };
 
@@ -326,9 +331,10 @@ function buildG3Targets(rows: GlobalOwnerHistoryInput[], ownerId: string): G3Tar
       Date.parse(String(a.kickoff_at ?? "")) - Date.parse(String(b.kickoff_at ?? "")) ||
       String(a.id ?? "").localeCompare(String(b.id ?? ""))
     );
-  const developmentEnd = Math.floor(canonical.length * 0.6);
-  // Only validation + untouched holdout are used for market comparison.
-  return canonical.slice(developmentEnd)
+  // Include all chronological partitions for which the provider documents archive
+  // coverage (January 2026 onward). Development quotes are training evidence only;
+  // validation and untouched holdout remain evaluation-only in the benchmark.
+  return canonical
     .filter(row => Date.parse(String(row.kickoff_at ?? "")) >= Date.parse(ODDS_HISTORY_START_AT))
     .map(row => ({
       id: String(row.id),
@@ -340,6 +346,9 @@ function buildG3Targets(rows: GlobalOwnerHistoryInput[], ownerId: string): G3Tar
       gender: String(row.gender ?? "men"),
       home_team: String(row.home_team ?? ""),
       away_team: String(row.away_team ?? ""),
+      home_score: Number(row.home_score),
+      away_score: Number(row.away_score),
+      result_source: String(row.source ?? ""),
       kickoff_at: new Date(String(row.kickoff_at)).toISOString(),
     }));
 }
@@ -444,6 +453,13 @@ async function writeHistoricalQuotes(
       JSON.stringify({
         fixtureId: fixture.fixtureId,
         target_match_id: target.id,
+        target_kickoff_at: target.kickoff_at,
+        target_result_verified: target.result_source.trim().length > 0 &&
+          Number.isInteger(target.home_score) && target.home_score >= 0 &&
+          Number.isInteger(target.away_score) && target.away_score >= 0,
+        target_home_score: target.home_score,
+        target_away_score: target.away_score,
+        target_result_source: target.result_source,
         source: "OddsPapi /v4/historical-odds",
         source_url: "https://oddspapi.io/en/docs/get-historical-odds",
         source_endpoint: "GET /v4/historical-odds",
