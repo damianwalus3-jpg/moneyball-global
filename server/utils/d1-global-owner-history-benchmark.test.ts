@@ -9,6 +9,7 @@ import {
   buildGlobalOwnerG3DixonColesTemperatureShadowReport,
   buildGlobalOwnerG3EloBlendShadowReport,
   buildGlobalOwnerG3XgBlendShadowReport,
+  buildGlobalOwnerG3LeagueBaselineShadowReport,
   buildGlobalOwnerG3TemperatureShadowReport,
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerHistoryPageQuery,
@@ -2172,6 +2173,77 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(original.applied_to_live_scan).toBe(false);
   });
 
+
+
+  it("selects league-normalized Poisson settings from development only using prior league goals", () => {
+    const teams = Array.from({ length: 12 }, (_, index) =>
+      "League Baseline Team " + String.fromCharCode(65 + index) + " United"
+    );
+    const rows = Array.from({ length: 260 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      return row(
+        "league-baseline-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 5 === 0 ? 0 : index % 4 === 0 ? 1 : 3,
+        index % 3 === 0 ? 1 : 0,
+      );
+    });
+    const split = splitGlobalOwnerHistoryChronologically(rows);
+    const original = buildGlobalOwnerG3LeagueBaselineShadowReport(
+      split.development, split.validation, split.holdout, rows,
+    );
+    const changedFuture = rows.map((item, index) => index < split.development.length
+      ? item
+      : { ...item, home_score: item.away_score, away_score: item.home_score });
+    const changedSplit = splitGlobalOwnerHistoryChronologically(changedFuture);
+    const changed = buildGlobalOwnerG3LeagueBaselineShadowReport(
+      changedSplit.development, changedSplit.validation, changedSplit.holdout, changedFuture,
+    );
+
+    expect(original.status).toBe("COMPLETE");
+    expect(original.candidate_count).toBe(9);
+    expect(original.selected_options).not.toBeNull();
+    expect(original.development_with_league_baseline).toBeGreaterThanOrEqual(30);
+    expect(original.development_selection_metrics?.sample).toBeGreaterThanOrEqual(30);
+    expect(original.selected_options).toEqual(changed.selected_options);
+    expect(original.validation_used_for_selection).toBe(false);
+    expect(original.untouched_holdout_used_for_selection).toBe(false);
+    expect(original.market_used_for_selection).toBe(false);
+    expect(original.applied_to_live_scan).toBe(false);
+  });
+
+  it("does not use same-day results inside the three-hour league baseline availability guard", () => {
+    const target = row(
+      "league-availability-target",
+      "2026-03-01T20:00:00.000Z",
+      "Target Home", "Target Away",
+    );
+    const history = Array.from({ length: 31 }, (_, index) => row(
+      "league-availability-" + index,
+      new Date(Date.UTC(2026, 1, 1 + index, index === 30 ? 18 : 12)).toISOString(),
+      "Other Home " + index, "Other Away " + index,
+      "Major League Soccer", "United States", 2, 1,
+    ));
+    const before = buildGlobalOwnerG3LeagueBaselineShadowReport(
+      [target], [], [], history,
+    );
+    const targetWithLateSameDay = row(
+      "league-availability-late",
+      "2026-03-01T19:00:00.000Z",
+      "Other Home Late", "Other Away Late",
+      "Major League Soccer", "United States", 9, 0,
+    );
+    const after = buildGlobalOwnerG3LeagueBaselineShadowReport(
+      [target], [], [], [...history, targetWithLateSameDay],
+    );
+    expect(before.development_with_league_baseline).toBe(after.development_with_league_baseline);
+    expect(before.development_selection_metrics).toEqual(after.development_selection_metrics);
+  });
 
   it("selects xG blend weight from development only and evaluates later partitions on paired xG data", () => {
     const teams = Array.from({ length: 12 }, (_, index) =>
