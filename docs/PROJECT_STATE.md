@@ -1,16 +1,17 @@
-## Current verified status — PR #866/#867, Vigarchive importer deployed (2026-12-31)
+## Current verified status — PR #866/#867/#868, Vigarchive importer deployed (2026-12-31)
 
-- Latest `main`: `a86d7c20be1b75d3e3bb53eae7b67f7c1ec2c15b`.
-- PR #866 merged the Vigarchive Africa history adapter; PR CI #4805 SUCCESS, main CI #4806 SUCCESS, Cloudflare production deploy #2113 SUCCESS.
-- PR #867 merged development-first chronological batching; PR CI #4807 SUCCESS, main CI #4808 SUCCESS, Cloudflare production deploy #2114 SUCCESS.
-- The deployed Android import path accepts a local `matches.csv.gz`/CSV plus up to 50 `odds_1x2` chunks. It processes one selected book at a time (Pinnacle, Bet365, SBOBET, Singbet), joins source rows by `match_id`, retains UTC kickoff/quote timestamp/sequence, and selects the last complete 1X2 update strictly before kickoff. Post-kickoff prices are rejected; duplicate source match IDs with conflicting country/competition/season/kickoff/teams are rejected.
+- Latest `main`: `0af477dfed69b832ae3c80197476e1af0df99475`.
+- PR #866 merged the Vigarchive Africa history adapter; PR CI #4805 SUCCESS, main CI #4806 SUCCESS, Cloudflare deploy #2113 SUCCESS.
+- PR #867 merged development-first chronological batching; PR CI #4807 SUCCESS, main CI #4808 SUCCESS, Cloudflare deploy #2114 SUCCESS.
+- PR #868 merged the final status/checkpoint; PR CI #4809 SUCCESS, main CI #4810 SUCCESS, Cloudflare deploy #2115 SUCCESS.
+- The deployed Android import path accepts local `matches.csv.gz`/CSV plus up to 50 `odds_1x2` chunks. It processes one selected book at a time (Pinnacle, Bet365, SBOBET, Singbet), joins source rows by `match_id`, retains UTC kickoff/quote timestamp/sequence, and selects the last complete 1X2 update strictly before kickoff. Post-kickoff prices are rejected; duplicate source match IDs with conflicting country/competition/season/kickoff/teams are rejected.
 - Scope is limited to Morocco Botola Pro 1 and Algerian Ligue Professionnelle 1, match dates 2024-01-01 through 2026-11-30. It maps those source competitions to G3's canonical Botola Pro and Ligue 1. Prepared batches have <=4,500 rows; the existing authenticated manual importer still enforces exact owner-fixture matching and its quote timestamp/age rules.
 - Import batches are sorted oldest-first so the G3 development partition is processed before later validation and untouched holdout if a manual import is interrupted.
 - Adapter implementation is deployed and CI-verified, but **no paid archive has been purchased and no odds rows have been imported**. The public Kaggle sample is Egypt-only and validates the data format, not Morocco/Algeria fixture coverage. No vendor contact or owner fixture list disclosure occurred.
 
-### Latest owner G3 audit #124
+### Latest owner G3 audit #125
 
-- Run `53047510684`, generated `2026-12-31T22:20:07.395Z`: report COMPLETE, diagnostic-only, business gate `BLOCKED_MODEL_OR_SAMPLE`, no provider requests.
+- Run `53048572012`, generated `2026-12-31T22:28:58.405Z`: report COMPLETE, diagnostic-only, business gate `BLOCKED_MODEL_OR_SAMPLE`, no provider requests.
 - 3,259 source rows fetched without truncation; shared archive history 1,225 rows COMPLETE; 1,803 G3 targets; chronological split development 1,081 / validation 361 / untouched holdout 361; forecasts evaluated 364 /304 /317.
 - Owner market quote evidence remains 3,114 rows across 191 targets; **0 development targets with market quotes**. Market comparison fixtures 169 total: 52 validation and 117 holdout; 995 complete bookmaker triplets.
 - ODDS archive matcher scanned 848 match rows; five same-scope ordered team-pair candidates; three rejected for kickoff mismatch; two unique links; zero ambiguous. This has not added development market-quote coverage.
@@ -18,27 +19,26 @@
 
 ### Latest production G4 / G6
 
-- G4 #401 / run `53047510740`: PASS. 5,182 fresh valid quote rows, 9 scheduled GLOBAL fixtures in the seven-day horizon, 67 bookmakers and 325 complete fixture/provider/bookmaker 1X2 triplets. G4 is availability only; every candidate still needs its exact fresh quote and EV >= +3%.
-- G6 #333 / run `53047510702`: `G6_BLOCKED`. Zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24h. No financial or coupon lifecycle records should be fabricated.
+- G4 #402 / run `53048572044`: PASS. 5,182 fresh valid quote rows, 9 scheduled GLOBAL fixtures in the seven-day horizon, 67 bookmakers and 325 complete fixture/provider/bookmaker 1X2 triplets. G4 is availability only; every live candidate still needs its exact fresh quote and EV >= +3%.
+- G6 #334 / run `53048572032`: `G6_BLOCKED`. Zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24h. No financial or coupon lifecycle records should be fabricated.
 
 ### Historical provider position
 
 - OddsPapi: 1,774 eligible targets from the 2026-01-01 history floor; 36 nine-day discovery windows + one catalogue request = **37/80** protected monthly quota requests. Importer is `not_started`, zero discovery windows/historical requests/triplets/quotes. Scheduler is deferred until `2027-01-01T00:00:00Z` (01:00 Brussels). Development has 1,052 targets on/after the history floor and 29 before it.
-- OddsRelay: import complete, 525 targets, 209 mapped /316 unmapped; 474 discovery requests, 504 target links, 5,412 quotes saved, 902 complete bookmaker triplets, 5,400 tokens spent /44,600 remaining. Archive starts 2026-11-16 and does not resolve the development period.
+- OddsRelay: import complete, 525 targets, 209 mapped /316 unmapped; 474 discovery requests, 504 target links, 5,412 quotes saved, 902 complete bookmaker triplets, 5,400 tokens spent /44,600 remaining. Archive starts 2026-11-16 and does not resolve development history.
 - API-Football `/odds` has a short seven-day history window and `/odds/live` is not a historical archive; it cannot backfill 2024–2026 development markets.
 
-### Vigarchive source facts and limitations
+### Vigarchive source coverage — correct development upper bound
 
-- Official product: https://vigarchive.com/datasets/football-odds-africa/ — USD 139 one-time snapshot, 44,741 matches across 57 competitions/18 regions, July 2007–November 2026, 20,338,643 rows, 295 MB. 1X2 history contains 1,396,054 price updates from Pinnacle, Singbet/Crown, SBOBET and Bet365, timestamped UTC to the minute.
-- The listing includes 3,438 Botola Pro 1 matches and 3,714 Algerian Ligue Professionnelle 1 matches. The free public Kaggle sample is Egypt 2025/26 (322 matches; 18,488 odds_1x2 rows), so it verifies the schema only, not the exact Morocco/Algeria fixture coverage.
-- Sample validation: 18,487 pre-kickoff rows, zero post-kickoff rows, one incomplete/invalid row, zero orphan match IDs, zero sequence gaps/time inversions. Example Pinnacle sample match Wadi Degla SC–Pyramids FC (2025-08-08): final pre-kickoff sequence 27 at 14:38Z, 7.10/3.23/1.66.
-- Seller licence is single-user/internal research and modelling; raw redistribution/resale is not allowed. The full archive is not purchased. The app does not download the archive or share target fixture IDs with the vendor.
+- The source file contains 3,438 Botola Pro 1 and 3,714 Algerian Ligue Professionnelle 1 fixtures, but the latest owner G3 target report shows 122 Botola Pro and 46 Algeria Ligue 1 targets across **all** chronological partitions.
+- The seven-league source/product horizons through 2026-11-30 therefore have 142 date-eligible targets across all splits (104 Botola Pro +38 Algeria). Development ends 2026-10-27; the monthly breakdown permits at most 88 Botola Pro (June–October) +25 Algeria (May–October) = **113 possible development targets**, and the exact count requires exact target dates. These are date-eligibility upper bounds, not exact fixture or quote coverage.
+- Botola 2 (111 targets) is not in the seven-league product. Exact identity, one-book complete 1/X/2 and source quote timestamp must be verified for each row before import.
 
 ### Stage 3 engineering readiness
 
 - **71.67% exact (72% rounded)**; remaining to requested 77%: **5.33 percentage points**.
 - Equal-weight readiness ledger: archive history/D1 optimization 100%; historical data source/import integration readiness 95%; G3 diagnostics/reporting 100%; model fit/tuning 35%; G4 fresh prematch odds 100%; G6 coupon/settlement evidence 0%. Mean = `(100 + 95 + 100 + 35 + 100 + 0) / 6 = 71.67%`.
-- The historical-source/import workstream rises from 90% to 95% because the alternative source adapter is now merged, production-deployed, tested against the public schema and ordered development-first. The remaining 5% is actual licensed archive acquisition, exact Morocco/Algeria fixture/bookmaker coverage measurement, and verified ingestion of at least 30 distinct development fixtures. No missing quote is counted as present.
+- The historical-source/import workstream is 95% because an alternative source adapter is merged, production-deployed, tested against the public schema and ordered development-first. The remaining 5% is actual licensed archive acquisition, exact Morocco/Algeria fixture/bookmaker coverage measurement, and verified ingestion of at least 30 distinct development fixtures. No missing quote is counted as present.
 - G3/G6 business acceptance remains BLOCKED; GLOBAL automatic coupon generation remains disabled. No market or EV thresholds were weakened.
 
 Detailed checkpoint: `docs/checkpoints/CP-GLOBAL-G3-POST-867-VERIFY-2026-12-31.md`.

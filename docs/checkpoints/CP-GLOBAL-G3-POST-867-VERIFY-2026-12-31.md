@@ -1,7 +1,7 @@
 # MONEYBALL GLOBAL — Stage 3 checkpoint after PR #866/#867
 
 Date: 2026-12-31
-Latest main SHA: `a86d7c20be1b75d3e3bb53eae7b67f7c1ec2c15b`
+Latest main SHA: `0af477dfed69b832ae3c80197476e1af0df99475`
 
 ## Delivered and production verified
 
@@ -21,15 +21,19 @@ Latest main SHA: `a86d7c20be1b75d3e3bb53eae7b67f7c1ec2c15b`
 - The existing importer still checks exact owner fixture identity and current source quote-age rule. No G3 market threshold, EV minimum or settlement rule has been weakened.
 - Seller licence is single-user/internal research and modelling; raw redistribution/resale is prohibited. Purchase is not authorized by this work.
 
-## Latest G3 #124 — report complete, acceptance BLOCKED
+## Latest G3 #125 — report complete, acceptance BLOCKED
 
-- Run `53047510684`; generated `2026-12-31T22:20:07.395Z`; report COMPLETE, diagnostic-only, provider requests 0; business gate `BLOCKED_MODEL_OR_SAMPLE`.
+- Run `53048572012`; generated `2026-12-31T22:28:58.405Z`; report COMPLETE, diagnostic-only, provider requests 0; business gate `BLOCKED_MODEL_OR_SAMPLE`.
 - 3,259 source rows fetched without truncation; shared archive history 1,225 rows COMPLETE; 1,803 G3 targets.
 - Chronological split: development 1,081, validation 361, untouched holdout 361. Forecasts evaluated: 364 /304 /317.
 - Owner market quote rows: 3,114 across 191 fixtures; **zero development targets have market quotes**. Market comparison fixtures 169 total: 52 validation /117 holdout; 995 complete bookmaker triplets.
 - ODDS archive diagnostic: 848 match rows; five same-scope ordered team-pair candidates; three rejected due kickoff mismatch; two unique links, zero ambiguous. This has not added development market evidence.
 - Validation same-sample model vs market: Brier 0.597337 vs 0.583911 (gap +0.013426; permitted +0.01); log-loss 1.004424 vs 0.986851 (gap +0.017573; permitted +0.02). Untouched holdout: Brier 0.626744 vs 0.589412 (gap +0.037333; permitted +0.01); log-loss 1.040591 vs 0.984795 (gap +0.055796; permitted +0.02). Holdout misses both main tolerances.
 - Market blend shadow has zero development quote sample and no selected market weight. No model challenger promoted; validation and holdout remain evaluation-only.
+
+## Exact source-target overlap correction
+
+- G3's 122 Botola Pro and 46 Algeria targets are totals across all chronological partitions, not all development. Total date-eligible Botola/Algeria target count by 2026-11-30 is 142 (104+38). The development split ends 2026-10-27, so the monthly breakdown permits at most 88 Botola Pro +25 Algeria = **113 possible development targets**; exact target dates are needed for the real count.
 
 ## OddsPapi and OddsRelay
 
@@ -39,8 +43,8 @@ Latest main SHA: `a86d7c20be1b75d3e3bb53eae7b67f7c1ec2c15b`
 
 ## Latest production G4/G6
 
-- G4 #401 / run `53047510740`: PASS; 5,182 fresh valid quote rows, 9 scheduled GLOBAL fixtures in the seven-day horizon, 67 bookmakers, 325 complete fixture/provider/bookmaker 1X2 triplets. G4 is availability only; every live candidate still requires its exact fresh quote and EV >= +3%.
-- G6 #333 / run `53047510702`: `G6_BLOCKED`; zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24 hours. Zero finance mismatches with no real settlement rows is not a pass.
+- G4 #402 / run `53048572044`: PASS; 5,182 fresh valid quote rows, 9 scheduled GLOBAL fixtures in the seven-day horizon, 67 bookmakers, 325 complete fixture/provider/bookmaker 1X2 triplets. G4 is availability only; every live candidate still requires its exact fresh quote and EV >= +3%.
+- G6 #334 / run `53048572032`: `G6_BLOCKED`; zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24 hours. Zero finance mismatches with no real settlement rows is not a pass.
 
 ## Stage 3 engineering readiness
 
