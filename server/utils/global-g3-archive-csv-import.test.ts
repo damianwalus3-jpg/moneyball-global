@@ -318,7 +318,7 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
     const csv = [
       "Match_ID,Country,Competition,Kickoff_UTC,Home_Team,Away_Team,Bookmaker,Quote_Time_UTC,Home_Odds,Draw_Odds,Away_Odds,Sequence,Source_Competition,Source_Season,Source_Round",
       "1001,Morocco,Botola Pro,2026-10-12T18:00:00Z,Raja Casablanca,Wydad AC,Pinnacle,2026-10-12T17:58:00Z,2.1,3.1,3.7,2,Botola Pro 1,2026-2027,Round 1",
-    ].join("\\n");
+    ].join("\n");
     const result = parseG3ArchiveOddsCsv(csv, {
       provider: "Vigarchive Africa",
       bookmaker: "Pinnacle",
