@@ -3,6 +3,7 @@ import {
   getGlobalG3HistoricalFixturesPerStep,
   getNextGlobalG3DiscoveryAt,
   selectGlobalG3HistoricalTargets,
+  summarizeGlobalG3DiscoveryBudget,
   GLOBAL_G3_ODDS_HISTORY_START_AT,
   isGlobalG3DiscoveryStepDue,
   GLOBAL_G3_DISCOVERY_INTERVAL_MS,
@@ -32,6 +33,38 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     expect(selectGlobalG3HistoricalTargets(targets).map(row => row.id)).toEqual([
       "dev-2026", "dev-late", "validation", "holdout",
     ]);
+  });
+
+
+  it("calculates every quota-metered discovery call against the protected monthly reserve", () => {
+    const targets = [
+      { id: "before-floor", kickoff_at: "2025-12-31T23:59:59.999Z" },
+      { id: "jan-1", kickoff_at: "2026-01-01T10:00:00.000Z" },
+      { id: "jan-9", kickoff_at: "2026-01-09T12:00:00.000Z" },
+      { id: "jan-10", kickoff_at: "2026-01-10T12:00:00.000Z" },
+      { id: "dec", kickoff_at: "2026-12-20T12:00:00.000Z" },
+    ];
+    const estimate = summarizeGlobalG3DiscoveryBudget(targets, 80);
+    expect(estimate).toMatchObject({
+      history_floor: "2026-01-01T00:00:00.000Z",
+      eligible_targets: 4,
+      discovery_windows: 3,
+      discovery_window_days: 9,
+      windows_per_scheduled_step: 42,
+      scheduled_discovery_steps: 1,
+      market_catalogue_requests: 1,
+      required_monthly_requests: 4,
+      reserved_monthly_requests: 80,
+      fits_reserved_budget: true,
+    });
+    expect(summarizeGlobalG3DiscoveryBudget(targets, 3).fits_reserved_budget).toBe(false);
+  });
+
+  it("rejects an invalid discovery request reserve", () => {
+    expect(() => summarizeGlobalG3DiscoveryBudget([], 0))
+      .toThrow("GLOBAL_G3_INVALID_DISCOVERY_REQUEST_RESERVE");
+    expect(() => summarizeGlobalG3DiscoveryBudget([], 1.5))
+      .toThrow("GLOBAL_G3_INVALID_DISCOVERY_REQUEST_RESERVE");
   });
 
   it("batches all 42 quota-metered discovery windows in one pass and eighteen history fixtures per Cron slot", () => {

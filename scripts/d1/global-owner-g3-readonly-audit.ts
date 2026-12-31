@@ -9,6 +9,8 @@ import {
 } from "./tipsaudit-public-market-evidence";
 import type { D1DatabaseBinding, D1Result, D1Statement } from "../../server/utils/d1-auth";
 import type { HistoricalMatchRow } from "../../server/utils/d1-prediction-engine";
+import { summarizeGlobalG3DiscoveryBudget } from "../../server/utils/d1-global-g3-import-policy";
+import { ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE } from "../../server/utils/d1-oddspapi";
 import {
   ODDSRELAY_G3_DATASET_PREFIX,
   summarizeOddsRelayG3PublicHealth,
@@ -680,6 +682,13 @@ async function main(): Promise<void> {
       ...summarizeGlobalOwnerArchiveFloorEligibility(rows, oddsPapiArchiveFloor),
     };
   };
+  const g3OddsPapiDiscoveryBudget = summarizeGlobalG3DiscoveryBudget(
+    g3TargetRows.map(row => ({
+      id: String(row.id ?? ""),
+      kickoff_at: String(row.kickoff_at ?? ""),
+    })),
+    ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE,
+  );
   const g3TemporalCoverage = {
     split: "chronological_60_20_20",
     oddsrelay_non_uk_archive_floor: oddsRelayArchiveFloor,
@@ -745,6 +754,7 @@ async function main(): Promise<void> {
     oddsrelay_import_progress: oddsRelayImportProgress,
     g3_target_competition_coverage: g3TargetCompetitionCoverage,
     g3_temporal_coverage: g3TemporalCoverage,
+    g3_oddspapi_discovery_budget: g3OddsPapiDiscoveryBudget,
     owner_market_quote_rows_read: quoteRows.length,
     owner_market_quote_rows_linked_by_odds_match_metadata: quoteRows.filter(row => Number(row.matched_via_odds_match_metadata ?? 0) === 1).length,
     owner_market_quote_rows_linked_by_provider_fixture_id: quoteRows.filter(row => Number(row.matched_via_provider_fixture_id ?? 0) === 1).length,

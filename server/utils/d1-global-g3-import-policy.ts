@@ -1,3 +1,5 @@
+import { buildOddsPapiSettledFixtureDiscoveryWindows } from "./d1-oddspapi-discovery-windows";
+
 /**
  * Bounded OddsPapi G3 history importer throughput.
  *
@@ -22,6 +24,57 @@ export function selectGlobalG3HistoricalTargets<T extends { kickoff_at?: string 
     const kickoff = Date.parse(String(target.kickoff_at ?? ""));
     return Number.isFinite(kickoff) && kickoff >= cutoff;
   });
+}
+
+
+export interface GlobalG3DiscoveryBudgetSummary {
+  history_floor: string;
+  eligible_targets: number;
+  discovery_windows: number;
+  discovery_window_days: number;
+  windows_per_scheduled_step: number;
+  scheduled_discovery_steps: number;
+  market_catalogue_requests: number;
+  required_monthly_requests: number;
+  reserved_monthly_requests: number;
+  fits_reserved_budget: boolean;
+}
+
+/**
+ * Estimate every quota-metered call needed to discover the exact historical
+ * fixtures before the unmetered historical-odds import. Includes one market
+ * catalogue request and fails closed on invalid budget configuration.
+ * This is a read-only estimate; it does not reserve or spend provider quota.
+ */
+export function summarizeGlobalG3DiscoveryBudget(
+  targets: readonly { id?: string | null; kickoff_at?: string | null }[],
+  reservedMonthlyRequests: number,
+): GlobalG3DiscoveryBudgetSummary {
+  if (!Number.isSafeInteger(reservedMonthlyRequests) || reservedMonthlyRequests < 1) {
+    throw new Error("GLOBAL_G3_INVALID_DISCOVERY_REQUEST_RESERVE");
+  }
+  const eligible = selectGlobalG3HistoricalTargets(targets);
+  const windows = buildOddsPapiSettledFixtureDiscoveryWindows(
+    eligible.flatMap(target => {
+      const id = String(target.id ?? "").trim();
+      const kickoff = String(target.kickoff_at ?? "").trim();
+      return id && kickoff ? [{ id, kickoff_at: kickoff }] : [];
+    }),
+  );
+  const marketCatalogueRequests = 1;
+  const requiredMonthlyRequests = windows.length + marketCatalogueRequests;
+  return {
+    history_floor: GLOBAL_G3_ODDS_HISTORY_START_AT,
+    eligible_targets: eligible.length,
+    discovery_windows: windows.length,
+    discovery_window_days: 9,
+    windows_per_scheduled_step: GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP,
+    scheduled_discovery_steps: Math.ceil(windows.length / GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP),
+    market_catalogue_requests: marketCatalogueRequests,
+    required_monthly_requests: requiredMonthlyRequests,
+    reserved_monthly_requests: reservedMonthlyRequests,
+    fits_reserved_budget: requiredMonthlyRequests <= reservedMonthlyRequests,
+  };
 }
 
 // One scheduled slot sweeps the full 2026 archive range in a single pass.
