@@ -2154,6 +2154,7 @@ export interface GlobalOwnerG3Report {
   temperature_calibration_shadow: GlobalOwnerG3TemperatureShadowReport;
   temperature_ece_shadow: GlobalOwnerG3TemperatureShadowReport;
   recency_parameter_shadow: GlobalOwnerG3RecencyParameterShadowReport;
+  dixon_coles_temperature_shadow: GlobalOwnerG3DixonColesTemperatureShadowReport;
   market_implied_comparison: {
     status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
     sample: number;
@@ -2317,6 +2318,14 @@ export function buildGlobalOwnerG3Report(
     modelHistory,
     marketProbabilitiesByFixture,
   );
+  const dixonColesTemperatureShadow = buildGlobalOwnerG3DixonColesTemperatureShadowReport(
+    chronological.development,
+    chronological.validation,
+    chronological.holdout,
+    modelHistory,
+    recencyParameterShadow,
+    marketProbabilitiesByFixture,
+  );
   const devModel = calculateMetrics(development, "model");
   const devBaseline = calculateMetrics(development, "baseline");
   const validationModel = calculateMetrics(validation, "model");
@@ -2397,6 +2406,7 @@ export function buildGlobalOwnerG3Report(
     temperature_calibration_shadow: temperatureCalibrationShadow,
     temperature_ece_shadow: temperatureEceShadow,
     recency_parameter_shadow: recencyParameterShadow,
+    dixon_coles_temperature_shadow: dixonColesTemperatureShadow,
     market_implied_comparison: {
       status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
       sample: marketComparisonSample,
