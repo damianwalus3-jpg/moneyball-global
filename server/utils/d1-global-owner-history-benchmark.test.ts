@@ -8,6 +8,7 @@ import {
   buildGlobalOwnerG3MarketBlendShadowReport,
   buildGlobalOwnerG3DixonColesTemperatureShadowReport,
   buildGlobalOwnerG3EloBlendShadowReport,
+  buildGlobalOwnerG3XgBlendShadowReport,
   buildGlobalOwnerG3TemperatureShadowReport,
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerHistoryPageQuery,
@@ -2169,6 +2170,74 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(original.validation_used_for_selection).toBe(false);
     expect(original.market_used_for_selection).toBe(false);
     expect(original.applied_to_live_scan).toBe(false);
+  });
+
+
+  it("selects xG blend weight from development only and evaluates later partitions on paired xG data", () => {
+    const teams = Array.from({ length: 12 }, (_, index) =>
+      "xG Research Team " + String.fromCharCode(65 + index) + " United"
+    );
+    const rows = Array.from({ length: 220 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      const base = row(
+        "xg-blend-shadow-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 5 === 0 ? 0 : index % 4 === 0 ? 1 : 2,
+        index % 3 === 0 ? 1 : 0,
+      );
+      return {
+        ...base,
+        home_expected_goals: index % 5 === 0 ? 0.35 : 1.65 + (index % 3) * 0.1,
+        away_expected_goals: index % 3 === 0 ? 0.55 : 1.05 + (index % 2) * 0.1,
+      };
+    });
+    const split = splitGlobalOwnerHistoryChronologically(rows);
+    const original = buildGlobalOwnerG3XgBlendShadowReport(
+      split.development, split.validation, split.holdout, rows,
+    );
+    const changedFuture = rows.map((item, index) => index < split.development.length
+      ? item
+      : { ...item, home_score: item.away_score, away_score: item.home_score });
+    const changedSplit = splitGlobalOwnerHistoryChronologically(changedFuture);
+    const changed = buildGlobalOwnerG3XgBlendShadowReport(
+      changedSplit.development, changedSplit.validation, changedSplit.holdout, changedFuture,
+    );
+
+    expect(original.status).toBe("COMPLETE");
+    expect(original.candidate_count).toBe(4);
+    expect(original.selected_xg_blend_weight).not.toBeNull();
+    expect(original.development_with_complete_xg).toBeGreaterThanOrEqual(30);
+    expect(original.development_selection_metrics?.sample).toBeGreaterThanOrEqual(30);
+    expect(original.selected_xg_blend_weight).toBe(changed.selected_xg_blend_weight);
+    expect(original.validation_used_for_selection).toBe(false);
+    expect(original.untouched_holdout_used_for_selection).toBe(false);
+    expect(original.market_used_for_selection).toBe(false);
+    expect(original.applied_to_live_scan).toBe(false);
+  });
+
+  it("does not select an xG blend when development lacks four paired xG games per team", () => {
+    const teams = Array.from({ length: 12 }, (_, index) =>
+      "No xG Team " + String.fromCharCode(65 + index) + " United"
+    );
+    const rows = Array.from({ length: 160 }, (_, index) => row(
+      "no-xg-blend-" + index,
+      new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+      teams[index % teams.length]!,
+      teams[(index + 5) % teams.length]!,
+    ));
+    const split = splitGlobalOwnerHistoryChronologically(rows);
+    const report = buildGlobalOwnerG3XgBlendShadowReport(
+      split.development, split.validation, split.holdout, rows,
+    );
+    expect(report.status).toBe("INSUFFICIENT_DEVELOPMENT_XG");
+    expect(report.selected_xg_blend_weight).toBeNull();
+    expect(report.development_with_complete_xg).toBe(0);
+    expect(report.applied_to_live_scan).toBe(false);
   });
 
   it("selects GLOBAL Elo blend weight from development only and reuses chronological snapshots", () => {
