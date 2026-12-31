@@ -33,6 +33,8 @@ export interface GlobalOwnerMarketQuoteRow {
   phase: string;
   suspended: number | boolean | string;
   price_timestamp?: string | null;
+  /** Exact provider fixture ID stored with the immutable quote row. */
+  provider_fixture_id?: string | null;
   provider_polled_at?: string | null;
   captured_at?: string | null;
   raw_quote?: string | null;
@@ -189,9 +191,11 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
     "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
     "AND json_extract(o.raw_quote,'$.target_result_verified')=1 " +
     "AND json_extract(o.raw_quote,'$.target_match_id')=o.match_id " +
-    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_region'),''))<>'' " +
-    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_event_id'),''))<>'' " +
-    "AND json_extract(o.raw_quote,'$.provider_sport_key') LIKE 'soccer%' " +
+    "AND json_extract(o.raw_quote,'$.fixtureId')=o.provider_fixture_id " +
+    "AND julianday(json_extract(o.raw_quote,'$.target_kickoff_at'))=julianday(m.kickoff_at) " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.target_result_source'),''))<>'' " +
+    "AND json_type(o.raw_quote,'$.target_home_score')='integer' " +
+    "AND json_type(o.raw_quote,'$.target_away_score')='integer' " +
     "AND julianday(json_extract(o.raw_quote,'$.price_timestamp'))=julianday(o.price_timestamp) " +
     "AND datetime(json_extract(o.raw_quote,'$.price_timestamp'))<datetime(m.kickoff_at) " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
@@ -588,9 +592,11 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
     "AND json_extract(o.raw_quote,'$.closing_before_kickoff_verified')=1 " +
     "AND json_extract(o.raw_quote,'$.target_result_verified')=1 " +
     "AND json_extract(o.raw_quote,'$.target_match_id')=o.match_id " +
-    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_region'),''))<>'' " +
-    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_event_id'),''))<>'' " +
-    "AND json_extract(o.raw_quote,'$.provider_sport_key') LIKE 'soccer%' " +
+    "AND json_extract(o.raw_quote,'$.fixtureId')=o.provider_fixture_id " +
+    "AND julianday(json_extract(o.raw_quote,'$.target_kickoff_at'))=julianday(m.kickoff_at) " +
+    "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.target_result_source'),''))<>'' " +
+    "AND json_type(o.raw_quote,'$.target_home_score')='integer' " +
+    "AND json_type(o.raw_quote,'$.target_away_score')='integer' " +
     "AND julianday(json_extract(o.raw_quote,'$.price_timestamp'))=julianday(o.price_timestamp) " +
     "AND datetime(json_extract(o.raw_quote,'$.price_timestamp'))<datetime(m.kickoff_at) " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
@@ -942,7 +948,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "), matched_quotes AS (" +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote," +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote,o.provider_fixture_id," +
         "0 AS matched_via_odds_match_metadata,0 AS matched_via_provider_fixture_id " +
         "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_match_capture_idx " +
         "INNER JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
@@ -955,7 +961,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote," +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote,o.provider_fixture_id," +
         "1 AS matched_via_odds_match_metadata,0 AS matched_via_provider_fixture_id " +
         "FROM target_matches t " +
         "CROSS JOIN json_each(t.target_odds_match_ids) odds_match " +
@@ -970,7 +976,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "o.provider,o.bookmaker,o.mapped_selection,o.odds,o.phase,o.suspended," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote," +
+        "o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote,o.provider_fixture_id," +
         "0 AS matched_via_odds_match_metadata,1 AS matched_via_provider_fixture_id " +
         "FROM target_matches t CROSS JOIN provider_odds o INDEXED BY provider_odds_owner_provider_fixture_idx " +
         "WHERE t.target_source='API-Football-Global-History' " +
@@ -985,7 +991,7 @@ export function buildGlobalOwnerMarketQuoteQueries(
         "UNION ALL " +
         "SELECT t.target_match_id AS match_id,t.target_kickoff_at AS kickoff_at," +
         "a.provider,a.bookmaker,a.mapped_selection,a.odds,a.phase,a.suspended," +
-        "a.price_timestamp,a.provider_polled_at,a.captured_at,a.raw_quote," +
+        "a.price_timestamp,a.provider_polled_at,a.captured_at,a.raw_quote,a.provider_fixture_id," +
         "0 AS matched_via_odds_match_metadata,0 AS matched_via_provider_fixture_id " +
         "FROM target_matches t " +
         "CROSS JOIN global_prematch_quote_snapshots_v2 a INDEXED BY global_prematch_quote_snapshots_v2_owner_match_idx " +
@@ -1125,7 +1131,18 @@ export function buildGlobalOwnerMarketProbabilities(
       rawQuote["odds_stage"] === "closing" &&
       rawQuote["price_time_kind"] === "closing_before_kickoff" &&
       rawQuote["closing_before_kickoff_verified"] === true &&
-      rawQuote["source_cutoff"] === "scheduled_kickoff";
+      rawQuote["source_cutoff"] === "scheduled_kickoff" &&
+      rawQuote["target_result_verified"] === true &&
+      rawQuote["target_match_id"] === matchId &&
+      String(rawQuote["fixtureId"] ?? "").trim().length > 0 &&
+      String(row.provider_fixture_id ?? "").trim() === String(rawQuote["fixtureId"] ?? "").trim() &&
+      String(rawQuote["target_result_source"] ?? "").trim().length > 0 &&
+      Number.isInteger(Number(rawQuote["target_home_score"])) && Number(rawQuote["target_home_score"]) >= 0 &&
+      Number.isInteger(Number(rawQuote["target_away_score"])) && Number(rawQuote["target_away_score"]) >= 0 &&
+      Number.isFinite(kickoff) &&
+      Date.parse(String(rawQuote["target_kickoff_at"] ?? "")) === kickoff &&
+      timestamp != null && timestamp < kickoff &&
+      Date.parse(String(rawQuote["price_timestamp"] ?? "")) === timestamp;
     const oddsRelayHistoricalClosingVerified = provider === "oddsrelay-historical" &&
       rawQuote["import_method"] === "oddsrelay_historical_closing_api" &&
       rawQuote["source_endpoint"] === "GET /v2/historical/closing" &&
