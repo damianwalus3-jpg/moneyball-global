@@ -324,7 +324,7 @@ export function prepareVigarchiveG3Import(
   const uniqueQuotesByCompetition: Record<string, number> = { "Botola Pro": 0, "Ligue 1": 0 };
   for (const quote of selected) {
     const competition = scopedMatches.get(quote.match_id)!.competition;
-    uniqueQuotesByCompetition[competition] += 1;
+    uniqueQuotesByCompetition[competition] = (uniqueQuotesByCompetition[competition] ?? 0) + 1;
   }
 
   const header = [
