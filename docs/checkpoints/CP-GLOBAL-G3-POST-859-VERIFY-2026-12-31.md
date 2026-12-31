@@ -54,19 +54,16 @@ ECE remains within the configured market tolerance, but Brier and log-loss fail,
 - Scheduler resume: `2027-01-01T00:00:00Z` = 01:00 Europe/Brussels. The first eligible five-minute Cron slot is expected after that time, subject to secret/account/free-plan/owner guards and provider access.
 - The importer now orders eligible target fixtures chronologically so development is processed before validation and holdout. This is a safeguard, not evidence that the provider supplies the exact fixture.
 
-### Olivier Sports Data — targeted external-source lead
+### Olivier Sports Data — timestamped Asia/Africa source lead
 
-G3 #115 reports 122 Botola Pro, 111 Botola 2 and 46 Algeria Ligue 1 development fixtures. Public source documentation lists Algeria's Ligue Professionnelle 1 and Morocco's Botola Pro among its seven Asia/Africa leagues; Botola 2 is not listed.
+G3 #117 reports 122 Botola Pro, 111 Botola 2 and 46 Algeria Ligue 1 development fixtures. The current dedicated timestamped product page lists seven top flights including Botola Pro and Algeria, but not Botola 2.
 
-- The current dedicated **Asia & Africa Opening & Closing Odds** product is listed at **USD 199**. It contains 17,689 matches from seven leagues through **2026-11-30**, including 2,594 Algeria and 2,455 Morocco Botola Pro matches. It has one row per match with opening and closing FT 1X2 prices for Pinnacle, Bet365, Unibet, Betfair Sportsbook and Betsson; every price has its UTC timestamp.
-- For this **$199 product**, the development target-month breakdown gives 104 Botola Pro + 38 Algeria fixtures through 2026-11-30 = **142 date-eligible candidates (13.1% of 1,081)**, before checking exact fixture IDs, bookmaker rows and complete 1X2. Botola 2 (111 targets) is not in this seven-league pack.
-- The product page records 218 matches with no odds. Bookmaker coverage varies: Bet365 has the longest 1X2 history; Pinnacle has a gap Aug 22–Dec 7, 2023; Betfair has a gap Oct 22, 2024–Sep 15, 2025; during late June–Aug 23, 2026 only Bet365 has prices. These overall coverage figures do not prove coverage of our 142 target fixtures.
-- The separate **$1,490 All-in-One** archive covers 90 competitions; it is not required for the currently identified two competition overlaps.
-- The $199 product contains opening/closing odds only. The seller says custom pre-match timestamped every-price-move data and live odds are available on request; those are not included in the standard $199 file.
-- The public sample repository contains 20 matches and exposes custom-file tables joined by Match_ID. The $199 on-sale file has opening/closing time columns in UTC; closing is defined as the last valid pre-match quote. The custom tick dataset distinguishes bookmaker, market, phase, UTC timestamp, 1X2 prices and suspension.
-- The vendor offers a free custom sample of up to 25 owner-listed matches. This is sufficient for a parser, identity and timestamp smoke test, but cannot alone prove the required 30 distinct development fixtures. Written coverage, licence and price confirmation is needed before any larger custom extract.
-- No vendor contact, purchase, sample request, fixture-identity disclosure or quote import has occurred. Owner fixture identities are not disclosed externally without approval.
-
+- Dedicated Asia & Africa timestamped odds pack: **USD 499**, 17,329 matches, seven leagues, data through **2026-09-30**. Five named books (Bet365, Pinnacle, Unibet, Betfair, Betsson) plus 37 snapshot books; 31,454,431 timestamped prices, with pre-match/in-play and opening/closing times. ZIP: 4 CSV +4 XLSX +35 CSV.GZ, about 375 MB.
+- The package's G3 development overlap by date is 53 Botola Pro +11 Algeria = **64 potential development targets (5.9% of 1,081)**. This is not exact fixture or quote coverage. Botola 2 (111 targets) is not in the seven-league package.
+- Free public sample: 20 matches. It tests schema/parser, not the 30-distinct-development-fixture acceptance minimum. No seller contact, sample request, purchase or import has occurred.
+- The separate $1,490 All-in-One covers 90 competitions through 2026-11-30; date-eligible upper bound is 142 targets across those two leagues. The separate $199 World Football Master is an OddsPortal average-closing archive without per-price UTC timestamps and is not accepted as G3 market evidence.
+- The app's new CSV parser reads bookmaker-specific FT 1X2 closing columns and associated UTC times; it preserves Match_ID and Kickoff_UTC and requires exact target identity with kickoff within four hours. The upload route supports CSV up to 4 MB / 5,000 rows, not the 375 MB ZIP; an owner-approved target-specific extract or size/row-limited split is needed.
+- Product links and current source comparison are documented in `docs/checkpoints/CP-GLOBAL-G3-HISTORICAL-ODDS-SOURCE-REVIEW-2026-12-31.md`. No owner fixture identities have been sent to the seller.
 ### G4 — PASS (availability only)
 
 - Audit #392 / run `52983870655`: SUCCESS, business gate PASS.
