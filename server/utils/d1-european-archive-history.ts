@@ -697,8 +697,12 @@ export async function readD1GlobalArchiveHistoryByCompetition(
     const key = country.toLocaleLowerCase() + "|" + competition.toLocaleLowerCase();
     const before = new Date(kickoff).toISOString();
     const existing = groups.get(key);
-    if (!existing || before > existing.before) {
+    if (!existing) {
       groups.set(key, { country, competition, before });
+    } else if (before > existing.before) {
+      // Preserve the first trimmed competition label used for the indexed
+      // query; only the as-of cutoff advances for later targets.
+      groups.set(key, { ...existing, before });
     }
   }
   if (!groups.size) return [];
