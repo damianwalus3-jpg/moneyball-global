@@ -3,6 +3,7 @@ import { summarizeTeamForm, type HistoricalMatchRow } from "./d1-prediction-engi
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildGlobalOwnerG3Report,
+  summarizeGlobalOwnerArchiveFloorEligibility,
   buildGlobalOwnerG3RecencyParameterShadowReport,
   buildGlobalOwnerG3MarketBlendShadowReport,
   buildGlobalOwnerG3DixonColesTemperatureShadowReport,
@@ -2337,3 +2338,28 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.production_coupon_gate).toBe("NOT_APPROVED_REQUIRES_G4_AND_G6");
   });
 });
+
+describe("historical archive floor eligibility", () => {
+  it("counts targets on the inclusive UTC archive floor and separates earlier or invalid kickoffs", () => {
+    expect(summarizeGlobalOwnerArchiveFloorEligibility([
+      { kickoff_at: "2025-12-31T23:59:59.999Z" },
+      { kickoff_at: "2026-01-01T00:00:00.000Z" },
+      { kickoff_at: "2026-01-01T00:00:00.001Z" },
+      { kickoff_at: "not-a-timestamp" },
+      { kickoff_at: null },
+    ], "2026-01-01T00:00:00.000Z")).toEqual({
+      targets: 5,
+      targets_on_or_after_archive_floor: 2,
+      targets_before_archive_floor: 1,
+      targets_with_invalid_kickoff: 2,
+    });
+  });
+
+  it("rejects an invalid archive floor instead of silently reporting zero coverage", () => {
+    expect(() => summarizeGlobalOwnerArchiveFloorEligibility(
+      [{ kickoff_at: "2026-01-01T00:00:00.000Z" }],
+      "not-a-date",
+    )).toThrow("GLOBAL_OWNER_INVALID_ARCHIVE_FLOOR");
+  });
+});
+

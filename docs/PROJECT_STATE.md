@@ -1,3 +1,18 @@
+## Current verified update — PR #849/#850 and official post-deploy G3/G4/G6 audit (2026-12-31)
+
+- PR #850 merged to main: https://github.com/damianwalus3-jpg/moneyball-global/pull/850; transient OddsPapi 429/5xx/network failures now use persisted bounded retry times and preserve the importer cursor. PR CI #4749: SUCCESS.
+- PR #849 merged to main: https://github.com/damianwalus3-jpg/moneyball-global/pull/849; exhaustive bookmaker-batch invariants cover 1–300 bookmaker slugs and the 18-request scheduled-step cap. PR CI #4750: SUCCESS.
+- Latest main commit at audit time: `c6dd912d8a8396aadb1326646af444b715aa3360`; Main CI #4752: SUCCESS; Cloudflare production deploy #2097: SUCCESS.
+- Owner G3 audit #106 / run `52974932132`: report COMPLETE, business gate `BLOCKED_MODEL_OR_SAMPLE`; 1,803 owner targets, development/validation/holdout 1,081/361/361; evaluated 364/304/317; shared archive 1,225 rows complete. Market samples: validation52/holdout117; 995 complete bookmaker triplets; development market quotes0. Holdout model-market Brier difference +0.037333 (limit +0.01) and log-loss +0.055796 (limit +0.02); no challenger promoted.
+- G4 audit #383 / run `52974932088`: PASS — 5,136 fresh quote rows, 9 scheduled GLOBAL fixtures in the seven-day horizon, 325 complete 1X2 fixture/provider/bookmaker triplets, 67 bookmakers; 48 stale quote rows rejected. G4 is availability, not profitability.
+- G6 audit #315 / run `52974932062`: `G6_BLOCKED` — zero official GLOBAL coupons, zero verified dual-source results, zero official settlements in last 24h.
+- OddsPapi remains deferred until `2027-01-01T00:00:00Z` / 01:00 Brussels; no history requests or quote rows have been imported. OddsRelay archive begins 2026-11-16 and cannot cover any of the 1,081 development targets; TipsAudit has zero exact fixture candidates.
+- OddsPapi backoff and batch safeguards are deployed, moving its readiness workstream from 80% to 85%. Stage 3 engineering progress is **70.00% (70% rounded)**. Business acceptance is still BLOCKED; GLOBAL generator remains disabled.
+- A reporting-only diagnostic now reports the OddsPapi archive-floor eligibility by chronological split; it does not change the split or business gate.
+- Full checkpoint: `docs/checkpoints/CP-GLOBAL-G3-POST-850-AUDIT-2026-12-31.md`.
+
+---
+
 ## Current verified update — PR #847 and latest official G3/G4/G6 audit (2026-12-31)
 
 - PR #847 merged to main: https://github.com/damianwalus3-jpg/moneyball-global/pull/847; merge commit `506446da151d72fd265603a2c899210284c58429`.
