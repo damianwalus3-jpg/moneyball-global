@@ -86,21 +86,22 @@ Decision: **Good independent comparison / parser smoke test**, but not enough fr
 
 No source has been newly connected or imported by this review. G3 acceptance remains BLOCKED; G4 has a fresh operational PASS; G6 remains BLOCKED because no genuine official coupon lifecycle exists. No project completion percentage is changed.
 
-## Candidate 1 follow-up — exact overlap with current G3 development (#115)
+## ## Candidate 1 follow-up — exact overlap with current G3 development (#115)
 
-The latest G3 #115 artifact exposes the development competition distribution. Compared with the vendor's public Asia/Africa coverage list:
+The latest G3 #115 artifact exposes the development competition distribution. The current dedicated Asia & Africa opening/closing product page covers seven top flights, including Morocco Botola Pro and Algeria Ligue Professionnelle 1, through 2026-11-30.
 
-| G3 development competition | Targets | Vendor pack listing | Kickoff dates on/before 2026-09-30 | Kickoff dates on/before 2026-11-30 |
-|---|---:|---|---:|---:|
-| Morocco — Botola Pro | 122 | Listed | 53 | 104 |
-| Algeria — Ligue 1 | 46 | Listed | 11 | 38 |
-| Morocco — Botola 2 | 111 | Not listed | 0 confirmed | 0 confirmed |
+| G3 development competition | Targets | Vendor pack listing | Kickoff dates on/before 2026-11-30 |
+|---|---:|---|---:|
+| Morocco — Botola Pro | 122 | Listed | 104 |
+| Algeria — Ligue 1 | 46 | Listed | 38 |
+| Morocco — Botola 2 | 111 | Not listed | 0 confirmed |
 
-- **Dedicated Asia/Africa package — USD 499:** source README documents matches from 2016-08-28 to 2026-09-27, with coverage through 2026-09-30. Maximum date-eligible overlap is 64 development candidates (53 Botola Pro +11 Algeria). This is only 5.9% of development and is not sufficient by itself to guarantee the 30-fixture threshold.
-- **All-in-One 90-competition archive — USD 1,490:** advertised through 2026-11-30. Maximum date-eligible overlap is 142 development candidates (104 Botola Pro +38 Algeria). This is 13.1% of development and is still only an upper bound, not verified match or quote coverage.
-- The All-in-One price and horizon must not be attributed to the dedicated Asia/Africa product. The dedicated package is $499, has a shorter documented coverage end, and lists only seven top divisions. The vendor may offer a smaller custom extract, but its price and exact rows need written confirmation.
-- The free public sample is 20 matches. A free custom sample of up to 25 owner-listed matches is available, but this cannot alone prove 30+ development fixture quote coverage. It is sufficient for a parser, identity and timestamp smoke test.
-- The sample README documents custom tables joined by Match_ID and per-update fields for bookmaker, market, Phase, UTC Timestamp, 1X2 prices and suspension. Pre-match is distinguished from in-play; the close is the last valid pre-match price. This is compatible with G3 only after row-level checks.
+- **Current dedicated Asia/Africa opening/closing product — USD 199:** 17,689 matches across seven leagues through Nov 30, 2026. One row per match; opening and closing FT 1X2 prices with UTC price times for Pinnacle, Bet365, Unibet, Betfair Sportsbook and Betsson. Maximum date-eligible overlap is 142 development candidates (104 Botola Pro +38 Algeria, 13.1% of development). This is only an upper bound, not verified match or quote coverage.
+- The page records 218 matches with no odds. Bookmaker coverage varies: Bet365 has the broadest advertised period; Pinnacle has a documented gap Aug 22–Dec 7, 2023; Betfair has a gap Oct 22, 2024–Sep 15, 2025; from late June to Aug 23, 2026 only Bet365 has prices. A row-level target/book audit is mandatory.
+- The separate **$1,490 All-in-One** is a distinct 90-competition file. It is not required to test the current two competition overlaps.
+- The $199 product has opening/closing odds only. The seller says custom pre-match timestamped every-price-move data and live odds are available on request; these are not included in the standard $199 file.
+- The free public sample has 20 matches in the same 142-column opening/closing format. A free custom sample of up to 25 owner-listed matches is also available, but cannot alone prove 30+ development fixture quote coverage.
+- The README for custom data documents Match_ID-linked tables and fields for bookmaker, market, Phase, Timestamp_UTC, 1X2 prices and suspension. The $199 on-sale file's open/close times are UTC; closing is the last valid pre-match quote. This can support the market benchmark only after exact fixture matching and row-level checks.
 - Required audit: exact country + competition + home/away order + kickoff UTC; one-to-one match identity; per-bookmaker complete 1X2 triplets; price timestamps strictly before kickoff; no duplicate or ambiguous fixture links; preserve source Match_ID and licence provenance.
 - No vendor contact or data transfer has occurred. Owner fixture identities are not disclosed externally without approval; no product or custom extract has been purchased.
 
