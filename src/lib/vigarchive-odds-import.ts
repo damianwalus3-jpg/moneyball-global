@@ -185,6 +185,10 @@ export function parseVigarchiveMatchesCsv(csv: string): Map<string, VigarchiveMa
     const previous = matches.get(matchId);
     if (previous && (
       previous.kickoff_ms !== match.kickoff_ms ||
+      previous.competition_id !== match.competition_id ||
+      normalize(previous.country) !== normalize(match.country) ||
+      normalize(previous.competition) !== normalize(match.competition) ||
+      normalize(previous.season) !== normalize(match.season) ||
       normalize(previous.home_team) !== normalize(match.home_team) ||
       normalize(previous.away_team) !== normalize(match.away_team)
     )) {
