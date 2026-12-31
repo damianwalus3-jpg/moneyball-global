@@ -24,17 +24,20 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
   });
 
   it.each([
-    ["2026-12-25T12:10:00.000Z", true],
-    ["2026-12-25T12:25:00.000Z", true],
-    ["2026-12-25T12:40:00.000Z", true],
-    ["2026-12-25T12:55:00.000Z", true],
+    ["2026-12-25T12:02:00.000Z", true],
+    ["2026-12-25T12:07:00.000Z", true],
+    ["2026-12-25T12:12:00.000Z", true],
+    ["2026-12-25T12:17:00.000Z", true],
+    ["2026-12-25T12:22:00.000Z", true],
+    ["2026-12-25T12:10:00.000Z", false],
+    ["2026-12-25T12:25:00.000Z", false],
     ["2026-12-25T12:00:00.000Z", false],
     ["2026-12-25T12:30:00.000Z", false],
-  ] as const)("runs the historical OddsPapi importer on 15-minute release slot %s", (timestamp, expected) => {
+  ] as const)("runs the historical OddsPapi importer on a non-overlapping five-minute slot %s", (timestamp, expected) => {
     expect(isGlobalG3OddsPapiHistoryCronSlot(Date.parse(timestamp))).toBe(expected);
   });
 
-  it("rejects invalid timestamps for the 15-minute OddsPapi history slot", () => {
+  it("rejects invalid timestamps for the five-minute OddsPapi history slot", () => {
     expect(isGlobalG3OddsPapiHistoryCronSlot(0)).toBe(false);
     expect(isGlobalG3OddsPapiHistoryCronSlot(Number.NaN)).toBe(false);
   });
