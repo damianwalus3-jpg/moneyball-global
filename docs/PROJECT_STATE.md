@@ -1,3 +1,13 @@
+## Current corrected Olivier archive reference — 2026-12-31
+
+- The live Gumroad listing for the dedicated Asia & Africa opening/closing file is **$199**, not $499: 17,689 matches, seven leagues, through 2026-11-30, 832,079 opening/closing prices, five named books, UTC timestamps, 142 columns.
+- It contains one row per match and only opening/closing prices. Full every-price-move pre-match timestamps are custom data available on request, not part of this $199 file.
+- 142 G3 development fixtures are date-eligible by competition/end date (104 Botola Pro +38 Algeria). This is only an upper bound; bookmaker gaps and missing match prices must be checked. Botola 2 is not covered.
+- The public sample is 20 matches and its source CSV timestamps are formatted 2020-10-18 T11:35:00 Z; the parser correction normalizes this exact format.
+- The separate 90-competition All-in-One is $1,490. The separate World Football Master is $199 but contains OddsPortal average-closing prices without per-price UTC proof and is not G3-admissible.
+- Sources: https://sportsdataolivier.gumroad.com/l/gxvqou and https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats
+
+---
 ## Current verified update — PR #861–#863, multi-file archive import and final G3/G4/G6 audit (2026-12-31)
 
 - Main commit: `e98f3f91ad02197b294de83661c3a12d1776d8c5`.
@@ -24,12 +34,15 @@
 - G4 #397 / run `53021531015`: PASS. 5,278 fresh valid quote rows, 11 scheduled GLOBAL fixtures in the seven-day horizon, 67 bookmakers, 333 complete fixture/provider/bookmaker 1X2 triplets; 59 stale rows rejected. G4 is availability only, not profitability.
 - G6 #329 / run `53021530993`: `G6_BLOCKED`; zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24h. No financial or coupon lifecycle records should be fabricated.
 
-### Olivier archive source distinction
+### Olivier archive source — corrected live listing (checked 2026-12-31)
 
-- Dedicated timestamped Asia/Africa pack: USD 499, 17,329 matches in seven leagues through 2026-09-30; 31,454,431 UTC-timestamped prices, five named bookmakers and 37 snapshot books. Date-only overlap with G3 development: 53 Botola Pro +11 Algeria = at most 64 candidate fixtures (5.9% of 1,081), before exact fixture and bookmaker quote checks; Botola 2 is not covered.
-- Separate All-in-One: USD 1,490, 90 competitions through 2026-11-30; at most 142 date-eligible Botola Pro/Algeria targets. Separate World Football Master: USD 199, OddsPortal average-closing data without per-price UTC proof; it is not accepted for G3.
-- No sample request, vendor contact, purchase, owner-fixture disclosure or quote import has occurred. Full timestamped pack is about 375 MB; app accepts target-specific CSV parts only.
-
+- Current Gumroad listing: **USD 199**, 17,689 matches across seven leagues through **2026-11-30**, 832,079 opening/closing prices across five named bookmakers, 142 columns, one row per match. Each opening/closing price has its UTC recorded time. The standard file is not tick-by-tick and is not the custom every-price-move archive.
+- The public sample contains 20 matches in the same 142-column layout. Raw CSV timestamp values use the form 2020-10-18 T11:35:00 Z; the G3 CSV parser now normalizes those spaces before Date parsing and has a regression test.
+- G3 development date eligibility: 104 Botola Pro +38 Algeria = at most **142 candidate fixtures (13.1% of 1,081)** through the product end date. Botola 2 (111 targets) is not in the seven-league file. This is a date/competition upper bound, not verified match or bookmaker-specific complete 1X2 coverage.
+- Book coverage is time-dependent: Bet365 covers the whole period; Pinnacle starts Sep 2018 and has a documented Aug 22–Dec 7, 2023 gap; Unibet starts Apr 2017; Betsson starts Jul 2022; Betfair starts Nov 2023 and has an Oct 22, 2024–Sep 15, 2025 gap. The vendor notes that from late June to Aug 23, 2026, only Bet365 has prices; 218 matches have no odds at all.
+- Full every-price-move pre-match timestamped data and live odds are available on request only; those are not included in the $199 opening/closing download. A quote for custom data is not obtained.
+- The separate All-in-One is USD 1,490 and covers 90 competitions; do not merge its price or coverage assumptions with the $199 seven-league file. The separate World Football Master is USD 199, source-average OddsPortal closing prices without per-price UTC provenance; it remains inadmissible for G3.
+- The app imports one selected bookmaker at a time. Multi-file upload accepts up to 50 CSV files, each <=4 MB and <=5,000 rows. The product provides CSV/Excel files per competition; split owner-provided CSVs into bounded chunks. No purchase, vendor contact, sample request or import has occurred.
 ### Engineering progress
 
 - Stage 3 engineering readiness remains **70.83% (71% rounded)**; gap to 75%: **4.17 percentage points**.
