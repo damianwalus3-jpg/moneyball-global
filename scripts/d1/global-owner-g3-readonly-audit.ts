@@ -276,6 +276,82 @@ async function main(): Promise<void> {
   }
 
   const ownerId = userRows[0].id;
+  let oddsPapiImportProgress: Record<string, unknown> = { status: "unavailable" };
+  auditStage = "ODDSPAPI_IMPORT_PROGRESS";
+  try {
+    const [planRow, schedulerRow] = await Promise.all([
+      mainDb.prepare(
+        "SELECT last_id,status,imported_rows,expected_rows,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+      ).bind("oddspapi_g3_history_v3:" + ownerId).first<{
+        last_id: string | null;
+        status: string | null;
+        imported_rows: number | null;
+        expected_rows: number | null;
+        updated_at: string | null;
+      }>(),
+      mainDb.prepare(
+        "SELECT last_id,status,updated_at FROM moneyball_import_state WHERE dataset=? LIMIT 1",
+      ).bind("oddspapi_g3_scheduler_v1:" + ownerId).first<{
+        last_id: string | null;
+        status: string | null;
+        updated_at: string | null;
+      }>(),
+    ]);
+    const parseState = (raw: string | null): Record<string, unknown> => {
+      try {
+        const value: unknown = JSON.parse(String(raw ?? "{}"));
+        return value && typeof value === "object" && !Array.isArray(value)
+          ? value as Record<string, unknown>
+          : {};
+      } catch {
+        return {};
+      }
+    };
+    const plan = parseState(planRow?.last_id ?? null);
+    const planStats = plan["stats"] && typeof plan["stats"] === "object" && !Array.isArray(plan["stats"])
+      ? plan["stats"] as Record<string, unknown>
+      : {};
+    const scheduler = parseState(schedulerRow?.last_id ?? null);
+    oddsPapiImportProgress = {
+      status: String(planRow?.status ?? "not_started"),
+      phase: String(plan["phase"] ?? "not_started"),
+      plan_version: Number(plan["version"] ?? 0),
+      targets: Array.isArray(plan["targets"]) ? plan["targets"].length : 0,
+      development_targets_in_plan: Array.isArray(plan["targets"])
+        ? plan["targets"].filter(value => {
+            const item = value && typeof value === "object" && !Array.isArray(value)
+              ? value as Record<string, unknown>
+              : {};
+            const kickoff = Date.parse(String(item["kickoff_at"] ?? ""));
+            return Number.isFinite(kickoff) && kickoff < Date.parse("2026-10-27T23:59:59.999Z");
+          }).length
+        : 0,
+      discovery_windows_total: Array.isArray(plan["discovery_windows"]) ? plan["discovery_windows"].length : 0,
+      discovery_windows_queried: Number(planStats["discovery_windows_queried"] ?? 0),
+      provider_fixtures_seen: Number(planStats["provider_fixtures_seen"] ?? 0),
+      target_fixtures_matched: Number(planStats["target_fixtures_matched"] ?? 0),
+      ambiguous_targets: Number(planStats["ambiguous_targets"] ?? 0),
+      unmatched_targets: Number(planStats["unmatched_targets"] ?? 0),
+      historical_fixtures_total: Array.isArray(plan["fixtures"]) ? plan["fixtures"].length : 0,
+      historical_fixtures_queried: Number(planStats["historical_fixtures_queried"] ?? 0),
+      historical_odds_requests: Number(planStats["historical_odds_requests"] ?? 0),
+      fixtures_with_triplets: Number(planStats["fixtures_with_triplets"] ?? 0),
+      fixtures_without_triplets: Number(planStats["fixtures_without_triplets"] ?? 0),
+      quotes_saved: Number(planStats["quotes_saved"] ?? planRow?.imported_rows ?? 0),
+      provider_errors: Number(planStats["provider_errors"] ?? 0),
+      scheduler_status: String(schedulerRow?.status ?? "not_run"),
+      scheduler_action: String(scheduler["action"] ?? ""),
+      scheduler_phase: String(scheduler["phase"] ?? ""),
+      scheduler_reason: String(scheduler["reason"] ?? "").slice(0, 100),
+      resume_at: scheduler["resume_at"] ?? null,
+      scheduler_updated_at: schedulerRow?.updated_at ?? null,
+      updated_at: planRow?.updated_at ?? null,
+    };
+  } catch {
+    // Importer status is optional; never expose serialized owner plans or API keys.
+    oddsPapiImportProgress = { status: "unavailable" };
+  }
+
   let oddsRelayImportProgress: Record<string, unknown> = { status: "unavailable" };
   auditStage = "ODDSRELAY_IMPORT_PROGRESS";
   try {
@@ -663,6 +739,7 @@ async function main(): Promise<void> {
     shared_archive_history_read_error: archiveHistoryReadError,
     g3_eligible_owner_targets_for_market: g3TargetRows.length,
     tipsaudit_public_market_coverage: tipsAuditCoverage,
+    oddspapi_import_progress: oddsPapiImportProgress,
     oddsrelay_import_progress: oddsRelayImportProgress,
     g3_target_competition_coverage: g3TargetCompetitionCoverage,
     g3_temporal_coverage: g3TemporalCoverage,
