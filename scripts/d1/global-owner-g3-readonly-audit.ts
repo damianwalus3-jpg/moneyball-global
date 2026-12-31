@@ -317,15 +317,6 @@ async function main(): Promise<void> {
       phase: String(plan["phase"] ?? "not_started"),
       plan_version: Number(plan["version"] ?? 0),
       targets: Array.isArray(plan["targets"]) ? plan["targets"].length : 0,
-      development_targets_in_plan: Array.isArray(plan["targets"])
-        ? plan["targets"].filter(value => {
-            const item = value && typeof value === "object" && !Array.isArray(value)
-              ? value as Record<string, unknown>
-              : {};
-            const kickoff = Date.parse(String(item["kickoff_at"] ?? ""));
-            return Number.isFinite(kickoff) && kickoff < Date.parse("2026-10-27T23:59:59.999Z");
-          }).length
-        : 0,
       discovery_windows_total: Array.isArray(plan["discovery_windows"]) ? plan["discovery_windows"].length : 0,
       discovery_windows_queried: Number(planStats["discovery_windows_queried"] ?? 0),
       provider_fixtures_seen: Number(planStats["provider_fixtures_seen"] ?? 0),
