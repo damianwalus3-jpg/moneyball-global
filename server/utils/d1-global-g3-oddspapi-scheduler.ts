@@ -109,7 +109,7 @@ export async function saveGlobalG3SchedulerState(
   if (!result.success) throw new Error("GLOBAL_G3_SCHEDULER_STATE_SAVE_FAILED");
 }
 
-/** Keep the scheduled importer bounded: exactly one persisted API step per 30-minute slot. */
+/** Keep the historical importer bounded: one persisted API step per five-minute history slot. */
 export function isGlobalG3OddsPapiQuotaExhausted(value: unknown): boolean {
   const reason = String(value ?? "");
   return reason.includes("ODDSPAPI_REQUEST_COUNT_EXCEEDS_LIMIT") ||
