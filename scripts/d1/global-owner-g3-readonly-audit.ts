@@ -235,6 +235,7 @@ function sanitizedReport(report: ReturnType<typeof buildGlobalOwnerG3Report>) {
     temperature_ece_shadow: report.temperature_ece_shadow,
     recency_parameter_shadow: report.recency_parameter_shadow,
     market_blend_shadow: report.market_blend_shadow,
+    dixon_coles_temperature_shadow: report.dixon_coles_temperature_shadow,
     market_implied_comparison: report.market_implied_comparison,
     policy: report.policy,
     source_rows_truncated: report.source_rows_truncated,

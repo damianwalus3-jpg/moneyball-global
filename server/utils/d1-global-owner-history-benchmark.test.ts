@@ -4,6 +4,7 @@ import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerG3MarketBlendShadowReport,
+  buildGlobalOwnerG3DixonColesTemperatureShadowReport,
   buildGlobalOwnerG3TemperatureShadowReport,
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerHistoryPageQuery,
@@ -2092,6 +2093,64 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(original.recency_parameter_shadow.holdout_used_for_selection).toBe(false);
     expect(original.recency_parameter_shadow.validation_used_for_selection).toBe(false);
     expect(original.recency_parameter_shadow.applied_to_live_scan).toBe(false);
+  });
+
+  it("selects Dixon-Coles and 1X2 temperature from development outcomes only", () => {
+    const teams = Array.from({ length: 12 }, (_, index) =>
+      "DC Team " + String.fromCharCode(65 + index) + " United"
+    );
+    const rows = Array.from({ length: 150 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      return row(
+        "dc-temperature-shadow-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 5 === 0 ? 0 : index % 4 === 0 ? 1 : 2,
+        index % 3 === 0 ? 1 : 0,
+      );
+    });
+    const devEnd = 90;
+    const validationEnd = 120;
+    const recencyShadow = {
+      selected_options: {
+        recency_half_life_days: 180,
+        venue_shrinkage_matches: 8,
+      },
+    } as unknown as Parameters<typeof buildGlobalOwnerG3DixonColesTemperatureShadowReport>[4];
+
+    const original = buildGlobalOwnerG3DixonColesTemperatureShadowReport(
+      rows.slice(0, devEnd),
+      rows.slice(devEnd, validationEnd),
+      rows.slice(validationEnd),
+      rows,
+      recencyShadow,
+    );
+    const changedFuture = rows.map((item, index) => index < devEnd
+      ? item
+      : { ...item, home_score: item.away_score, away_score: item.home_score });
+    const changed = buildGlobalOwnerG3DixonColesTemperatureShadowReport(
+      changedFuture.slice(0, devEnd),
+      changedFuture.slice(devEnd, validationEnd),
+      changedFuture.slice(validationEnd),
+      changedFuture,
+      recencyShadow,
+    );
+
+    expect(original.status).toBe("COMPLETE");
+    expect(original.candidate_count).toBe(25);
+    expect(original.selected_options).not.toBeNull();
+    expect(original.development_selection_metrics?.sample).toBeGreaterThanOrEqual(30);
+    expect(original.selected_options).toEqual(changed.selected_options);
+    expect(original.validation.sample).toBeGreaterThanOrEqual(24);
+    expect(original.untouched_holdout.sample).toBeGreaterThanOrEqual(24);
+    expect(original.holdout_used_for_selection).toBe(false);
+    expect(original.validation_used_for_selection).toBe(false);
+    expect(original.market_used_for_selection).toBe(false);
+    expect(original.applied_to_live_scan).toBe(false);
   });
 
   it("reports owner market coverage on chronological validation and untouched holdout", () => {
