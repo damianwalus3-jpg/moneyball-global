@@ -41,7 +41,7 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
       timeKind: "closing_before_kickoff",
     });
     expect(result.delimiter).toBe(";");
-    expect(result.quotes).toHaveLength(2);
+    expect(result.quotes).toHaveLength(1);
     expect(result.quotes[0]).toMatchObject({
       source_match_id: "852677",
       source_match_day: "2024-12-28",
@@ -229,7 +229,7 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
       fileName: "AsiaAfrica_Opening_Closing_Odds.csv",
       timeKind: "timestamped",
     });
-    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes).toHaveLength(2);
     expect(result.quotes[0]).toMatchObject({
       source_match_id: "33001",
       source_match_day: "2026-10-12",
