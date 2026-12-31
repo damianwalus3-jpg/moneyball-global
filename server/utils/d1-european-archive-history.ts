@@ -621,7 +621,9 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
       payload.push({
         fixture_id: target.fixture_id,
         country: plan.countries[0]!,
-        competition: validString(target.competition),
+        // GLOBAL production history is exact-country + exact-competition.
+        // EUROPA intentionally keeps its existing cross-competition history.
+        competition: includeGlobalPublicResults ? validString(target.competition) : null,
         kickoff_at: new Date(cutoff).toISOString(),
         search_entries: plan.search_entries,
       });
