@@ -639,9 +639,9 @@ export async function runGlobalG3HistoryAction(
     let monthlyQuotaSnapshotAt = new Date();
     if (plan.phase === "discover") {
       // /fixtures consumes the 250/month free-plan request budget. Discover
-      // one targeted under-ten-day window per half-hour Cron slot. The quota
-      // reservation below remains the hard monthly guard. /historical-odds
-      // itself is unmetered and is imported in its own bounded stage.
+      // a bounded batch of targeted under-ten-day windows per half-hour slot;
+      // each request remains individually reserved against the 80-call G3 pool.
+      // /historical-odds itself is unmetered and is imported in its own stage.
       const lastDiscoveryAt = plan.updated_at;
       if (
         plan.stats.discovery_windows_queried > 0 &&
@@ -651,7 +651,7 @@ export async function runGlobalG3HistoryAction(
           ok: true,
           ...publicProgress(plan, stored.status, true),
           next_discovery_at: getNextGlobalG3DiscoveryAt(lastDiscoveryAt),
-          note: "Następne okno terminarza zostanie wyszukane w najbliższym bezpiecznym slocie co 30 minut.",
+          note: "Następna partia okien terminarza zostanie wyszukana w najbliższym bezpiecznym slocie co 30 minut.",
         });
       }
       const accountPayload = await fetchOddsPapi("/account", apiKey);
