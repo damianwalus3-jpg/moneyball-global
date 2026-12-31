@@ -2,6 +2,7 @@ import {
   calculatePoissonPicks,
   summarizeTeamForm,
   type HistoricalMatchRow,
+  type PoissonModelOptions,
 } from "./d1-prediction-engine";
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "./d1-global-beta-analysis";
 import { mergeEuropeanArchiveHistory, readD1EuropeanArchiveHistoryPerTarget, type EuropeanArchiveHistoryTargetWithFixtureId } from "./d1-european-archive-history";
@@ -1648,6 +1649,9 @@ function evaluate(
   targets: HistoricalMatchRow[],
   history: HistoricalMatchRow[],
   marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
+  modelOptions: Pick<PoissonModelOptions, "recency_half_life_days" | "venue_shrinkage_matches"> = {
+    recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
+  },
 ): ForecastRow[] {
   const output: ForecastRow[] = [];
   for (const target of targets) {
@@ -1666,9 +1670,8 @@ function evaluate(
     );
     if (home.matches < 4 || away.matches < 4) continue;
 
-    const picks = calculatePoissonPicks(home, away, {
-      recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
-    }).filter((pick) => pick.market === "1X2");
+    const picks = calculatePoissonPicks(home, away, modelOptions)
+      .filter((pick) => pick.market === "1X2");
     const find = (selection: "1" | "X" | "2") =>
       picks.find((pick) => pick.selection === selection)?.probability;
     const p1 = find("1");
