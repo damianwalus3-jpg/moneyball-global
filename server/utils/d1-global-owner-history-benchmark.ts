@@ -1644,17 +1644,143 @@ export function splitGlobalOwnerHistoryChronologically<T>(rows: T[]): { developm
   };
 }
 
+
+const GLOBAL_OWNER_G3_MINIMUM_RESULT_AVAILABILITY_DELAY_MS = 3 * 60 * 60 * 1000;
+const GLOBAL_OWNER_G3_ELO_BLEND_WEIGHTS = [0, 0.1, 0.2, 0.3] as const;
+
+interface GlobalOwnerG3EloHistoryRow {
+  id: string;
+  kickoff_ms: number;
+  home_key: string;
+  away_key: string;
+  home_score: number;
+  away_score: number;
+}
+
+interface GlobalOwnerG3EloTarget {
+  id: string;
+  kickoff_ms: number;
+  home_key: string;
+  away_key: string;
+}
+
+interface GlobalOwnerG3EloRating {
+  rating: number;
+  appearances: number;
+}
+
+/**
+ * Calculate each target's chronological Elo expectation once for the complete
+ * exact country + competition scope. Historical results enter the rating only
+ * after the same three-hour result-availability delay used by summarizeTeamForm.
+ *
+ * Targets are processed in kickoff order and each historical league row is
+ * consumed at most once per competition. This avoids the repeated full-history
+ * Elo reconstruction that caused the earlier G3 experiment to time out.
+ */
+function buildGlobalOwnerG3EloExpectations(
+  targets: HistoricalMatchRow[],
+  history: HistoricalMatchRow[],
+): Map<string, number> {
+  const historyByScope = new Map<string, GlobalOwnerG3EloHistoryRow[]>();
+  const seenHistoryIds = new Set<string>();
+  for (const row of history) {
+    const id = String(row.id ?? "").trim();
+    const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
+    const country = normalized(row.country);
+    const competition = normalized(row.competition);
+    const homeScore = row.home_score;
+    const awayScore = row.away_score;
+    if (!id || !Number.isFinite(kickoffMs) || !country || !competition ||
+        homeScore == null || awayScore == null ||
+        !Number.isSafeInteger(homeScore) || homeScore < 0 ||
+        !Number.isSafeInteger(awayScore) || awayScore < 0) continue;
+    const homeKey = normalizeTeamName(String(row.home_team ?? ""));
+    const awayKey = normalizeTeamName(String(row.away_team ?? ""));
+    if (!homeKey || !awayKey || homeKey === awayKey) continue;
+    const scopeKey = country + "\u0000" + competition;
+    const historyIdKey = scopeKey + "\u0000" + id;
+    if (seenHistoryIds.has(historyIdKey)) continue;
+    seenHistoryIds.add(historyIdKey);
+    const rows = historyByScope.get(scopeKey) ?? [];
+    rows.push({ id, kickoff_ms: kickoffMs, home_key: homeKey, away_key: awayKey, home_score: homeScore, away_score: awayScore });
+    historyByScope.set(scopeKey, rows);
+  }
+  for (const rows of historyByScope.values()) {
+    rows.sort((left, right) => left.kickoff_ms - right.kickoff_ms || left.id.localeCompare(right.id));
+  }
+
+  const targetsByScope = new Map<string, Array<GlobalOwnerG3EloTarget & { order_id: string }>>();
+  for (const target of targets) {
+    const id = String(target.id ?? "").trim();
+    const kickoffMs = Date.parse(String(target.kickoff_at ?? ""));
+    const country = normalized(target.country);
+    const competition = normalized(target.competition);
+    const homeKey = normalizeTeamName(String(target.home_team ?? ""));
+    const awayKey = normalizeTeamName(String(target.away_team ?? ""));
+    if (!id || !Number.isFinite(kickoffMs) || !country || !competition ||
+        !homeKey || !awayKey || homeKey === awayKey) continue;
+    const scopeKey = country + "\u0000" + competition;
+    const scopedTargets = targetsByScope.get(scopeKey) ?? [];
+    scopedTargets.push({ id, kickoff_ms: kickoffMs, home_key: homeKey, away_key: awayKey, order_id: id });
+    targetsByScope.set(scopeKey, scopedTargets);
+  }
+
+  const expectations = new Map<string, number>();
+  for (const [scopeKey, scopedTargets] of targetsByScope) {
+    const leagueRows = historyByScope.get(scopeKey) ?? [];
+    if (!leagueRows.length) continue;
+    scopedTargets.sort((left, right) => left.kickoff_ms - right.kickoff_ms || left.order_id.localeCompare(right.order_id));
+    const ratings = new Map<string, GlobalOwnerG3EloRating>();
+    const getRating = (teamKey: string): GlobalOwnerG3EloRating => {
+      const current = ratings.get(teamKey);
+      if (current) return current;
+      const created = { rating: 1500, appearances: 0 };
+      ratings.set(teamKey, created);
+      return created;
+    };
+    let historyIndex = 0;
+    for (const target of scopedTargets) {
+      // A score is not assumed to be available until three hours after kickoff.
+      const availabilityCutoff = target.kickoff_ms - GLOBAL_OWNER_G3_MINIMUM_RESULT_AVAILABILITY_DELAY_MS;
+      while (historyIndex < leagueRows.length && leagueRows[historyIndex]!.kickoff_ms < availabilityCutoff) {
+        const match = leagueRows[historyIndex++]!;
+        const home = getRating(match.home_key);
+        const away = getRating(match.away_key);
+        const expectedHome = 1 / (1 + Math.pow(10, -((home.rating + 60 - away.rating) / 400)));
+        const actualHome = match.home_score > match.away_score ? 1 :
+          match.home_score === match.away_score ? 0.5 : 0;
+        const change = 20 * (actualHome - expectedHome);
+        home.rating += change;
+        away.rating -= change;
+        home.appearances++;
+        away.appearances++;
+      }
+      const home = ratings.get(target.home_key);
+      const away = ratings.get(target.away_key);
+      if (!home || !away || home.appearances < 4 || away.appearances < 4) continue;
+      const expectation = 1 / (1 + Math.pow(10, -((home.rating + 60 - away.rating) / 400)));
+      if (Number.isFinite(expectation) && expectation > 0 && expectation < 1) {
+        expectations.set(target.id, expectation);
+      }
+    }
+  }
+  return expectations;
+}
+
 interface PreparedGlobalOwnerG3Target {
   target_id: string;
   actual: "1" | "X" | "2";
   home: ReturnType<typeof summarizeTeamForm>;
   away: ReturnType<typeof summarizeTeamForm>;
   baseline: [number, number, number];
+  elo_home_expectation: number | null;
 }
 
 function prepareGlobalOwnerG3Targets(
   targets: HistoricalMatchRow[],
   history: HistoricalMatchRow[],
+  eloExpectationsByTargetId: ReadonlyMap<string, number> = new Map(),
 ): PreparedGlobalOwnerG3Target[] {
   const prepared: PreparedGlobalOwnerG3Target[] = [];
   for (const target of targets) {
@@ -1682,6 +1808,7 @@ function prepareGlobalOwnerG3Targets(
       home,
       away,
       baseline,
+      elo_home_expectation: eloExpectationsByTargetId.get(String(target.id ?? "")) ?? null,
     });
   }
   return prepared;
@@ -1692,12 +1819,15 @@ function evaluatePreparedGlobalOwnerG3Targets(
   marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]>,
   modelOptions: Pick<
     PoissonModelOptions,
-    "recency_half_life_days" | "venue_shrinkage_matches" | "dixon_coles_rho" | "probability_temperature"
+    "recency_half_life_days" | "venue_shrinkage_matches" | "dixon_coles_rho" | "probability_temperature" | "elo_blend_weight"
   >,
 ): ForecastRow[] {
   const output: ForecastRow[] = [];
   for (const target of prepared) {
-    const picks = calculatePoissonPicks(target.home, target.away, modelOptions)
+    const targetModelOptions = target.elo_home_expectation == null || (modelOptions.elo_blend_weight ?? 0) <= 0
+      ? modelOptions
+      : { ...modelOptions, elo_home_expectation: target.elo_home_expectation };
+    const picks = calculatePoissonPicks(target.home, target.away, targetModelOptions)
       .filter((pick) => pick.market === "1X2");
     const find = (selection: "1" | "X" | "2") =>
       picks.find((pick) => pick.selection === selection)?.probability;
@@ -2247,6 +2377,163 @@ export function buildGlobalOwnerG3DixonColesTemperatureShadowReport(
   };
 }
 
+
+export interface GlobalOwnerG3EloBlendShadowReport {
+  status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT";
+  selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER";
+  candidate_count: number;
+  selected_elo_blend_weight: number | null;
+  development_selection_metrics: GlobalOwnerG3Metrics | null;
+  candidates: Array<{
+    elo_blend_weight: number;
+    development: GlobalOwnerG3Metrics;
+    development_elo_coverage: number;
+  }>;
+  development: GlobalOwnerG3Metrics;
+  validation: GlobalOwnerG3Metrics;
+  untouched_holdout: GlobalOwnerG3Metrics;
+  validation_model_same_market_sample: GlobalOwnerG3Metrics;
+  validation_market: GlobalOwnerG3Metrics;
+  untouched_holdout_model_same_market_sample: GlobalOwnerG3Metrics;
+  untouched_holdout_market: GlobalOwnerG3Metrics;
+  validation_elo_coverage: number;
+  untouched_holdout_elo_coverage: number;
+  selected_candidate_meets_unchanged_model_and_market_rules: boolean;
+  validation_used_for_selection: false;
+  untouched_holdout_used_for_selection: false;
+  applied_to_live_scan: false;
+}
+
+/**
+ * Diagnostic-only Elo blend challenger. The chronological Elo state is built
+ * once per exact competition and each target; candidate weights reuse those
+ * precomputed expectations. Only development outcomes select the weight.
+ * Validation and untouched holdout are evaluated after the weight is frozen.
+ */
+export function buildGlobalOwnerG3EloBlendShadowReport(
+  developmentTargets: HistoricalMatchRow[],
+  validationTargets: HistoricalMatchRow[],
+  holdoutTargets: HistoricalMatchRow[],
+  history: HistoricalMatchRow[],
+  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
+): GlobalOwnerG3EloBlendShadowReport {
+  const allTargets = [...developmentTargets, ...validationTargets, ...holdoutTargets];
+  const eloExpectations = buildGlobalOwnerG3EloExpectations(allTargets, history);
+  const developmentPrepared = prepareGlobalOwnerG3Targets(developmentTargets, history, eloExpectations);
+  const validationPrepared = prepareGlobalOwnerG3Targets(validationTargets, history, eloExpectations);
+  const holdoutPrepared = prepareGlobalOwnerG3Targets(holdoutTargets, history, eloExpectations);
+  const baseOptions = { recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS };
+  const candidates = GLOBAL_OWNER_G3_ELO_BLEND_WEIGHTS.map(eloBlendWeight => {
+    const rows = evaluatePreparedGlobalOwnerG3Targets(
+      developmentPrepared,
+      new Map(),
+      { ...baseOptions, elo_blend_weight: eloBlendWeight },
+    );
+    return {
+      eloBlendWeight,
+      rows,
+      metrics: calculateMetrics(rows, "model"),
+      eloCoverage: developmentPrepared.filter(target => target.elo_home_expectation != null).length,
+    };
+  });
+  const comparable = candidates.filter(candidate =>
+    candidate.metrics.log_loss != null && candidate.metrics.brier_score != null
+  );
+  comparable.sort((left, right) =>
+    (left.metrics.log_loss! - right.metrics.log_loss!) ||
+    (left.metrics.brier_score! - right.metrics.brier_score!) ||
+    (left.eloBlendWeight - right.eloBlendWeight)
+  );
+  const selected = developmentPrepared.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS
+    ? comparable[0]
+    : undefined;
+  const selectedWeight = selected?.eloBlendWeight ?? 0;
+  const selectedOptions = { ...baseOptions, elo_blend_weight: selectedWeight };
+  const validationRows = evaluatePreparedGlobalOwnerG3Targets(
+    validationPrepared,
+    marketProbabilitiesByFixture,
+    selectedOptions,
+  );
+  const holdoutRows = evaluatePreparedGlobalOwnerG3Targets(
+    holdoutPrepared,
+    marketProbabilitiesByFixture,
+    selectedOptions,
+  );
+  const selectedDevelopmentRows = selected?.rows ?? evaluatePreparedGlobalOwnerG3Targets(
+    developmentPrepared,
+    new Map(),
+    baseOptions,
+  );
+  const validationMarketRows = validationRows.filter(row => row.market !== null);
+  const holdoutMarketRows = holdoutRows.filter(row => row.market !== null);
+  const validationModelSameSample = calculateMetrics(validationMarketRows, "model");
+  const validationMarket = calculateMetrics(validationMarketRows, "market");
+  const holdoutModelSameSample = calculateMetrics(holdoutMarketRows, "model");
+  const holdoutMarket = calculateMetrics(holdoutMarketRows, "market");
+  const validationMetrics = calculateMetrics(validationRows, "model");
+  const holdoutMetrics = calculateMetrics(holdoutRows, "model");
+  const validationBaseline = calculateMetrics(validationRows, "baseline");
+  const holdoutBaseline = calculateMetrics(holdoutRows, "baseline");
+  const enoughSamples = validationMetrics.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    holdoutMetrics.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    validationMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    holdoutMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
+  const selectedCandidateMeetsRules = Boolean(
+    enoughSamples &&
+    validationMetrics.brier_score != null && validationBaseline.brier_score != null &&
+    holdoutMetrics.brier_score != null && holdoutBaseline.brier_score != null &&
+    validationMetrics.log_loss != null && validationBaseline.log_loss != null &&
+    holdoutMetrics.log_loss != null && holdoutBaseline.log_loss != null &&
+    validationMetrics.top_label_ece != null && validationBaseline.top_label_ece != null &&
+    holdoutMetrics.top_label_ece != null && holdoutBaseline.top_label_ece != null &&
+    validationMetrics.brier_score <= validationBaseline.brier_score + 0.01 &&
+    holdoutMetrics.brier_score <= holdoutBaseline.brier_score + 0.01 &&
+    validationMetrics.log_loss <= validationBaseline.log_loss + 0.02 &&
+    holdoutMetrics.log_loss <= holdoutBaseline.log_loss + 0.02 &&
+    validationMetrics.top_label_ece <= validationBaseline.top_label_ece + 0.03 &&
+    holdoutMetrics.top_label_ece <= holdoutBaseline.top_label_ece + 0.03 &&
+    validationModelSameSample.brier_score != null && validationMarket.brier_score != null &&
+    holdoutModelSameSample.brier_score != null && holdoutMarket.brier_score != null &&
+    validationModelSameSample.log_loss != null && validationMarket.log_loss != null &&
+    holdoutModelSameSample.log_loss != null && holdoutMarket.log_loss != null &&
+    validationModelSameSample.top_label_ece != null && validationMarket.top_label_ece != null &&
+    holdoutModelSameSample.top_label_ece != null && holdoutMarket.top_label_ece != null &&
+    validationModelSameSample.sample === validationMarket.sample &&
+    holdoutModelSameSample.sample === holdoutMarket.sample &&
+    validationModelSameSample.brier_score <= validationMarket.brier_score + 0.01 &&
+    holdoutModelSameSample.brier_score <= holdoutMarket.brier_score + 0.01 &&
+    validationModelSameSample.log_loss <= validationMarket.log_loss + 0.02 &&
+    holdoutModelSameSample.log_loss <= holdoutMarket.log_loss + 0.02 &&
+    validationModelSameSample.top_label_ece <= validationMarket.top_label_ece + 0.03 &&
+    holdoutModelSameSample.top_label_ece <= holdoutMarket.top_label_ece + 0.03
+  );
+  return {
+    status: selected ? "COMPLETE" : "INSUFFICIENT_DEVELOPMENT",
+    selection_method: "MIN_DEVELOPMENT_LOG_LOSS_THEN_BRIER",
+    candidate_count: candidates.length,
+    selected_elo_blend_weight: selected?.eloBlendWeight ?? null,
+    development_selection_metrics: selected?.metrics ?? null,
+    candidates: candidates.map(candidate => ({
+      elo_blend_weight: candidate.eloBlendWeight,
+      development: candidate.metrics,
+      development_elo_coverage: candidate.eloCoverage,
+    })),
+    development: calculateMetrics(selectedDevelopmentRows, "model"),
+    validation: validationMetrics,
+    untouched_holdout: holdoutMetrics,
+    validation_model_same_market_sample: validationModelSameSample,
+    validation_market: validationMarket,
+    untouched_holdout_model_same_market_sample: holdoutModelSameSample,
+    untouched_holdout_market: holdoutMarket,
+    validation_elo_coverage: validationPrepared.filter(target => target.elo_home_expectation != null).length,
+    untouched_holdout_elo_coverage: holdoutPrepared.filter(target => target.elo_home_expectation != null).length,
+    selected_candidate_meets_unchanged_model_and_market_rules: selectedCandidateMeetsRules,
+    validation_used_for_selection: false,
+    untouched_holdout_used_for_selection: false,
+    applied_to_live_scan: false,
+  };
+}
+
 export interface GlobalOwnerG3Report {
   gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
@@ -2259,6 +2546,7 @@ export interface GlobalOwnerG3Report {
   recency_parameter_shadow: GlobalOwnerG3RecencyParameterShadowReport;
   market_blend_shadow: GlobalOwnerG3MarketBlendShadowReport;
   dixon_coles_temperature_shadow: GlobalOwnerG3DixonColesTemperatureShadowReport;
+  elo_blend_shadow: GlobalOwnerG3EloBlendShadowReport;
   market_implied_comparison: {
     status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
     sample: number;
@@ -2430,6 +2718,13 @@ export function buildGlobalOwnerG3Report(
     recencyParameterShadow,
     marketProbabilitiesByFixture,
   );
+  const eloBlendShadow = buildGlobalOwnerG3EloBlendShadowReport(
+    chronological.development,
+    chronological.validation,
+    chronological.holdout,
+    modelHistory,
+    marketProbabilitiesByFixture,
+  );
   const marketBlendShadow = buildGlobalOwnerG3MarketBlendShadowReport(
     development,
     validation,
@@ -2517,6 +2812,7 @@ export function buildGlobalOwnerG3Report(
     recency_parameter_shadow: recencyParameterShadow,
     market_blend_shadow: marketBlendShadow,
     dixon_coles_temperature_shadow: dixonColesTemperatureShadow,
+    elo_blend_shadow: eloBlendShadow,
     market_implied_comparison: {
       status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
       sample: marketComparisonSample,

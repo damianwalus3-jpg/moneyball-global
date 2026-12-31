@@ -5,6 +5,7 @@ import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerG3MarketBlendShadowReport,
   buildGlobalOwnerG3DixonColesTemperatureShadowReport,
+  buildGlobalOwnerG3EloBlendShadowReport,
   buildGlobalOwnerG3TemperatureShadowReport,
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerHistoryPageQuery,
@@ -2150,6 +2151,76 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(original.holdout_used_for_selection).toBe(false);
     expect(original.validation_used_for_selection).toBe(false);
     expect(original.market_used_for_selection).toBe(false);
+    expect(original.applied_to_live_scan).toBe(false);
+  });
+
+  it("selects GLOBAL Elo blend weight from development only and reuses chronological snapshots", () => {
+    const teams = Array.from({ length: 12 }, (_, index) =>
+      "Elo Research Team " + String.fromCharCode(65 + index) + " United"
+    );
+    const rows = Array.from({ length: 150 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      return row(
+        "elo-blend-shadow-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 5 === 0 ? 0 : index % 4 === 0 ? 1 : 2,
+        index % 3 === 0 ? 1 : 0,
+      );
+    });
+    const devEnd = 90;
+    const validationEnd = 120;
+    const original = buildGlobalOwnerG3EloBlendShadowReport(
+      rows.slice(0, devEnd),
+      rows.slice(devEnd, validationEnd),
+      rows.slice(validationEnd),
+      rows,
+    );
+    const changedFuture = rows.map((item, index) => index < devEnd
+      ? item
+      : { ...item, home_score: item.away_score, away_score: item.home_score });
+    const changed = buildGlobalOwnerG3EloBlendShadowReport(
+      changedFuture.slice(0, devEnd),
+      changedFuture.slice(devEnd, validationEnd),
+      changedFuture.slice(validationEnd),
+      changedFuture,
+    );
+    const nullScoreHistory = [
+      ...rows,
+      {
+        ...rows[0]!,
+        id: "elo-null-score-must-not-be-a-goalless-draw",
+        kickoff_at: "2023-12-31T12:00:00.000Z",
+        home_score: null,
+        away_score: null,
+      },
+    ];
+    const withNullScore = buildGlobalOwnerG3EloBlendShadowReport(
+      rows.slice(0, devEnd),
+      rows.slice(devEnd, validationEnd),
+      rows.slice(validationEnd),
+      nullScoreHistory,
+    );
+
+    expect(original.status).toBe("COMPLETE");
+    expect(original.candidate_count).toBe(4);
+    expect(original.selected_elo_blend_weight).not.toBeNull();
+    expect(original.development_selection_metrics?.sample).toBeGreaterThanOrEqual(30);
+    expect(original.selected_elo_blend_weight).toBe(changed.selected_elo_blend_weight);
+    expect(original.selected_elo_blend_weight).toBe(withNullScore.selected_elo_blend_weight);
+    expect(original.candidates.map(item => item.development))
+      .toEqual(changed.candidates.map(item => item.development));
+    expect(original.candidates.map(item => item.development))
+      .toEqual(withNullScore.candidates.map(item => item.development));
+    expect(original.validation.sample).toBeGreaterThanOrEqual(24);
+    expect(original.untouched_holdout.sample).toBeGreaterThanOrEqual(24);
+    expect(original.candidates.some(item => item.development_elo_coverage >= 30)).toBe(true);
+    expect(original.validation_used_for_selection).toBe(false);
+    expect(original.untouched_holdout_used_for_selection).toBe(false);
     expect(original.applied_to_live_scan).toBe(false);
   });
 
