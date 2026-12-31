@@ -107,12 +107,19 @@ export default definePlugin((nitroApp) => {
           scheduleGlobalG3ApiFootballHistory(event);
         }
 
-        // OddsPapi historical calls are free but rate-limited to one call per
-        // three seconds. Run one bounded 18-fixture step every 15 minutes,
-        // separately from the half-hour live-odds refresh and after result sync.
-        if (isGlobalG3OddsPapiHistoryCronSlot(event.controller.scheduledTime)) {
+      }
+
+      // OddsPapi historical calls are free but rate-limited to one call per
+      // three seconds. Run one bounded 18-fixture step every five minutes.
+      // These UTC minute slots deliberately avoid the 15-minute archive release
+      // jobs above and the half-hour live-odds refresh below.
+      if (isGlobalG3OddsPapiHistoryCronSlot(event.controller.scheduledTime)) {
+        try {
           const oddsPapiProgress = await runD1ScheduledGlobalG3OddsPapiStep(event.env);
           console.log("[moneyball-global-g3-oddspapi-scheduled]", JSON.stringify(oddsPapiProgress));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "GLOBAL_G3_ODDSPAPI_SCHEDULED_FAILED";
+          console.error("[moneyball-global-g3-oddspapi-scheduled] failed", reason.slice(0, 180));
         }
       }
       return;
