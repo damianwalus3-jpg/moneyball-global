@@ -74,6 +74,8 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
     expect(getGlobalG3ScheduledRetryAt("ODDSPAPI_HISTORICAL_HTTP_503: unavailable", now))
       .toBe("2026-12-31T12:05:00.000Z");
     expect(getGlobalG3ScheduledRetryAt("ODDSPAPI_PAID_PLAN_NOT_ALLOWED", now)).toBeNull();
+    expect(getGlobalG3ScheduledRetryAt("TypeError: fetch failed", now))
+      .toBe("2026-12-31T12:05:00.000Z");
   });
 
   it("defers transient retries only until their persisted resume time", () => {
