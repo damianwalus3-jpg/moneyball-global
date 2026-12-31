@@ -1049,11 +1049,16 @@ function Mecze(){
 
 function configureOlivierArchive(
   bookmaker:string,
-  sourceUrl="https://sportsdataolivier.gumroad.com/l/gxvqou",
+  sourceUrl?:string,
 ){
+  const nextSourceUrl=sourceUrl??(
+    g3CsvProvider==="Olivier Sports Data"&&g3CsvSourceUrl
+      ?g3CsvSourceUrl
+      :"https://sportsdataolivier.gumroad.com/l/gxvqou"
+  );
   setG3CsvProvider("Olivier Sports Data");
   setG3CsvBookmaker(bookmaker);
-  setG3CsvSourceUrl("https://sportsdataolivier.gumroad.com/l/gxvqou");
+  setG3CsvSourceUrl(nextSourceUrl);
   setG3CsvSourceCountry("");
   setG3CsvSourceCompetition("");
   setG3CsvTimeKind("timestamped");
