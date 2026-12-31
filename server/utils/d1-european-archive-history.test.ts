@@ -549,7 +549,7 @@ describe("shared European archive history integration", () => {
     ]);
   });
 
-  it("classifies D1 resource-window overloads without exposing target fixture IDs or retrying", async () => {
+  it("retries bounded D1 resource-window overloads and still fails closed without exposing target IDs", async () => {
     let batchCalls = 0;
     const db = {
       prepare(sql: string) {
@@ -581,7 +581,39 @@ describe("shared European archive history integration", () => {
     expect(failure).toBe("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:D1_RESOURCE_LIMIT");
     expect(failure).not.toContain("201");
     expect(failure).not.toContain("202");
-    expect(batchCalls).toBe(1);
+    expect(batchCalls).toBe(3);
+  });
+
+  it("retries a transient shared GLOBAL archive batch once and accepts complete results", async () => {
+    let batchCalls = 0;
+    const db = {
+      prepare(sql: string) {
+        return {
+          sql,
+          values: [] as unknown[],
+          bind(...values: unknown[]) {
+            this.values = values;
+            return this;
+          },
+        };
+      },
+      async batch(input: Array<{ sql: string; values: unknown[] }>) {
+        batchCalls += 1;
+        if (batchCalls === 1) throw new Error("D1_ERROR: transient internal query failure");
+        return input.map(() => ({ success: true, results: [] }));
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const history = await readD1EuropeanArchiveHistoryPerTarget(db, [{
+      fixture_id: 301,
+      country: "England",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+    }], 20, 17, "GLOBAL_ARCHIVE");
+
+    expect(batchCalls).toBe(2);
+    expect(history.get(301)).toEqual([]);
   });
   it("falls back to small indexed per-target reads when the broad EUROPE archive query hits the D1 10-second resource window", async () => {
     const submitted: Array<{ sql: string; values: unknown[] }> = [];
