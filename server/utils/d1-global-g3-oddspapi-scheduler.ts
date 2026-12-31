@@ -31,13 +31,16 @@ export function isGlobalG3ImportCronSlot(scheduledTime: number): boolean {
 }
 
 /**
- * Run the unmetered historical-odds backfill on the existing 15-minute
- * result-release slots (10/25/40/55 UTC). One step is capped at 18 calls
- * with a 3.2-second per-key delay, so the import finishes before the next slot.
+ * Run the unmetered historical-odds backfill every five minutes on UTC
+ * minute slots 2,7,12,... . The 15-minute result/archive jobs use minute 10
+ * modulo 15, so these slots do not overlap. One step is capped at 18 calls
+ * with a 3.2-second per-key delay (~55 seconds), safely below the five-minute
+ * interval and the 15-minute Cron wall-time limit.
  */
 export function isGlobalG3OddsPapiHistoryCronSlot(scheduledTime: number): boolean {
   if (!Number.isSafeInteger(scheduledTime) || scheduledTime <= 0) return false;
-  return new Date(scheduledTime).getUTCMinutes() % 15 === 10;
+  const minute = new Date(scheduledTime).getUTCMinutes();
+  return minute % 5 === 2;
 }
 
 const SCHEDULER_STATE_PREFIX = "oddspapi_g3_scheduler_v1:";
