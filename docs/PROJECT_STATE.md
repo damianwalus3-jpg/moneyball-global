@@ -1,3 +1,37 @@
+## Current verified update — PR #843: G3 Dixon–Coles shadow and post-deploy audit (2026-12-31)
+
+### Merged and deployed
+- PR #843 merged into main: https://github.com/damianwalus3-jpg/moneyball-global/pull/843.
+- Merge commit: `e2fed0bad0da8f3a224167bc32ba770fd4fefbe9`.
+- Branch CI #4734 and post-merge Main CI #4735: SUCCESS.
+- Cloudflare production deploy #2090: SUCCESS.
+- The shadow is diagnostic-only; it preserves exact country/competition scope and availability-aware last-17 form history. It does not alter live model output or coupon rules.
+
+### Latest owner G3 audit
+- Owner G3 read-only audit #99: SUCCESS; generated 2026-12-31 13:04:18 UTC.
+- Source rows fetched 3,252; no truncation. Shared archive history 1,225 rows, COMPLETE.
+- Owner-verified targets 1,803; development/validation/untouched holdout targets 1,081/361/361; evaluated 364/304/317.
+- Business gate remains `BLOCKED_MODEL_OR_SAMPLE`.
+- Model beats historical baseline, but the same-fixture market comparison still fails: validation model/market Brier 0.597337/0.583911 and log-loss 1.004424/0.986851; holdout model/market Brier 0.626744/0.589412 and log-loss 1.040591/0.984795.
+- Development market quote coverage remains zero; validation/holdout market samples 52/117; 995 complete bookmaker triplets.
+
+### New model shadow
+- 25 Dixon–Coles/temperature candidates were evaluated using development only.
+- Selected development-only parameters: recency half-life 180 days, venue shrinkage 8, Dixon–Coles rho +0.05, 1X2 temperature 1.35.
+- Shadow validation metrics: Brier 0.623254, log-loss 1.039412; holdout Brier 0.631190, log-loss 1.048631.
+- This shadow did not improve on the primary model on the full validation/holdout samples and was not promoted.
+
+### G4/G6 after deployment
+- G4 run #376: PASS — 5,134 fresh quote rows, 9 fixtures with complete 1X2 triplets, 325 complete bookmaker triplets, 67 bookmakers.
+- G6 run #308: BLOCKED — zero official GLOBAL coupons, zero dual-source verified results, zero official settlements in the last 24 hours.
+
+### Import and progress
+- OddsPapi remains deferred because the provider quota is exhausted; recorded resume is 2027-01-01 00:00 UTC / 01:00 Europe/Brussels. Zero historical requests or quote rows have been imported.
+- OddsRelay archive remains 525 targets, 209 mapped, 316 unmapped, with 902 complete triplets; it does not cover development. TipsAudit found zero exact fixture candidates.
+- Stage 3 engineering progress remains 68.33% (68% rounded); acceptance remains BLOCKED until G3/G4/G6 criteria independently pass.
+- Full checkpoint: `docs/checkpoints/CP-GLOBAL-G3-POST-843-AUDIT-2026-12-31.md`.
+
+---
 ## Current verified update — PR #731: coupon-page main predictions D1 read fix (2026-12-28)
 
 ### Merged and deployed
