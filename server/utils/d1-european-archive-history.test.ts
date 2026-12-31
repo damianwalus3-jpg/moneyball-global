@@ -996,8 +996,9 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
       ...target,
       fixture_id: 77,
     }], 1, 17, "GLOBAL_ARCHIVE");
-    expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
-    expect(sql).toContain("mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx");
+    expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_competition_season_kickoff_idx");
+    expect(sql).toContain("mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_competition_season_kickoff_idx");
+    expect(sql).toContain("mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_competition_season_idx");
     expect(sql).toContain("(t.target_competition IS NULL OR lower(trim(s.league_name))=lower(trim(t.target_competition)))");
     expect(sql).toContain("(t.target_competition IS NULL OR lower(trim(p.competition))=lower(trim(t.target_competition)))");
     expect(sql).toContain("(t.target_competition IS NULL OR lower(trim(o.competition))=lower(trim(t.target_competition)))");
