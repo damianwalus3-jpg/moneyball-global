@@ -1261,9 +1261,15 @@ describe("owner-scoped historical prematch market evidence", () => {
     ])[0]?.sql ?? "";
     expect(query).toContain("julianday(json_extract(o.raw_quote,'$.price_timestamp'))=julianday(o.price_timestamp)");
     expect(query).toContain("datetime(json_extract(o.raw_quote,'$.price_timestamp'))<datetime(m.kickoff_at)");
+    expect(query).toContain("json_extract(o.raw_quote,'$.fixtureId')=o.provider_fixture_id");
+    expect(query).toContain("json_extract(o.raw_quote,'$.provider_fixture_status_id')=2");
+    expect(query).toContain("json_type(o.raw_quote,'$.target_home_score')='integer'");
+    expect(query).toContain("json_type(o.raw_quote,'$.target_away_score')='integer'");
     expect(query).toContain("julianday(json_extract(o.raw_quote,'$.close_at'))=julianday(o.price_timestamp)");
     expect(query).toContain("julianday(json_extract(o.raw_quote,'$.target_kickoff_at'))=julianday(m.kickoff_at)");
     expect(query).toContain("julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(m.kickoff_at)");
+    expect(query).toContain("json_extract(o.raw_quote,'$.provider_sport_key') LIKE 'soccer%'");
+    expect(query).toContain("TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_event_id'),''))<>''");
     expect(query).not.toContain("o.kickoff_at");
   });
 
