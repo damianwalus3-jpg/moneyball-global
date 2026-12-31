@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   getGlobalG3HistoricalFixturesPerStep,
   getNextGlobalG3DiscoveryAt,
+  selectGlobalG3HistoricalTargets,
+  GLOBAL_G3_ODDS_HISTORY_START_AT,
   isGlobalG3DiscoveryStepDue,
   GLOBAL_G3_DISCOVERY_INTERVAL_MS,
   canRunNextGlobalG3HistoricalBookmakerCall,
@@ -18,6 +20,20 @@ import {
 } from "./d1-global-g3-import-policy";
 
 describe("bounded GLOBAL G3 free historical import throughput", () => {
+  it("includes development, validation and untouched-holdout fixtures inside the provider history window", () => {
+    const targets = [
+      { id: "dev-2025", kickoff_at: "2025-12-31T23:59:59.999Z", split: "development" },
+      { id: "dev-2026", kickoff_at: "2026-01-01T00:00:00.000Z", split: "development" },
+      { id: "dev-late", kickoff_at: "2026-08-01T12:00:00.000Z", split: "development" },
+      { id: "validation", kickoff_at: "2026-10-28T12:00:00.000Z", split: "validation" },
+      { id: "holdout", kickoff_at: "2026-12-20T12:00:00.000Z", split: "untouched_holdout" },
+    ];
+    expect(GLOBAL_G3_ODDS_HISTORY_START_AT).toBe("2026-01-01T00:00:00.000Z");
+    expect(selectGlobalG3HistoricalTargets(targets).map(row => row.id)).toEqual([
+      "dev-2026", "dev-late", "validation", "holdout",
+    ]);
+  });
+
   it("uses one quota-metered settled-fixture window per half-hour Cron slot", () => {
     expect(GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP).toBe(1);
     expect(GLOBAL_G3_DISCOVERY_INTERVAL_MS).toBe(30 * 60 * 1000);
