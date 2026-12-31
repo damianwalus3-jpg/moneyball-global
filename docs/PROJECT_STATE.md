@@ -1,3 +1,19 @@
+## Current verified update — PR #851–#857 and official G3/G4/G6 audit (2026-12-31)
+
+- Main commit: `55271fa3328b46064b7779064cdb51e8df6b2f41`.
+- CI #4769: SUCCESS; Cloudflare production deploy #2104: SUCCESS; TipsAudit #26: SUCCESS.
+- PR #851–#857 are merged. They add archive-floor diagnostics, a 37/80 discovery budget preflight, xG/league-baseline/draw-calibration shadows, development-first historical import ordering, and the G3 benchmark timeout correction. All associated PR CI passed.
+- Owner G3 audit #113 / run `52981540855`: report COMPLETE, business gate `BLOCKED_MODEL_OR_SAMPLE`; targets 1,803; chronological split 1,081/361/361; evaluated 364/304/317; shared archive 1,225 rows COMPLETE.
+- Development market-quote coverage remains **0**. Validation/holdout market samples 52/117; 995 complete bookmaker triplets. Primary-model holdout Brier gap +0.037333 (limit +0.01) and log-loss gap +0.055796 (limit +0.02); no challenger promoted.
+- OddsPapi preflight: 1,774 targets on/after 2026-01-01; 36 discovery windows + one market-catalogue call = 37 requests within the protected reserve of 80. 1,052/1,081 development targets are date-eligible; 29 predate the documented archive floor. Importer is still deferred until `2027-01-01T00:00:00Z` / 01:00 Brussels; zero historical requests or quote rows yet.
+- League-baseline shadow: 9 candidates, selected 365-day half-life / venue shrinkage 8; fails unchanged market criteria. Draw calibration: 6 candidates, selected multiplier 1.0 (no change); fails unchanged criteria. xG shadow: 0 complete xG fixtures in development; no selection. All remain diagnostic-only.
+- G4 audit #390 / run `52981540930`: PASS — 5,136 fresh quotes, 9 scheduled fixtures, 67 bookmakers, 325 complete 1X2 triplets; 48 stale rows rejected.
+- G6 audit #322 / run `52981540850`: `G6_BLOCKED` — zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24h.
+- OddsPapi readiness workstream moved from 85% to 90% after deployed discovery-budget preflight and development-first import order. Model fit/tuning stays 35% because no challenger meets the unchanged market rules. Stage 3 engineering progress is **70.83% (71% rounded)**. Business acceptance remains BLOCKED; GLOBAL generator remains disabled.
+- Full checkpoint: `docs/checkpoints/CP-GLOBAL-G3-POST-856-AUDIT-2026-12-31.md`.
+
+---
+
 ## Current verified update — PR #849/#850 and official post-deploy G3/G4/G6 audit (2026-12-31)
 
 - PR #850 merged to main: https://github.com/damianwalus3-jpg/moneyball-global/pull/850; transient OddsPapi 429/5xx/network failures now use persisted bounded retry times and preserve the importer cursor. PR CI #4749: SUCCESS.
