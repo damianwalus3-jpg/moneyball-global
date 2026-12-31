@@ -1,23 +1,25 @@
-# MONEYBALL GLOBAL — final Stage 3 status after PR #864
+# MONEYBALL GLOBAL — final Stage 3 status after PR #865
 
 Date: 2026-12-31
-Latest main SHA: `317ee0c24b41b66d454436c0dcccf8db600186f5`
+Latest main SHA: `c70a56ce371cad95425f259d8a1171e9d6546e84`
 
 ## Delivered and verified code
 
 - PR #861: timestamped Olivier CSV support; selected bookmaker's own Close 1/X/2 and UTC close timestamp; preserve Match_ID/Kickoff_UTC; exact country, competition, ordered teams and kickoff ±4h.
 - PR #862: Android/mobile source and bookmaker presets; corrected product price/source distinction; public 20-match sample linked as smoke-test only.
 - PR #863: up to 50 CSV files selected at once; each remains <=4 MB; sequential authenticated uploads; backend still enforces <=5,000 rows/file; aggregated reporting and clear partial-completion behavior. Different bookmakers are kept separate.
-- PR #864: normalize the source's timestamp formatting, add parser coverage for the exact public Pinnacle sample fixture, and correct the product data/price documentation.
+- PR #864: normalize the source's timestamp formatting and correct product details.
+- PR #865: test the exact public Pinnacle sample fixture row and refresh documentation to G3 #122, G4 #399, G6 #331.
 - PR #861 PR CI #4780, Main CI #4781 and deploy #2108: SUCCESS.
 - PR #862 PR CI #4788, Main CI #4789 and deploy #2109: SUCCESS.
 - PR #863 PR CI #4790, Main CI #4791 and deploy #2110: SUCCESS.
 - PR #864 PR CI #4796, Main CI #4798 and deploy #2111: SUCCESS.
+- PR #865 PR CI #4800, Main CI #4801 and deploy #2112: SUCCESS.
 - Files must be manually provided by the owner as CSV chunks of at most 4 MB and 5,000 rows per request (up to 50 chunks in one batch). Nothing was purchased, fetched from the vendor or imported.
 
-## Latest G3 audit — #121
+## Latest G3 audit — #122
 
-- Run `53024512117`; generated `2026-12-31T19:21:54.445Z`; status COMPLETE; business gate `BLOCKED_MODEL_OR_SAMPLE`; read-only diagnostic; provider requests = 0.
+- Run `53026437323`; generated `2026-12-31T19:36:19.630Z`; status COMPLETE; business gate `BLOCKED_MODEL_OR_SAMPLE`; read-only diagnostic; provider requests = 0.
 - 3,259 owner history source rows fetched, not truncated; shared archive read 1,225 rows COMPLETE; 1,803 G3 targets.
 - Chronological partitions: development 1,081, validation 361, untouched holdout 361. Forecasts evaluated: 364,304,317.
 - Owner market quote evidence: 3,114 rows across 191 targets; zero development targets with market quotes. Market comparison fixtures 169 total: 52 validation and 117 holdout; 995 complete bookmaker triplets.
@@ -32,8 +34,8 @@ Latest main SHA: `317ee0c24b41b66d454436c0dcccf8db600186f5`
 
 ## G4 / G6 latest production gates
 
-- G4 #398 / run `53024512090`: PASS; 5,280 fresh valid quote rows; 11 scheduled GLOBAL fixtures in seven-day horizon; 67 bookmakers; 333 complete 1X2 triplets; 59 stale rows rejected. Operational availability only, not profitability.
-- G6 #330 / run `53024512048`: `G6_BLOCKED`; zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24h.
+- G4 #399 / run `53026437382`: PASS; 5,280 fresh valid quote rows; 11 scheduled GLOBAL fixtures in seven-day horizon; 67 bookmakers; 333 complete 1X2 triplets; 59 stale rows rejected. Operational availability only, not profitability.
+- G6 #331 / run `53026437329`: `G6_BLOCKED`; zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24h.
 
 ## Olivier offer — corrected current opening/closing archive
 
