@@ -91,3 +91,11 @@ This is engineering readiness, **not Stage 3 business acceptance**. G3 and G6 re
 5. Keep G4 exact-quote freshness and EV >= +3%.
 6. G6 requires an actual controlled GLOBAL coupon lifecycle, independently verified results and exactly-once stake/return/refund accounting. No synthetic evidence.
 
+
+
+## Supplementary historical-odds source review — 2026-12-31
+
+- The vendor's Asia/Africa timestamped opening/closing pack is a plausible partial source for **142 date-eligible G3 development targets**: 104 Morocco Botola Pro and 38 Algeria Ligue 1 targets. It does not list Morocco Botola 2 (111 targets); 26 Botola Pro/Algeria targets are after the vendor's Nov 30, 2026 archive end.
+- This is a feasibility upper bound, not verified fixture coverage. A free custom sample is available up to 25 owner-listed matches; it is insufficient to pass the 30-development-fixture acceptance minimum by itself. Full archive is advertised at USD 1,490; custom extraction may cost less, with quote required.
+- No sample requested, no vendor contact, no purchase and no import. Owner fixture identities must not be sent externally without approval. Do not change Stage 3 readiness from 70.83% based on this lead.
+
