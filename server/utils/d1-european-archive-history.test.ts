@@ -805,8 +805,8 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     } as unknown as D1DatabaseBinding;
 
     const result = await readD1EuropeanArchiveHistory(db, [target], "GLOBAL_ARCHIVE", 17);
-    expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
-    expect(sql).toContain("mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx");
+    expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_competition_season_kickoff_idx");
+    expect(sql).toContain("mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_competition_season_kickoff_idx");
     expect(sql).toContain("o.season>=2024");
     expect(sql).toContain("o.kickoff_at>=? AND o.kickoff_at<?");
     expect(sql).toContain("p.season>=2024");
