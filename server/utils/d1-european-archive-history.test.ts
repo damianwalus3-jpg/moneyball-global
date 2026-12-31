@@ -956,7 +956,8 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     expect(sql).toContain("p.country=t.target_country");
     expect(sql).toContain("(t.target_competition IS NULL OR lower(trim(p.competition))=lower(trim(t.target_competition)))");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at");
-    expect(JSON.parse(String(bindings[0]))[0].competition).toBe("Jupiler Pro League");
+    // EUROPA keeps cross-competition team history; the optional SQL predicate is bypassed.
+    expect(JSON.parse(String(bindings[0]))[0].competition).toBeNull();
     expect(sql).not.toContain("mb_global_public_results");
     expect(sql).not.toContain("mb_open_matchday_global_results");
     expect(bindings).toHaveLength(3);
