@@ -10,6 +10,34 @@ The previous owner-scoped G3 report (run 52853851299) found 52 validation and 11
 
 The historical OddsRelay importer report recorded 525 archive targets, 209 mapped sport keys and 316 unmapped. The reported 5,412 quote rows / 902 importer triplets are not themselves a proof of 30/30 samples in each G3 split.
 
+## Candidate 0 — Vigarchive Africa full 1X2 timestamped change history
+
+Official product: https://vigarchive.com/datasets/football-odds-africa/  
+Free schema/sample: https://www.kaggle.com/datasets/archangel0x01/football-odds-africa-sample
+
+### Public product facts
+
+- USD139 one-time snapshot,44,741 matches across57 competitions/18 countries and regions,July2007–November2026;20,338,643 rows,295MB. Delivered CSV and Parquet: `matches.csv.gz`, 18 partition files each for `odds_1x2`, `odds_handicap`, `odds_totals`, README/dictionary/coverage.
+- 1X2 price change history: **1,396,054 updates**. Four named 1X2 books: Pinnacle, Singbet (Crown), SBOBET and Bet365. Match result price history begins December2015. Quote timestamps are UTC ISO8601 to the minute.
+- `matches` schema joins by `match_id`, including competition/country/season/round/kickoff_utc/home_team/away_team. `odds_1x2` schema is `match_id,bookmaker,sequence,quote_time_utc,home_odds,draw_odds,away_odds`; sequence starts at0 per match/book.
+- Vendor coverage counts: Algeria Ligue Professionnelle 1 —3,714 matches; Morocco Botola Pro 1 —3,438 matches. Other covered competition names are not substituted for these target leagues.
+- Standard licence is one person, internal research/analytics/model use, no resale/sharing raw files; source credit is required in published results. Crypto payment is final/no refund. Verify exact order terms before any purchase. No purchase authorized, vendor contact or target fixture disclosure performed.
+
+### Free sample verification
+
+- Kaggle sample is Egyptian Premier League 2025/26,322 matches, not the target Botola/Algeria leagues. It is the same table schema and has MIT license at Kaggle.
+- Raw sample `matches.csv` has 322 unique matches. `odds_1x2.csv` has18,488 rows,153 unique matches,four books. Offline checks:18,487 rows have quote_time_utc strictly before kickoff;0 post-kickoff;1 incomplete/invalid row;0 orphan match IDs;0 sequence gaps;0 sequence/time inversions.
+- Actual sample row for match_id1746766 (Wadi Degla SC–Pyramids FC;2025-08-08T15:00Z) gives last pre-kickoff Pinnacle sequence27 at14:38Z: 7.10/3.23/1.66; Bet365 sequence15 at14:45Z: 6.00/3.30/1.61; SBOBET sequence16 at14:49Z:5.00/3.36/1.60; Singbet sequence16 at14:39Z:5.50/3.35/1.66.
+- Sample validates the parser/schema, not the exact availability of target Botola/Algeria matches. Full paid archive has no public sample for these competitions; exact fixture/bookmaker coverage must be measured only after an authorized file is supplied.
+
+### G3 adapter currently in development
+
+- Branch: `cp866-vigarchive-africa-tick-import-20261231`. Not merged/deployed at this checkpoint.
+- Reads `matches.csv.gz` or CSV and the odds_1x2 partitions. Selects one chosen named bookmaker's latest sequence/time with `quote_time_utc < kickoff_utc`, keeps original source match_id/kickoff/quote timestamp/sequence and complete decimal 1X2. Never averages or merges books, and never uses an after-kickoff update.
+- Scopes to Morocco/Botola Pro 1 and Algeria/Ligue Professionnelle 1; owner G3 import window2024-01-01 to2026-11-30. Output is bounded CSV chunks with 4,500 rows so the existing authenticated manual importer can check exact fixture identity and quote freshness/age. It may still reject quotes outside the existing 14-day owner-market evidence window; no rule is weakened.
+- UI expects locally extracted files, supports four books one at a time, and does not send owner fixture lists to vendor. ZIP is not uploaded as-is. The imported quotes are only last prematch quotes, not all 1.396m updates; full tick history stays in source files (not inserted into D1).
+
+Decision: **Highest-priority source to test against the missing development period**, pending branch CI, deployment, actual target-specific coverage counts and owner-provided lawful dataset. No payment, purchase, or raw dataset import has happened yet.
 ## Candidate 1 — Olivier Sports Data Asia & Africa opening/closing odds
 
 Product page: https://sportsdataolivier.gumroad.com/l/gxvqou  
