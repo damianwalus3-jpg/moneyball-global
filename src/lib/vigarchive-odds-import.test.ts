@@ -3,7 +3,6 @@ import {
   parseVigarchiveMatchesCsv,
   prepareVigarchiveG3Import,
   selectLatestVigarchivePreKickoffQuotes,
-  type VigarchiveMatch,
 } from "./vigarchive-odds-import";
 
 const matchesHeader = [
