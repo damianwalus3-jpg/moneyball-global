@@ -543,8 +543,8 @@ describe("shared European archive history integration", () => {
       "India", "Indian Super League", "2024-01-01T00:00:00.000Z", "2026-12-12T18:00:00.000Z",
     ]);
     expect(history.every(row => row.source_type === "GLOBAL_ARCHIVE")).toBe(true);
-    expect(history.some(row => row.id.startsWith("GLOBAL_ARCHIVE:-1000000000000"))).toBe(true);
-    expect(history.some(row => row.id.startsWith("GLOBAL_ARCHIVE:-2000000000000"))).toBe(true);
+    expect(history.some(row => row.id === "GLOBAL_ARCHIVE:-1000000000001")).toBe(true);
+    expect(history.some(row => row.id === "GLOBAL_ARCHIVE:-2000000000001")).toBe(true);
   });
 
   it("keeps Egypt restricted to the owner-verified archive source in GLOBAL history reads", async () => {
