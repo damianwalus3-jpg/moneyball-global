@@ -1784,6 +1784,7 @@ function prepareGlobalOwnerG3Targets(
   targets: HistoricalMatchRow[],
   history: HistoricalMatchRow[],
   eloExpectationsByTargetId: ReadonlyMap<string, number> = new Map(),
+  includeLeagueBaseline = false,
 ): PreparedGlobalOwnerG3Target[] {
   const prepared: PreparedGlobalOwnerG3Target[] = [];
   for (const target of targets) {
@@ -1807,7 +1808,7 @@ function prepareGlobalOwnerG3Targets(
     if (!baseline || !actual) continue;
     const targetKickoffMs = Date.parse(String(target.kickoff_at ?? ""));
     const resultAvailabilityCutoff = targetKickoffMs - GLOBAL_OWNER_G3_MINIMUM_RESULT_AVAILABILITY_DELAY_MS;
-    const leagueRows = Number.isFinite(resultAvailabilityCutoff)
+    const leagueRows = includeLeagueBaseline && Number.isFinite(resultAvailabilityCutoff)
       ? priorHistory.filter(row => {
           const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
           return Number.isFinite(kickoffMs) &&
@@ -2804,11 +2805,11 @@ export function buildGlobalOwnerG3LeagueBaselineShadowReport(
   history: HistoricalMatchRow[],
   marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
 ): GlobalOwnerG3LeagueBaselineShadowReport {
-  const developmentPrepared = prepareGlobalOwnerG3Targets(developmentTargets, history)
+  const developmentPrepared = prepareGlobalOwnerG3Targets(developmentTargets, history, new Map(), true)
     .filter(target => target.league_home_goals_avg != null && target.league_away_goals_avg != null);
-  const validationPrepared = prepareGlobalOwnerG3Targets(validationTargets, history)
+  const validationPrepared = prepareGlobalOwnerG3Targets(validationTargets, history, new Map(), true)
     .filter(target => target.league_home_goals_avg != null && target.league_away_goals_avg != null);
-  const holdoutPrepared = prepareGlobalOwnerG3Targets(holdoutTargets, history)
+  const holdoutPrepared = prepareGlobalOwnerG3Targets(holdoutTargets, history, new Map(), true)
     .filter(target => target.league_home_goals_avg != null && target.league_away_goals_avg != null);
   const candidates = GLOBAL_OWNER_G3_LEAGUE_BASELINE_HALF_LIFE_CANDIDATES.flatMap(recencyHalfLifeDays =>
     GLOBAL_OWNER_G3_LEAGUE_BASELINE_SHRINKAGE_CANDIDATES.map(venueShrinkageMatches => {
