@@ -323,7 +323,7 @@ export function prepareVigarchiveG3Import(
   const selected = [...selection.latest.values()].sort((left, right) => {
     const leftMatch = scopedMatches.get(left.match_id)!.match;
     const rightMatch = scopedMatches.get(right.match_id)!.match;
-    return rightMatch.kickoff_ms - leftMatch.kickoff_ms || left.match_id.localeCompare(right.match_id);
+    return leftMatch.kickoff_ms - rightMatch.kickoff_ms || left.match_id.localeCompare(right.match_id);
   });
   const uniqueQuotesByCompetition: Record<string, number> = { "Botola Pro": 0, "Ligue 1": 0 };
   for (const quote of selected) {
