@@ -3,7 +3,7 @@
 - The live Gumroad listing for the dedicated Asia & Africa opening/closing file is **$199**, not $499: 17,689 matches, seven leagues, through 2026-11-30, 832,079 opening/closing prices, five named books, UTC timestamps, 142 columns.
 - It contains one row per match and only opening/closing prices. Full every-price-move pre-match timestamps are custom data available on request, not part of this $199 file.
 - 142 G3 development fixtures are date-eligible by competition/end date (104 Botola Pro +38 Algeria). This is only an upper bound; bookmaker gaps and missing match prices must be checked. Botola 2 is not covered.
-- The public sample is 20 matches and its source CSV timestamps are formatted 2020-10-18 T11:35:00 Z; the parser correction normalizes this exact format.
+- The public sample is 20 matches. The resolved CSV stores canonical ISO UTC values such as 2020-10-18T11:34:47Z; the HTML blob preview visually inserts spaces around T/Z. The parser accepts both canonical and spaced-preview forms.
 - The separate 90-competition All-in-One is $1,490. The separate World Football Master is $199 but contains OddsPortal average-closing prices without per-price UTC proof and is not G3-admissible.
 - Sources: https://sportsdataolivier.gumroad.com/l/gxvqou and https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats
 
@@ -37,7 +37,7 @@
 ### Olivier archive source — corrected live listing (checked 2026-12-31)
 
 - Current Gumroad listing: **USD 199**, 17,689 matches across seven leagues through **2026-11-30**, 832,079 opening/closing prices across five named bookmakers, 142 columns, one row per match. Each opening/closing price has its UTC recorded time. The standard file is not tick-by-tick and is not the custom every-price-move archive.
-- The public sample contains 20 matches in the same 142-column layout. Raw CSV timestamp values use the form 2020-10-18 T11:35:00 Z; the G3 CSV parser now normalizes those spaces before Date parsing and has a regression test.
+- The public sample contains 20 matches in the same 142-column layout. The resolved CSV uses canonical ISO UTC timestamps; the HTML blob preview visually inserts spaces around T/Z. The G3 parser accepts both representations and tests the exact public Pinnacle row.
 - G3 development date eligibility: 104 Botola Pro +38 Algeria = at most **142 candidate fixtures (13.1% of 1,081)** through the product end date. Botola 2 (111 targets) is not in the seven-league file. This is a date/competition upper bound, not verified match or bookmaker-specific complete 1X2 coverage.
 - Book coverage is time-dependent: Bet365 covers the whole period; Pinnacle starts Sep 2018 and has a documented Aug 22–Dec 7, 2023 gap; Unibet starts Apr 2017; Betsson starts Jul 2022; Betfair starts Nov 2023 and has an Oct 22, 2024–Sep 15, 2025 gap. The vendor notes that from late June to Aug 23, 2026, only Bet365 has prices; 218 matches have no odds at all.
 - Full every-price-move pre-match timestamped data and live odds are available on request only; those are not included in the $199 opening/closing download. A quote for custom data is not obtained.
