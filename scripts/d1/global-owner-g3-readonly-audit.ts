@@ -658,6 +658,10 @@ async function main(): Promise<void> {
   const developmentEnd = Math.floor(chronologicallySortedG3Targets.length * 0.6);
   const validationEnd = Math.floor(chronologicallySortedG3Targets.length * 0.8);
   const oddsRelayArchiveFloor = "2026-11-16";
+  // OddsPapi historical endpoint archive coverage begins on 2026-01-01.
+  // Report its exact eligibility by chronological split before any provider
+  // request is attempted; a target inside the archive is not proof of a quote.
+  const oddsPapiArchiveFloor = "2026-01-01";
   const temporalSegment = (rows: GlobalOwnerHistoryInput[]) => {
     const dates = rows.map(row => String(row.kickoff_at ?? "").slice(0, 10))
       .filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day))
@@ -672,11 +676,18 @@ async function main(): Promise<void> {
       targets_before_oddsrelay_archive_floor: rows.filter(row =>
         String(row.kickoff_at ?? "").slice(0, 10) < oddsRelayArchiveFloor,
       ).length,
+      targets_on_or_after_oddspapi_archive_floor: rows.filter(row =>
+        String(row.kickoff_at ?? "").slice(0, 10) >= oddsPapiArchiveFloor,
+      ).length,
+      targets_before_oddspapi_archive_floor: rows.filter(row =>
+        String(row.kickoff_at ?? "").slice(0, 10) < oddsPapiArchiveFloor,
+      ).length,
     };
   };
   const g3TemporalCoverage = {
     split: "chronological_60_20_20",
     oddsrelay_non_uk_archive_floor: oddsRelayArchiveFloor,
+    oddspapi_historical_archive_floor: oddsPapiArchiveFloor,
     development: temporalSegment(chronologicallySortedG3Targets.slice(0, developmentEnd)),
     validation: temporalSegment(chronologicallySortedG3Targets.slice(developmentEnd, validationEnd)),
     untouched_holdout: temporalSegment(chronologicallySortedG3Targets.slice(validationEnd)),
