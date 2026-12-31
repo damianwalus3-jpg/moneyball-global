@@ -1943,7 +1943,6 @@ async function importGlobalG3ManualCsv(){
       <p className="mt-2 text-[10px] leading-4 text-warning">Źródła obejmują archiwa do 2025 r. i nie zawierają wszystkich lig GLOBAL. Nie podmieniamy nazw rozgrywek ani nie dopasowujemy podobnych par drużyn na siłę.</p>
      </div>
      <div className="mt-3 rounded-lg border border-border bg-muted/20 p-3">
-      <div className="mt-3 rounded-lg border border-border bg-muted/20 p-3">
       <div className="text-xs font-semibold">Vigarchive Africa · pełna historia 1X2 z timestampami · $139</div>
       <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Archiwum obejmuje Botola Pro 1 i Algerian Ligue Professionnelle 1. Tabela odds_1x2 zawiera osobny wiersz dla każdej zmiany kursu Pinnacle, Bet365, SBOBET lub Singbet z czasem UTC. Adapter łączy match_id z matches.csv, wybiera ostatni kompletny kurs przed kickoffem i nigdy nie łączy bukmacherów. Darmowa próbka Kaggle dotyczy ligi egipskiej, więc sprawdza format, nie nasze mecze.</p>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -1983,7 +1982,8 @@ async function importGlobalG3ManualCsv(){
        {vigarchiveImportResult.error&&<span className="block text-destructive">{vigarchiveImportResult.error}</span>}
       </p>}
      </div>
-     <div className="text-xs font-semibold">Olivier Sports Data · archiwum open/closing 7 lig · $199</div>
+     <div className="mt-3 rounded-lg border border-border bg-muted/20 p-3">
+      <div className="text-xs font-semibold">Olivier Sports Data · archiwum open/closing 7 lig · $199</div>
       <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Aktualna oferta obejmuje 17 689 meczów do 30.11.2026 i 832 079 cen otwarcia/zamknięcia od pięciu nazwanych bukmacherów. Każda cena ma własny czas UTC. To nie jest pełna historia każdego ruchu kursu — tick-by-tick jest dostępne na zapytanie. Wybierz bukmachera; parser czyta tylko jego kolumny Close 1/X/2 i czas UTC.</p>
       <div className="mt-2 flex flex-wrap gap-2">
        <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Pinnacle")}>Pinnacle</Button>
