@@ -40,7 +40,7 @@ At most **142 development targets (13.1% of 1,081)** are therefore date/competit
 - Bet365: listed for the whole period; Pinnacle from Sep 27, 2018; Unibet from Apr 15, 2017; Betsson from Jul 3, 2022; Betfair from Nov 3, 2023.
 - Known gaps: Pinnacle Aug 22–Dec 7, 2023; Betfair Oct 22, 2024–Sep 15, 2025. From late June to Aug 23, 2026, only Bet365 has prices. The listing reports 218 matches with no odds at all.
 - Import must use one bookmaker's own Close 1/X/2 and corresponding Close_Time; never mix books to manufacture a complete triplet. Keep Match_ID, Kickoff_UTC, country, competition and ordered teams. Every price time must be strictly pre-kickoff.
-- The public CSV uses timestamps such as 2020-10-18 T11:35:00 Z. The importer now normalizes whitespace around T and Z before parsing and tests this exact value format.
+- The resolved CSV uses canonical ISO UTC timestamps such as 2020-10-18T11:34:47Z; the HTML blob preview visually inserts spaces around T/Z. The importer accepts both representations and tests the exact public Pinnacle row.
 - The app accepts up to 50 CSV chunks per batch, each <=4 MB and <=5,000 rows; the user must manually split the owner-provided CSV if needed. The importer does not accept a ZIP directly.
 - No vendor contact, purchase, sample request, fixture-list disclosure or quote import has occurred. The 20-match sample can validate parser/schema only; it cannot meet the 30-distinct-development-fixture acceptance minimum.
 
@@ -96,7 +96,7 @@ No source has been newly connected or imported by this review. G3 acceptance rem
 
 ## ## Product comparison against the other Olivier football archives
 
-The seller also has a broader **All-in-One Opening & Closing** archive at **USD 1,490**, covering 201,825 matches in 90 competitions through 2026-11-30. It carries named opening/closing prices with UTC times. Across the two G3 development competitions above, this longer horizon yields at most 104 Botola Pro +38 Algeria = **142 date-eligible candidates (13.1%)**. It is not the same package as the $499 timestamped Asia/Africa archive; no quote coverage of those 142 exact target fixtures is verified.
+The seller also has a broader **All-in-One Opening & Closing** archive at **USD 1,490**, covering 201,825 matches in 90 competitions through 2026-11-30. It carries named opening/closing prices with UTC times. Across the two G3 development competitions above, this longer horizon yields at most 104 Botola Pro +38 Algeria = **142 date-eligible candidates (13.1%)**. It is the same $199 seven-league opening/closing product described above; no quote coverage of those 142 exact target fixtures is verified.
 
 The separate **World Football Master** is USD 199, 564,786 matches in 139 competitions and 75 countries, March 1998–April 27, 2026. Its 1X2 prices are source-average closing values from OddsPortal, not a named bookmaker board, and the product description does not establish per-price UTC timestamps. It is not accepted as G3 historical market evidence.
 
