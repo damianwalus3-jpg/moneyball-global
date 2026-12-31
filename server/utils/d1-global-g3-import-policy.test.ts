@@ -34,8 +34,8 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     ]);
   });
 
-  it("batches fourteen quota-metered discovery windows and eighteen history fixtures per Cron slot", () => {
-    expect(GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP).toBe(14);
+  it("batches all 42 quota-metered discovery windows in one pass and eighteen history fixtures per Cron slot", () => {
+    expect(GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP).toBe(42);
     expect(GLOBAL_G3_DISCOVERY_INTERVAL_MS).toBe(30 * 60 * 1000);
     expect(GLOBAL_G3_FIXTURES_PER_STEP).toBe(18);
     expect(GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST).toBe(3);
@@ -90,18 +90,16 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     expect(batches.flat()).toEqual(books);
   });
 
-  it("returns fourteen consecutive discovery windows per slot without skipping or duplicating", () => {
+  it("returns the full 42-window discovery range in one pass without skipping or duplicating", () => {
     const input = Array.from({ length: 42 }, (_, index) => "window-" + index);
     const first = sliceGlobalG3DiscoveryWindowBatch(input, 0);
     const second = sliceGlobalG3DiscoveryWindowBatch(input, first.length);
-    const third = sliceGlobalG3DiscoveryWindowBatch(input, first.length + second.length);
-    expect(first).toHaveLength(14);
-    expect(second).toHaveLength(14);
-    expect(third).toHaveLength(14);
-    expect([...first, ...second, ...third]).toEqual(input);
+    expect(first).toHaveLength(42);
+    expect(second).toHaveLength(0);
+    expect([...first, ...second]).toEqual(input);
     expect(sliceGlobalG3DiscoveryWindowBatch(input, 41)).toEqual(input.slice(41));
-    expect(sliceGlobalG3DiscoveryWindowBatch(input, -5)).toEqual(input.slice(0, 14));
-    expect(sliceGlobalG3DiscoveryWindowBatch(input, Number.NaN)).toEqual(input.slice(0, 14));
+    expect(sliceGlobalG3DiscoveryWindowBatch(input, -5)).toEqual(input);
+    expect(sliceGlobalG3DiscoveryWindowBatch(input, Number.NaN)).toEqual(input);
   });
 
   it("returns bounded eighteen-fixture batches without skipping or duplicating", () => {
