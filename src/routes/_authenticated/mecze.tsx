@@ -12,6 +12,7 @@ import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery 
 import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1EuropeanOddsAudit, fetchD1EuropeanCouponBacktest, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, runD1GlobalG3OddsRelayHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1GlobalG3OddsRelayHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, saveD1CouponProposals, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, refreshD1EuropeanCouponEvidence, type D1EuropeanCouponEvidenceRefreshResult, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, getCouponCandidateDecisionProbability, COUPON_MARKET_CALIBRATION_POLICY, type CouponProbabilityDecision } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
+import { prepareVigarchiveG3Import, readVigarchiveCsvFile, type VigarchiveBookmaker, type VigarchiveImportSummary } from "@/lib/vigarchive-odds-import";
 import { buildPredictionQuotePresentation } from "@/lib/prediction-quote-presentation";
 import { assessFreshCouponDecisionCandidate } from "@/lib/coupon-decision-odds";
 import { buildNoVigCouponMarketBenchmarks, couponMarketBenchmarkKey } from "@/lib/coupon-market-comparison";
@@ -895,6 +896,13 @@ function Mecze(){
  const [g3CsvImportBusy,setG3CsvImportBusy]=useState(false);
  const [g3CsvImportProgress,setG3CsvImportProgress]=useState("");
  const [g3CsvImportResult,setG3CsvImportResult]=useState<D1G3ManualArchiveImportResponse|null>(null);
+ const [vigarchiveMatchesFile,setVigarchiveMatchesFile]=useState<File|null>(null);
+ const [vigarchiveOddsFiles,setVigarchiveOddsFiles]=useState<File[]>([]);
+ const [vigarchiveBookmaker,setVigarchiveBookmaker]=useState<VigarchiveBookmaker>("Pinnacle");
+ const [vigarchiveImportBusy,setVigarchiveImportBusy]=useState(false);
+ const [vigarchiveImportProgress,setVigarchiveImportProgress]=useState("");
+ const [vigarchiveImportSummary,setVigarchiveImportSummary]=useState<VigarchiveImportSummary|null>(null);
+ const [vigarchiveImportResult,setVigarchiveImportResult]=useState<D1G3ManualArchiveImportResponse|null>(null);
  const globalValidationQuery=useQuery({
   queryKey:["d1-global-model-validation"],
   queryFn:fetchD1GlobalModelValidation,
@@ -1068,6 +1076,96 @@ function configureOlivierArchive(
   setG3CsvImportResult(null);
   toast.success("Olivier ustawiony: "+bookmaker+". Pobierz ręcznie właściwy CSV i wskaż go w formularzu.");
 }
+
+async function importVigarchiveG3(){
+  if(vigarchiveImportBusy)return;
+  if(!vigarchiveMatchesFile){toast.error("Wybierz matches.csv.gz albo matches.csv.");return;}
+  if(!vigarchiveOddsFiles.length){toast.error("Wybierz pliki odds_1x2 CSV.");return;}
+  if(vigarchiveOddsFiles.length>50){toast.error("Wybierz maksymalnie 50 części odds_1x2.");return;}
+  const oversized=vigarchiveOddsFiles.filter(file=>file.size>4*1024*1024);
+  if(oversized.length){toast.error("Każda część odds_1x2 musi mieć maksymalnie 4 MB: "+oversized.slice(0,3).map(file=>file.name).join(", "));return;}
+  if(vigarchiveMatchesFile.size>10*1024*1024){toast.error("Plik matches.csv.gz / matches.csv przekracza limit 10 MB.");return;}
+  setVigarchiveImportBusy(true);
+  setVigarchiveImportResult(null);
+  setVigarchiveImportSummary(null);
+  const count=(value:number|undefined)=>Number.isFinite(Number(value))?Number(value):0;
+  let completedBatches=0;
+  let aggregate:D1G3ManualArchiveImportResponse={
+   ok:true,
+   diagnostic_only:true,
+   provider_requests_made:0,
+   owner_targets_checked:0,
+   csv_rows_parsed:0,
+   csv_rows_matched:0,
+   unique_matches_linked:0,
+   unmatched_rows:0,
+   ambiguous_rows:0,
+   invalid_timestamp_rows:0,
+   parser_rejected_rows:0,
+   parser_rejected_samples:[],
+   quotes_inserted:0,
+   quotes_not_inserted_as_already_present:0,
+   provider:"Vigarchive Africa",
+   bookmaker:vigarchiveBookmaker,
+   source_url:"https://vigarchive.com/datasets/football-odds-africa/",
+   time_kind:"timestamped",
+  };
+  try{
+   setVigarchiveImportProgress("Odczytuję matches.csv.gz…");
+   const matchesCsv=await readVigarchiveCsvFile(vigarchiveMatchesFile);
+   const oddsChunks:Array<{fileName:string;csv:string}>=[];
+   for(let index=0;index<vigarchiveOddsFiles.length;index+=1){
+    const file=vigarchiveOddsFiles[index]!;
+    setVigarchiveImportProgress("Odczyt odds_1x2 "+(index+1)+"/"+vigarchiveOddsFiles.length+": "+file.name);
+    oddsChunks.push({fileName:file.name,csv:await readVigarchiveCsvFile(file)});
+   }
+   setVigarchiveImportProgress("Wybieram ostatni kurs przed kickoffem dla "+vigarchiveBookmaker+"…");
+   const prepared=prepareVigarchiveG3Import(matchesCsv,oddsChunks,vigarchiveBookmaker);
+   setVigarchiveImportSummary(prepared.summary);
+   if(!prepared.batches.length){
+    throw new Error("VIGARCHIVE_NO_VALID_LAST_PREMATCH_QUOTES: sprawdź pliki, bukmachera i zakres lig/lat.");
+   }
+   for(let index=0;index<prepared.batches.length;index+=1){
+    const batch=prepared.batches[index]!;
+    setVigarchiveImportProgress("Import paczki "+(index+1)+"/"+prepared.batches.length+" · "+batch.rows+" meczów · "+batch.file_name);
+    const result=await importD1GlobalG3ManualArchiveCsv({
+     csv:batch.csv,
+     file_name:batch.file_name,
+     provider:"Vigarchive Africa",
+     bookmaker:vigarchiveBookmaker,
+     source_url:"https://vigarchive.com/datasets/football-odds-africa/",
+     time_kind:"timestamped",
+     confirmed_closing_semantics:false,
+    });
+    if(!result.ok)throw new Error(batch.file_name+": "+(result.error??"GLOBAL_G3_CSV_ARCHIVE_IMPORT_FAILED"));
+    aggregate={
+     ...aggregate,
+     owner_targets_checked:Math.max(count(aggregate.owner_targets_checked),count(result.owner_targets_checked)),
+     csv_rows_parsed:count(aggregate.csv_rows_parsed)+count(result.csv_rows_parsed),
+     csv_rows_matched:count(aggregate.csv_rows_matched)+count(result.csv_rows_matched),
+     unique_matches_linked:count(aggregate.unique_matches_linked)+count(result.unique_matches_linked),
+     unmatched_rows:count(aggregate.unmatched_rows)+count(result.unmatched_rows),
+     ambiguous_rows:count(aggregate.ambiguous_rows)+count(result.ambiguous_rows),
+     invalid_timestamp_rows:count(aggregate.invalid_timestamp_rows)+count(result.invalid_timestamp_rows),
+     parser_rejected_rows:count(aggregate.parser_rejected_rows)+count(result.parser_rejected_rows),
+     parser_rejected_samples:[...(aggregate.parser_rejected_samples??[]),...(result.parser_rejected_samples??[])].slice(0,12),
+     quotes_inserted:count(aggregate.quotes_inserted)+count(result.quotes_inserted),
+     quotes_not_inserted_as_already_present:count(aggregate.quotes_not_inserted_as_already_present)+count(result.quotes_not_inserted_as_already_present),
+    };
+    completedBatches=index+1;
+    setVigarchiveImportResult({...aggregate});
+   }
+   await globalValidationQuery.refetch();
+   toast.success("Vigarchive "+vigarchiveBookmaker+": "+aggregate.quotes_inserted+" kursów 1/X/2 zapisanych; mecze dopasowane: "+aggregate.unique_matches_linked+". Raport G3 odświeżony.");
+  }catch(error){
+   setVigarchiveImportResult({...aggregate,error:error instanceof Error?error.message:"VIGARCHIVE_IMPORT_FAILED"});
+   await globalValidationQuery.refetch();
+   toast.error("Import Vigarchive przerwany po "+completedBatches+" paczkach. Wcześniejsze zapisy są zachowane. "+(error instanceof Error?error.message:"błąd serwera"));
+  }finally{
+   setVigarchiveImportBusy(false);
+   setVigarchiveImportProgress("");
+  }
+ }
 
 async function importGlobalG3ManualCsv(){
   if(g3CsvImportBusy)return;
@@ -1845,7 +1943,47 @@ async function importGlobalG3ManualCsv(){
       <p className="mt-2 text-[10px] leading-4 text-warning">Źródła obejmują archiwa do 2025 r. i nie zawierają wszystkich lig GLOBAL. Nie podmieniamy nazw rozgrywek ani nie dopasowujemy podobnych par drużyn na siłę.</p>
      </div>
      <div className="mt-3 rounded-lg border border-border bg-muted/20 p-3">
-      <div className="text-xs font-semibold">Olivier Sports Data · archiwum open/closing 7 lig · $199</div>
+      <div className="mt-3 rounded-lg border border-border bg-muted/20 p-3">
+      <div className="text-xs font-semibold">Vigarchive Africa · pełna historia 1X2 z timestampami · $139</div>
+      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Archiwum obejmuje Botola Pro 1 i Algerian Ligue Professionnelle 1. Tabela odds_1x2 zawiera osobny wiersz dla każdej zmiany kursu Pinnacle, Bet365, SBOBET lub Singbet z czasem UTC. Adapter łączy match_id z matches.csv, wybiera ostatni kompletny kurs przed kickoffem i nigdy nie łączy bukmacherów. Darmowa próbka Kaggle dotyczy ligi egipskiej, więc sprawdza format, nie nasze mecze.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+       <a className="text-xs text-primary underline underline-offset-2" href="https://vigarchive.com/datasets/football-odds-africa/" target="_blank" rel="noreferrer">Oferta i licencja $139</a>
+       <a className="text-xs text-primary underline underline-offset-2" href="https://www.kaggle.com/datasets/archangel0x01/football-odds-africa-sample" target="_blank" rel="noreferrer">Darmowa próbka / schemat CSV</a>
+      </div>
+      <p className="mt-2 text-[10px] leading-4 text-warning">Pełne archiwum jest płatne i nie zostało kupione. Nie udostępniaj surowych plików dalej: licencja dostawcy ogranicza je do jednego użytkownika i użycia wewnętrznego. Wybierz lokalnie matches.csv.gz (lub matches.csv) i pliki odds_1x2 CSV wypakowane z legalnie posiadanego archiwum. Import dotyczy tylko Morocco Botola Pro i Algeria Ligue 1, lat 2024–2026 do 30.11.2026. Żadna lista meczów właściciela nie jest wysyłana do dostawcy.</p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+       <label className="text-xs">Bukmacher — importuj każdy osobno
+        <select className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={vigarchiveBookmaker} onChange={event=>setVigarchiveBookmaker(event.target.value as VigarchiveBookmaker)}>
+         <option value="Pinnacle">Pinnacle</option>
+         <option value="Bet365">Bet365</option>
+         <option value="SBOBET">SBOBET</option>
+         <option value="Singbet">Singbet</option>
+        </select>
+       </label>
+       <label className="text-xs">Plik metadanych matches.csv.gz / matches.csv
+        <input className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm" type="file" accept=".csv,.gz,.csv.gz,text/csv,application/gzip" onChange={event=>{const file=event.target.files?.[0]??null;if(file&&file.size>10*1024*1024){toast.error("Plik matches przekracza 10 MB.");setVigarchiveMatchesFile(null);return;}setVigarchiveMatchesFile(file);setVigarchiveImportResult(null);setVigarchiveImportSummary(null);}}/>
+       </label>
+       <label className="text-xs sm:col-span-2">Pliki odds_1x2 CSV — wybierz wszystkie części (maks. 50)
+        <input className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm" type="file" multiple accept=".csv,.gz,.csv.gz,text/csv,application/gzip" onChange={event=>{const files=Array.from(event.target.files??[]);if(files.length>50){toast.error("Wybierz maksymalnie 50 plików odds_1x2.");setVigarchiveOddsFiles([]);return;}const oversized=files.filter(file=>file.size>4*1024*1024);if(oversized.length){toast.error("Każdy plik odds_1x2 musi mieć maksymalnie 4 MB.");setVigarchiveOddsFiles([]);return;}setVigarchiveOddsFiles(files);setVigarchiveImportResult(null);setVigarchiveImportSummary(null);}}/>
+       </label>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+       <Button size="sm" onClick={()=>void importVigarchiveG3()} disabled={vigarchiveImportBusy||!vigarchiveMatchesFile||!vigarchiveOddsFiles.length}>
+        <Database className={vigarchiveImportBusy?"animate-pulse":""}/>
+        {vigarchiveImportBusy?"Importuję "+vigarchiveBookmaker+"…":"Przygotuj i importuj "+vigarchiveBookmaker}
+       </Button>
+       <span className="text-[11px] text-muted-foreground">{vigarchiveMatchesFile?vigarchiveMatchesFile.name:"Brak matches.csv"} · {vigarchiveOddsFiles.length} plików odds_1x2</span>
+       {vigarchiveImportProgress&&<span className="basis-full text-[11px] text-muted-foreground">{vigarchiveImportProgress}</span>}
+      </div>
+      {vigarchiveImportSummary&&<div className="mt-2 text-[11px] leading-5 text-muted-foreground">
+       Mecze źródłowe w dwóch ligach: {vigarchiveImportSummary.target_competition_matches} · zmiany kursu sprawdzone: {vigarchiveImportSummary.odds_rows_scanned} · wybrany bukmacher: {vigarchiveImportSummary.selected_bookmaker_rows} · ceny przed kickoffem: {vigarchiveImportSummary.pre_kickoff_updates} · po kickoffie odrzucone: {vigarchiveImportSummary.post_kickoff_updates_skipped} · ostatnie kursy: {vigarchiveImportSummary.unique_last_pre_kickoff_quotes} · Botola Pro: {vigarchiveImportSummary.unique_quotes_by_competition["Botola Pro"]} · Algeria Ligue 1: {vigarchiveImportSummary.unique_quotes_by_competition["Ligue 1"]}
+      </div>}
+      {vigarchiveImportResult&&<p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+       Zapisane kursy 1/X/2: {vigarchiveImportResult.quotes_inserted??0} · mecze dopasowane dokładnie: {vigarchiveImportResult.unique_matches_linked??0} · bez meczu: {vigarchiveImportResult.unmatched_rows??0} · niejednoznaczne: {vigarchiveImportResult.ambiguous_rows??0} · nieprawidłowy timestamp: {vigarchiveImportResult.invalid_timestamp_rows??0}
+       {vigarchiveImportResult.error&&<span className="block text-destructive">{vigarchiveImportResult.error}</span>}
+      </p>}
+     </div>
+     <div className="text-xs font-semibold">Olivier Sports Data · archiwum open/closing 7 lig · $199</div>
       <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Aktualna oferta obejmuje 17 689 meczów do 30.11.2026 i 832 079 cen otwarcia/zamknięcia od pięciu nazwanych bukmacherów. Każda cena ma własny czas UTC. To nie jest pełna historia każdego ruchu kursu — tick-by-tick jest dostępne na zapytanie. Wybierz bukmachera; parser czyta tylko jego kolumny Close 1/X/2 i czas UTC.</p>
       <div className="mt-2 flex flex-wrap gap-2">
        <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Pinnacle")}>Pinnacle</Button>
