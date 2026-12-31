@@ -24,7 +24,12 @@ export function selectGlobalG3HistoricalTargets<T extends { kickoff_at?: string 
   });
 }
 
-export const GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP = 1;
+// One scheduled slot may consume a bounded batch of discovery calls. The
+// provider's /fixtures rate limit is 500 ms per key; 550 ms preserves margin.
+// A full 2026 calendar span requires at most 42 nine-day windows, so 14 per
+// slot completes discovery in at most three half-hour slots (within the 80-call
+// G3 monthly reserve, including the single market catalogue request).
+export const GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP = 14;
 export const GLOBAL_G3_DISCOVERY_INTERVAL_MS = 30 * 60 * 1000;
 
 export function isGlobalG3DiscoveryStepDue(lastCompletedAt: string, now = Date.now()): boolean {
@@ -39,11 +44,14 @@ export function getNextGlobalG3DiscoveryAt(lastCompletedAt: string): string | nu
   return new Date(previous + GLOBAL_G3_DISCOVERY_INTERVAL_MS).toISOString();
 }
 
-export const GLOBAL_G3_FIXTURES_PER_STEP = 10;
+// With the free history endpoint restricted to three bookmakers, each fixture
+// needs one historical call. Eighteen calls per slot use the existing hard
+// network budget while observing the provider's 3-second per-key rate limit.
+export const GLOBAL_G3_FIXTURES_PER_STEP = 18;
 export const GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST = 3;
 export const GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP = 18;
 export const GLOBAL_G3_DISCOVERY_DELAY_MS = 550;
-export const GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS = 4_600;
+export const GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS = 3_200;
 export const GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS =
   (GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP - 1) * GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS;
 

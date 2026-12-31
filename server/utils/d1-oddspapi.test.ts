@@ -334,27 +334,23 @@ describe("OddsPapi safe account-access diagnostics", () => {
 });
 
 describe("OddsPapi GLOBAL historical bookmaker ordering", () => {
-  it("keeps every account-enabled bookmaker, with worldwide books ahead of Belgian-only ones", () => {
+  it("uses only the three highest-priority worldwide books and keeps exact OddsPapi slugs", () => {
     expect(rankGlobalG3HistoricalBookmakers([
       "bwin.be",
       "unibet.be",
-      "pinnacle",
+      "pinnacle+30",
       "bet365",
       "1xbet",
       "betfair",
       "marathonbet",
     ])).toEqual([
-      "pinnacle",
+      "pinnacle+30",
       "bet365",
       "1xbet",
-      "betfair",
-      "marathonbet",
-      "bwin.be",
-      "unibet.be",
     ]);
   });
 
-  it("uses all valid account books and removes duplicates or malformed slugs", () => {
+  it("removes duplicates or malformed slugs and caps the selected list at three", () => {
     expect(rankGlobalG3HistoricalBookmakers([
       "Pinnacle",
       "pinnacle",
@@ -362,7 +358,8 @@ describe("OddsPapi GLOBAL historical bookmaker ordering", () => {
       "",
       "bet365",
       "unibet.be",
-    ])).toEqual(["pinnacle", "bet365", "unibet.be"]);
+      "bwin.be",
+    ])).toEqual(["pinnacle", "bet365", "bwin.be"]);
   });
 
   it("keeps the only available bookmakers as a fallback without inventing account access", () => {
