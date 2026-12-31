@@ -1501,10 +1501,9 @@ describe("owner-scoped historical prematch market evidence", () => {
 });
 
 describe("authenticated owner GLOBAL G3 benchmark", () => {
-  it("keeps separate past-only cutoffs while reading the owner history in target batches", async () => {
+  it("groups shared archive reads by exact competition and preserves the latest target cutoff", async () => {
     const batchSizes: number[] = [];
     const statements: Array<{ sql: string; bindings: unknown[] }> = [];
-    const cutoffs = new Set<string>();
     const db = {
       prepare(sql: string) {
         return {
@@ -1515,11 +1514,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       },
       async batch(batch: Array<{ sql: string; bindings: unknown[] }>) {
         batchSizes.push(batch.length);
-        for (const statement of batch) {
-          statements.push(statement);
-          const targets = JSON.parse(String(statement.bindings[0])) as Array<{ kickoff_at:string }>;
-          for (const target of targets) cutoffs.add(target.kickoff_at);
-        }
+        for (const statement of batch) statements.push(statement);
         return batch.map(() => ({ success: true, results: [] }));
       },
     } as unknown as D1DatabaseBinding;
@@ -1532,11 +1527,28 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       )
     );
     const history = await readGlobalOwnerArchiveHistoryForBenchmark(db, ownerRows);
-    expect(batchSizes).toEqual([2, 2, 2]);
-    expect(statements).toHaveLength(6);
-    expect(cutoffs).toHaveLength(120);
-    expect(statements.every(statement => statement.sql.includes("f.kickoff_at<t.target_kickoff_at"))).toBe(true);
-    expect(String(statements[0]?.bindings[1])).toBe("2024-01-01T00:00:00.000Z");
+    const latestTargetKickoff = new Date(Date.UTC(2025, 0, 120)).toISOString();
+    expect(batchSizes).toEqual([1]);
+    expect(statements).toHaveLength(1);
+    expect(statements[0]?.sql).toContain("mb_european_archive_seasons_country_competition_season_idx");
+    expect(statements[0]?.sql).toContain("mb_global_public_results_country_competition_season_kickoff_idx");
+    expect(statements[0]?.sql).toContain("mb_open_matchday_global_country_competition_season_kickoff_idx");
+    expect(statements[0]?.sql).toContain("f.kickoff_at<?");
+    expect(statements[0]?.sql).not.toContain("CROSS JOIN targets");
+    expect(statements[0]?.bindings).toEqual([
+      "United States",
+      "Major League Soccer",
+      "2024-01-01T00:00:00.000Z",
+      latestTargetKickoff,
+      "United States",
+      "Major League Soccer",
+      "2024-01-01T00:00:00.000Z",
+      latestTargetKickoff,
+      "United States",
+      "Major League Soccer",
+      "2024-01-01T00:00:00.000Z",
+      latestTargetKickoff,
+    ]);
     expect(history).toEqual([]);
   });
 
@@ -1735,8 +1747,8 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
   it("uses only past matches from the exact same country and competition", () => {
     const target: HistoricalMatchRow = {
       id: "target",
-      home_team: "Club A",
-      away_team: "Club B",
+      home_team: "Alpha United",
+      away_team: "Beta Town",
       country: "United States",
       competition: "Major League Soccer",
       kickoff_at: "2025-08-01T18:00:00.000Z",
@@ -1750,6 +1762,46 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       row("future", "2025-08-02T18:00:00.000Z"),
     ]);
     expect(selected.map((item) => item.id)).toEqual(["same-competition"]);
+  });
+
+  it("keeps the latest 17 past matches per target team from the exact competition", () => {
+    const target: HistoricalMatchRow = {
+      id: "target-cap",
+      home_team: "Alpha United",
+      away_team: "Beta Town",
+      country: "United States",
+      competition: "Major League Soccer",
+      kickoff_at: "2025-02-01T18:00:00.000Z",
+      home_score: 1,
+      away_score: 0,
+    };
+    const history: HistoricalMatchRow[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      const kickoff = new Date(Date.UTC(2025, 0, index + 1, 18)).toISOString();
+      history.push(row("home-" + index, kickoff, "Alpha United", "Home Opponent " + index));
+      history.push(row("away-" + index, kickoff, "Away Opponent " + index, "Beta Town"));
+    }
+    history.push(row("future", "2025-02-02T18:00:00.000Z", "Alpha United", "Future Opponent"));
+    history.push(row("at-kickoff", "2025-02-01T18:00:00.000Z", "Alpha United", "Same Kickoff"));
+    history.push(row("other-competition", "2025-01-31T18:00:00.000Z", "Alpha United", "Cup Opponent", "USL Championship"));
+    history.push(row("other-country", "2025-01-31T18:00:00.000Z", "Alpha United", "Canada Opponent", "Major League Soccer", "Canada"));
+
+    const selected = selectGlobalOwnerHistoryForTarget(target, history);
+    const ids = new Set(selected.map(item => item.id));
+    expect(selected).toHaveLength(34);
+    expect(ids.has("home-0")).toBe(false);
+    expect(ids.has("home-1")).toBe(false);
+    expect(ids.has("home-2")).toBe(false);
+    expect(ids.has("home-3")).toBe(true);
+    expect(ids.has("home-19")).toBe(true);
+    expect(ids.has("away-0")).toBe(false);
+    expect(ids.has("away-2")).toBe(false);
+    expect(ids.has("away-3")).toBe(true);
+    expect(ids.has("away-19")).toBe(true);
+    expect(ids.has("future")).toBe(false);
+    expect(ids.has("at-kickoff")).toBe(false);
+    expect(ids.has("other-competition")).toBe(false);
+    expect(ids.has("other-country")).toBe(false);
   });
 
   it("does not approve truncated source history even when the available sample could score", () => {

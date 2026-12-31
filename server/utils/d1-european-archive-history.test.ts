@@ -5,6 +5,7 @@ import {
   mergeEuropeanArchiveHistory,
   readD1EuropeanArchiveHistory,
   readD1EuropeanArchiveHistoryPerTarget,
+  readD1GlobalArchiveHistoryByCompetition,
   readD1EuropeanArchiveLeagueHistory,
 } from "./d1-european-archive-history";
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
@@ -455,6 +456,129 @@ describe("shared European archive history integration", () => {
     expect(merged.rows).toHaveLength(1);
     expect(merged.rows[0]?.id).toBe("verified-2025-07-25");
   });
+  it("reads each exact GLOBAL country/competition once and preserves the latest target cutoff", async () => {
+    const submitted: Array<{ sql: string; values: unknown[] }> = [];
+    let batchCalls = 0;
+    const db = {
+      prepare(sql: string) {
+        return {
+          sql,
+          values: [] as unknown[],
+          bind(...values: unknown[]) {
+            this.values = values;
+            return this;
+          },
+        };
+      },
+      async batch(input: Array<{ sql: string; values: unknown[] }>) {
+        batchCalls += 1;
+        for (const statement of input) submitted.push(statement);
+        return input.map((statement, index) => {
+          const country = String(statement.values[0]);
+          const competition = String(statement.values[1]);
+          return {
+            success: true,
+            results: [{
+              fixture_id: 7000 + index,
+              league_id: 39,
+              season: 2026,
+              competition,
+              country,
+              kickoff_at: "2026-12-09T18:00:00.000Z",
+              status_short: "FT",
+              home_team: "Team A",
+              away_team: "Team B",
+              fulltime_home: 2,
+              fulltime_away: 0,
+            }, {
+              fixture_id: -1000000000000 - index - 1,
+              league_id: -1000000000,
+              season: 2026,
+              competition,
+              country,
+              kickoff_at: "2026-12-08T18:00:00.000Z",
+              status_short: "FT",
+              home_team: "Team C",
+              away_team: "Team D",
+              fulltime_home: 1,
+              fulltime_away: 1,
+            }, {
+              fixture_id: -2000000000000 - index - 1,
+              league_id: -2000000000,
+              season: 2026,
+              competition,
+              country,
+              kickoff_at: "2026-12-07T18:00:00.000Z",
+              status_short: "FT",
+              home_team: "Team E",
+              away_team: "Team F",
+              fulltime_home: 0,
+              fulltime_away: 1,
+            }],
+          };
+        });
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const history = await readD1GlobalArchiveHistoryByCompetition(db, [
+      { country: "India", competition: "Indian Super League", home_team: "Team A", away_team: "Team B", kickoff_at: "2026-12-10T18:00:00.000Z" },
+      { country: "India", competition: " indian super league ", home_team: "Team C", away_team: "Team D", kickoff_at: "2026-12-12T18:00:00.000Z" },
+      { country: "England", competition: "Premier League", home_team: "Team E", away_team: "Team F", kickoff_at: "2026-12-11T18:00:00.000Z" },
+    ]);
+
+    expect(batchCalls).toBe(1);
+    expect(submitted).toHaveLength(2);
+    expect(history).toHaveLength(6);
+    const india = submitted.find(item => item.values[0] === "India");
+    expect(india?.sql).toContain("mb_european_archive_seasons_country_competition_season_idx");
+    expect(india?.sql).toContain("mb_european_archive_fixtures_league_season_idx");
+    expect(india?.sql).toContain("mb_global_public_results_country_competition_season_kickoff_idx");
+    expect(india?.sql).toContain("mb_open_matchday_global_country_competition_season_kickoff_idx");
+    expect(india?.sql).not.toContain("CROSS JOIN targets");
+    expect(india?.sql).not.toContain("json_each");
+    expect(india?.sql).not.toContain("NOT EXISTS (SELECT 1 FROM mb_global_public_results prior");
+    expect(india?.values).toEqual([
+      "India", "Indian Super League", "2024-01-01T00:00:00.000Z", "2026-12-12T18:00:00.000Z",
+      "India", "Indian Super League", "2024-01-01T00:00:00.000Z", "2026-12-12T18:00:00.000Z",
+      "India", "Indian Super League", "2024-01-01T00:00:00.000Z", "2026-12-12T18:00:00.000Z",
+    ]);
+    expect(history.every(row => row.source_type === "GLOBAL_ARCHIVE")).toBe(true);
+    expect(history.some(row => row.id === "GLOBAL_ARCHIVE:-1000000000001")).toBe(true);
+    expect(history.some(row => row.id === "GLOBAL_ARCHIVE:-2000000000001")).toBe(true);
+  });
+
+  it("keeps Egypt restricted to the owner-verified archive source in GLOBAL history reads", async () => {
+    let capturedSql = "";
+    let capturedBindings: unknown[] = [];
+    const db = {
+      prepare(sql: string) {
+        capturedSql = sql;
+        return {
+          bind(...values: unknown[]) {
+            capturedBindings = values;
+            return this;
+          },
+        };
+      },
+      async batch(input: Array<{ sql: string; values: unknown[] }>) {
+        return input.map(() => ({ success: true, results: [] }));
+      },
+    } as unknown as D1DatabaseBinding;
+    await readD1GlobalArchiveHistoryByCompetition(db, [{
+      country: "Egypt",
+      competition: "Premier League",
+      home_team: "Team A",
+      away_team: "Team B",
+      kickoff_at: "2026-12-10T18:00:00.000Z",
+    }]);
+    expect(capturedSql).toContain("mb_european_archive_seasons_country_competition_season_idx");
+    expect(capturedSql).not.toContain("mb_global_public_results");
+    expect(capturedSql).not.toContain("mb_open_matchday_global_results");
+    expect(capturedBindings).toEqual([
+      "Egypt", "Premier League", "2024-01-01T00:00:00.000Z", "2026-12-10T18:00:00.000Z",
+    ]);
+  });
+
   it("uses the 2024+ 17-match archive window for GLOBAL while retaining Europe's 2025+ 80-match window", async () => {
     let sql = "";
     let bindings: unknown[] = [];
@@ -969,6 +1093,73 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
       country: "Belgium",
       source_type: "EUROPEAN_ARCHIVE",
     });
+  });
+
+  it("reads each exact GLOBAL country and competition once with the latest required cutoff", async () => {
+    const submitted: Array<{ sql: string; values: unknown[] }> = [];
+    let batchCalls = 0;
+    const rawRows = [
+      {
+        fixture_id: 501, league_id: 101, season: 2025, competition: "Major League Soccer",
+        country: "United States", kickoff_at: "2025-03-01T18:00:00.000Z", status_short: "FT",
+        home_team: "Alpha United", away_team: "Gamma FC", fulltime_home: 2, fulltime_away: 1,
+      },
+      {
+        fixture_id: 601, league_id: 201, season: 2025, competition: "USL Championship",
+        country: "United States", kickoff_at: "2025-04-01T18:00:00.000Z", status_short: "FT",
+        home_team: "Delta City", away_team: "Beta Town", fulltime_home: 0, fulltime_away: 0,
+      },
+    ];
+    const db = {
+      prepare(sql: string) {
+        return {
+          sql,
+          values: [] as unknown[],
+          bind(...values: unknown[]) {
+            this.values = values;
+            return this;
+          },
+        };
+      },
+      async batch(input: Array<{ sql: string; values: unknown[] }>) {
+        batchCalls += 1;
+        submitted.push(...input);
+        return input.map(statement => {
+          const competition = String(statement.values[1]);
+          const row = rawRows.find(item => item.competition === competition);
+          return { success: true, results: row ? [row] : [] };
+        });
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const history = await readD1GlobalArchiveHistoryByCompetition(db, [
+      { country: "United States", competition: "Major League Soccer", home_team: "Alpha United", away_team: "Beta Town", kickoff_at: "2025-02-01T18:00:00.000Z" },
+      { country: "United States", competition: "Major League Soccer", home_team: "Alpha United", away_team: "Beta Town", kickoff_at: "2025-02-10T18:00:00.000Z" },
+      { country: "United States", competition: "Major League Soccer", home_team: "Alpha United", away_team: "Beta Town", kickoff_at: "2025-04-01T18:00:00.000Z" },
+      { country: "United States", competition: "USL Championship", home_team: "Delta City", away_team: "Beta Town", kickoff_at: "2025-05-01T18:00:00.000Z" },
+    ]);
+
+    expect(batchCalls).toBe(1);
+    expect(submitted).toHaveLength(2);
+    expect(submitted.map(item => item.values[1])).toEqual(["Major League Soccer", "USL Championship"]);
+    expect(submitted.map(item => item.values[3])).toEqual([
+      "2025-04-01T18:00:00.000Z",
+      "2025-05-01T18:00:00.000Z",
+    ]);
+    for (const statement of submitted) {
+      expect(statement.sql).toContain("mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_competition_season_idx");
+      expect(statement.sql).toContain("f.kickoff_at>=? AND f.kickoff_at<?");
+      expect(statement.sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_competition_season_kickoff_idx");
+      expect(statement.sql).toContain("mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_competition_season_kickoff_idx");
+      expect(statement.sql).toContain("lower(trim(p.competition))=lower(trim(?))");
+      expect(statement.sql).not.toContain("json_each");
+      expect(statement.sql).not.toContain("ROW_NUMBER()");
+    }
+    expect(history.map(row => row.id)).toEqual([
+      "GLOBAL_ARCHIVE:501",
+      "GLOBAL_ARCHIVE:601",
+    ]);
+    expect(history.every(row => row.source_type === "GLOBAL_ARCHIVE")).toBe(true);
   });
 
   it("applies the same GLOBAL pre-kickoff filter in the resource-safe per-target query", async () => {

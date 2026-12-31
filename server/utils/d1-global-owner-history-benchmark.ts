@@ -5,7 +5,11 @@ import {
   type PoissonModelOptions,
 } from "./d1-prediction-engine";
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "./d1-global-beta-analysis";
-import { mergeEuropeanArchiveHistory, readD1EuropeanArchiveHistoryPerTarget, type EuropeanArchiveHistoryTargetWithFixtureId } from "./d1-european-archive-history";
+import {
+  mergeEuropeanArchiveHistory,
+  readD1GlobalArchiveHistoryByCompetition,
+  type EuropeanArchiveHistoryTarget,
+} from "./d1-european-archive-history";
 import type { D1DatabaseBinding } from "./d1-auth";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../supabase/functions/_shared/team-normalization";
@@ -1522,9 +1526,8 @@ export async function readGlobalOwnerArchiveHistoryForBenchmark(
   rows: GlobalOwnerHistoryInput[],
 ): Promise<HistoricalMatchRow[]> {
   if (!rows.length) return [];
-  const targets: EuropeanArchiveHistoryTargetWithFixtureId[] =
-    selectGlobalOwnerArchiveHistoryTargets(rows).map((row, index) => ({
-      fixture_id: index + 1,
+  const targets: EuropeanArchiveHistoryTarget[] =
+    selectGlobalOwnerArchiveHistoryTargets(rows).map(row => ({
       country: row.country ?? null,
       competition: row.competition ?? null,
       home_team: String(row.home_team ?? ""),
@@ -1533,21 +1536,10 @@ export async function readGlobalOwnerArchiveHistoryForBenchmark(
     }));
   if (!targets.length) return [];
 
-  // Most later targets already have four prior owner-verified league results
-  // per team. Query the shared archive only for early/under-covered fixtures;
-  // the exact per-target cutoff and 17-match cap remain enforced by D1 SQL.
-  const byTarget = await readD1EuropeanArchiveHistoryPerTarget(
-    db,
-    targets,
-    20,
-    GLOBAL_BETA_MAX_MATCHES_PER_TEAM,
-    "GLOBAL_ARCHIVE",
-  );
-  const unique = new Map<string, HistoricalMatchRow>();
-  for (const historyRows of byTarget.values()) {
-    for (const history of historyRows) unique.set(String(history.id), history);
-  }
-  return [...unique.values()];
+  // Read each exact country/competition once. The result is a shared league
+  // history pool; selectGlobalOwnerHistoryForTarget applies every target's
+  // strict kickoff cutoff and the same 17-game per-team union as production.
+  return readD1GlobalArchiveHistoryByCompetition(db, targets);
 }
 
 export interface GlobalOwnerG3Metrics {
@@ -1598,16 +1590,36 @@ function outcome(row: HistoricalMatchRow): "1" | "X" | "2" | null {
 }
 
 export function selectGlobalOwnerHistoryForTarget(
-  target: Pick<HistoricalMatchRow, "country" | "competition" | "kickoff_at">,
+  target: Pick<HistoricalMatchRow, "country" | "competition" | "kickoff_at" | "home_team" | "away_team">,
   history: HistoricalMatchRow[],
 ): HistoricalMatchRow[] {
   const cutoff = Date.parse(String(target.kickoff_at ?? ""));
   const country = normalized(target.country);
   const competition = normalized(target.competition);
-  return history.filter((row) =>
+  if (!Number.isFinite(cutoff) || !country || !competition) return [];
+
+  // The production GLOBAL history contract supplies at most the last 17
+  // completed league matches for each target team. The competition-level
+  // G3 archive reader returns shared rows once per league, so reproduce that
+  // exact per-target union here before either Poisson form or baseline uses it.
+  const prior = history.filter((row) =>
     normalized(row.country) === country &&
     normalized(row.competition) === competition &&
     Date.parse(String(row.kickoff_at ?? "")) < cutoff
+  );
+  const latestForTeam = (team: string) => prior
+    .filter(row => teamNamesMatch(row.home_team, team) || teamNamesMatch(row.away_team, team))
+    .sort((left, right) =>
+      Date.parse(String(right.kickoff_at ?? "")) - Date.parse(String(left.kickoff_at ?? "")) ||
+      right.id.localeCompare(left.id)
+    )
+    .slice(0, GLOBAL_BETA_MAX_MATCHES_PER_TEAM);
+  const selected = new Map<string, HistoricalMatchRow>();
+  for (const row of latestForTeam(target.home_team)) selected.set(row.id, row);
+  for (const row of latestForTeam(target.away_team)) selected.set(row.id, row);
+  return [...selected.values()].sort((left, right) =>
+    Date.parse(String(right.kickoff_at ?? "")) - Date.parse(String(left.kickoff_at ?? "")) ||
+    right.id.localeCompare(left.id)
   );
 }
 

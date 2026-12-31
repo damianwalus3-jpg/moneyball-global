@@ -674,6 +674,121 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
 }
 
 /**
+ * GLOBAL G3 audit history reader. Fetch each exact country/competition once,
+ * instead of repeating the same archive scan for every batch of twenty target
+ * fixtures. Each target's own kickoff cutoff and 17-match-per-team limit are
+ * applied by the benchmark after the grouped rows are loaded.
+ *
+ * The SQL intentionally has no substring team-name search and no broad
+ * target CROSS JOIN. The season/competition and league/season/kickoff indexes
+ * narrow each source to one domestic competition before any rows are returned.
+ */
+export async function readD1GlobalArchiveHistoryByCompetition(
+  db: D1DatabaseBinding,
+  targets: EuropeanArchiveHistoryTarget[],
+): Promise<HistoricalMatchRow[]> {
+  const groups = new Map<string, { country: string; competition: string; before: string }>();
+  for (const target of targets) {
+    const rawCountry = validString(target.country);
+    const competition = validString(target.competition);
+    const kickoff = Date.parse(String(target.kickoff_at ?? ""));
+    if (!rawCountry || !competition || !Number.isFinite(kickoff)) continue;
+    const country = canonicalArchiveCountry(rawCountry);
+    const key = country.toLocaleLowerCase() + "|" + competition.toLocaleLowerCase();
+    const before = new Date(kickoff).toISOString();
+    const existing = groups.get(key);
+    if (!existing) {
+      groups.set(key, { country, competition, before });
+    } else if (before > existing.before) {
+      // Preserve the first trimmed competition label used for the indexed
+      // query; only the as-of cutoff advances for later targets.
+      groups.set(key, { ...existing, before });
+    }
+  }
+  if (!groups.size) return [];
+
+  const prepared: D1Statement[] = [];
+  for (const group of groups.values()) {
+    const sources = [
+      "SELECT f.fixture_id AS fixture_id,f.league_id AS league_id,f.season AS season," +
+        "s.league_name AS competition,s.country AS country,f.kickoff_at AS kickoff_at," +
+        "f.status_short AS status_short,f.home_team AS home_team,f.away_team AS away_team," +
+        "f.fulltime_home AS fulltime_home,f.fulltime_away AS fulltime_away," +
+        "xg.home_expected_goals AS home_expected_goals,xg.away_expected_goals AS away_expected_goals " +
+        "FROM mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_competition_season_idx " +
+        "JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
+        "ON f.league_id=s.league_id AND f.season=s.season " +
+        "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
+        "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
+        "WHERE s.country=? AND lower(trim(s.league_name))=lower(trim(?)) AND s.season>=2024 " +
+        "AND f.kickoff_at>=? AND f.kickoff_at<? " +
+        "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+        "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL",
+    ];
+    // Both supplemental public sources are separately indexed by exact
+    // country + normalized competition + season + kickoff. Keep Egypt excluded
+    // from these sources exactly as the existing GLOBAL archive reader does.
+    const normalizedCountry = group.country.normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    if (normalizedCountry !== "egypt") {
+      sources.push(
+        "SELECT -1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season AS season," +
+          "p.competition AS competition,p.country AS country,p.kickoff_at AS kickoff_at," +
+          "p.status_short AS status_short,p.home_team AS home_team,p.away_team AS away_team," +
+          "p.fulltime_home AS fulltime_home,p.fulltime_away AS fulltime_away," +
+          "NULL AS home_expected_goals,NULL AS away_expected_goals " +
+          "FROM mb_global_public_results p INDEXED BY mb_global_public_results_country_competition_season_kickoff_idx " +
+          "WHERE p.country=? AND lower(trim(p.competition))=lower(trim(?)) AND p.season>=2024 " +
+          "AND p.kickoff_at>=? AND p.kickoff_at<? AND p.status_short='FT' " +
+          "AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL",
+        "SELECT -2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season AS season," +
+          "o.competition AS competition,o.country AS country,o.kickoff_at AS kickoff_at," +
+          "o.status_short AS status_short,o.home_team AS home_team,o.away_team AS away_team," +
+          "o.fulltime_home AS fulltime_home,o.fulltime_away AS fulltime_away," +
+          "NULL AS home_expected_goals,NULL AS away_expected_goals " +
+          "FROM mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_competition_season_kickoff_idx " +
+          "WHERE o.country=? AND lower(trim(o.competition))=lower(trim(?)) AND o.season>=2024 " +
+          "AND o.kickoff_at>=? AND o.kickoff_at<? AND o.status_short='FT' " +
+          "AND o.fulltime_home IS NOT NULL AND o.fulltime_away IS NOT NULL",
+      );
+    }
+    const sql = sources.join(" UNION ALL ");
+    const bindings: Array<string | number | null> = [
+      group.country, group.competition, GLOBAL_ARCHIVE_HISTORY_START_AT, group.before,
+    ];
+    if (normalizedCountry !== "egypt") {
+      bindings.push(
+        group.country, group.competition, GLOBAL_ARCHIVE_HISTORY_START_AT, group.before,
+        group.country, group.competition, GLOBAL_ARCHIVE_HISTORY_START_AT, group.before,
+      );
+    }
+    prepared.push(db.prepare(sql).bind(...bindings));
+  }
+
+  const rows = new Map<string, HistoricalMatchRow>();
+  const batchSize = GLOBAL_ARCHIVE_HISTORY_D1_BATCH_SIZE;
+  for (let offset = 0; offset < prepared.length; offset += batchSize) {
+    const batch = prepared.slice(offset, offset + batchSize);
+    const results = await executeArchiveHistoryBatchWithRetry(db, batch);
+    for (const result of results) {
+      for (const rawRow of result.results ?? []) {
+        const parsed = parseArchiveHistoryRow(rawRow, "GLOBAL_ARCHIVE");
+        if (parsed) rows.set(parsed.id, parsed);
+      }
+    }
+    if (offset + batch.length < prepared.length) {
+      await pauseArchiveHistoryBatch("GLOBAL_ARCHIVE");
+    }
+  }
+  return [...rows.values()].sort((left, right) =>
+    String(left.country ?? "").localeCompare(String(right.country ?? "")) ||
+    String(left.competition ?? "").localeCompare(String(right.competition ?? "")) ||
+    String(left.kickoff_at ?? "").localeCompare(String(right.kickoff_at ?? "")) ||
+    left.id.localeCompare(right.id)
+  );
+}
+
+/**
  * Reads only the most recent eighty provider-verified games per relevant archived
  * team, limited to the countries and teams in the current scan. It never uses
  * goals from unfinished fixtures or scores after extra time/penalty shoot-outs.
