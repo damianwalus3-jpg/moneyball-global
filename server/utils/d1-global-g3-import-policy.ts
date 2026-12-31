@@ -7,6 +7,23 @@
  * /historical-odds endpoint does not consume that monthly allowance but still
  * requires at least three seconds between calls.
  */
+export const GLOBAL_G3_ODDS_HISTORY_START_AT = "2026-01-01T00:00:00.000Z";
+
+/**
+ * Historical market coverage from OddsPapi begins in January 2026.
+ * Keep every chronological partition inside that archive window: development
+ * is training evidence, validation/holdout are evaluation-only evidence.
+ */
+export function selectGlobalG3HistoricalTargets<T extends { kickoff_at?: string | null }>(
+  targets: readonly T[],
+): T[] {
+  const cutoff = Date.parse(GLOBAL_G3_ODDS_HISTORY_START_AT);
+  return targets.filter(target => {
+    const kickoff = Date.parse(String(target.kickoff_at ?? ""));
+    return Number.isFinite(kickoff) && kickoff >= cutoff;
+  });
+}
+
 export const GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP = 1;
 export const GLOBAL_G3_DISCOVERY_INTERVAL_MS = 30 * 60 * 1000;
 
