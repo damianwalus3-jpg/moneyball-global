@@ -24,12 +24,11 @@ export function selectGlobalG3HistoricalTargets<T extends { kickoff_at?: string 
   });
 }
 
-// One scheduled slot may consume a bounded batch of discovery calls. The
-// provider's /fixtures rate limit is 500 ms per key; 550 ms preserves margin.
-// A full 2026 calendar span requires at most 42 nine-day windows, so 14 per
-// slot completes discovery in at most three half-hour slots (within the 80-call
-// G3 monthly reserve, including the single market catalogue request).
-export const GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP = 14;
+// One scheduled slot sweeps the full 2026 archive range in a single pass.
+// The maximum is 42 nine-day windows; 550 ms between calls respects the
+// provider's 500 ms per-key limit. One market catalogue + 42 fixture discovery
+// calls remain below the protected 80-request monthly G3 reserve.
+export const GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP = 42;
 export const GLOBAL_G3_DISCOVERY_INTERVAL_MS = 30 * 60 * 1000;
 
 export function isGlobalG3DiscoveryStepDue(lastCompletedAt: string, now = Date.now()): boolean {
