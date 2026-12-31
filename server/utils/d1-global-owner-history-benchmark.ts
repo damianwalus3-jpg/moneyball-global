@@ -1590,7 +1590,7 @@ function outcome(row: HistoricalMatchRow): "1" | "X" | "2" | null {
 }
 
 export function selectGlobalOwnerHistoryForTarget(
-  target: Pick<HistoricalMatchRow, "country" | "competition" | "kickoff_at" | "home_team" | "away_team">,
+  target: Pick<HistoricalMatchRow, "country" | "competition" | "kickoff_at">,
   history: HistoricalMatchRow[],
 ): HistoricalMatchRow[] {
   const cutoff = Date.parse(String(target.kickoff_at ?? ""));
@@ -1598,28 +1598,15 @@ export function selectGlobalOwnerHistoryForTarget(
   const competition = normalized(target.competition);
   if (!Number.isFinite(cutoff) || !country || !competition) return [];
 
-  // The production GLOBAL history contract supplies at most the last 17
-  // completed league matches for each target team. The competition-level
-  // G3 archive reader returns shared rows once per league, so reproduce that
-  // exact per-target union here before either Poisson form or baseline uses it.
-  const prior = history.filter((row) =>
+  // Preserve the complete exact-scope past-only league pool here. The
+  // production summarizeTeamForm function applies its result-availability
+  // delay first, then selects the latest 17 games for each target team. Capping
+  // this shared pool earlier would let not-yet-available results displace older
+  // valid games and reduce the eligible benchmark sample.
+  return history.filter((row) =>
     normalized(row.country) === country &&
     normalized(row.competition) === competition &&
     Date.parse(String(row.kickoff_at ?? "")) < cutoff
-  );
-  const latestForTeam = (team: string) => prior
-    .filter(row => teamNamesMatch(row.home_team, team) || teamNamesMatch(row.away_team, team))
-    .sort((left, right) =>
-      Date.parse(String(right.kickoff_at ?? "")) - Date.parse(String(left.kickoff_at ?? "")) ||
-      right.id.localeCompare(left.id)
-    )
-    .slice(0, GLOBAL_BETA_MAX_MATCHES_PER_TEAM);
-  const selected = new Map<string, HistoricalMatchRow>();
-  for (const row of latestForTeam(target.home_team)) selected.set(row.id, row);
-  for (const row of latestForTeam(target.away_team)) selected.set(row.id, row);
-  return [...selected.values()].sort((left, right) =>
-    Date.parse(String(right.kickoff_at ?? "")) - Date.parse(String(left.kickoff_at ?? "")) ||
-    right.id.localeCompare(left.id)
   );
 }
 
