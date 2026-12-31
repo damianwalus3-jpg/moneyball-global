@@ -107,6 +107,21 @@ async function executeArchiveHistoryBatchWithRetry(
 }
 type SharedArchiveSourceType = "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
 
+const GENERIC_GLOBAL_HISTORY_COUNTRIES = new Set([
+  "world", "international", "international clubs", "europe", "uefa", "unknown",
+  "asia", "africa", "north america", "south america", "central america",
+  "oceania", "caribbean", "caf", "afc", "concacaf", "ofc",
+]);
+
+function normalizedArchiveCountry(value: string): string {
+  return String(value ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim().replace(/\\s+/g, " ");
+}
+
+function requiresExactGlobalCompetition(country: string): boolean {
+  return GENERIC_GLOBAL_HISTORY_COUNTRIES.has(normalizedArchiveCountry(canonicalArchiveCountry(country)));
+}
+
 function canonicalArchiveCountry(value: string): string {
   const key = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
   const aliases: Record<string, string> = {
@@ -339,10 +354,20 @@ function archiveHistoryTargetsSql(
   maxMatchesPerTeam: number,
   includeGlobalPublicResults = false,
   includeEuropeanPublicResults = false,
+  useExactCompetitionIndexes = true,
 ): string {
   const safeMaxMatches = Number.isSafeInteger(maxMatchesPerTeam)
     ? Math.max(1, Math.min(80, maxMatchesPerTeam))
     : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM;
+  const globalPublicResultsIndex = useExactCompetitionIndexes
+    ? "mb_global_public_results_country_competition_season_kickoff_idx"
+    : "mb_global_public_results_country_season_kickoff_idx";
+  const openMatchdayResultsIndex = useExactCompetitionIndexes
+    ? "mb_open_matchday_global_country_competition_season_kickoff_idx"
+    : "mb_open_matchday_global_country_season_kickoff_idx";
+  const europeanArchiveSeasonsIndex = useExactCompetitionIndexes
+    ? "mb_european_archive_seasons_country_competition_season_idx"
+    : "mb_european_archive_seasons_country_league_idx";
   const europeanPublicResults = includeEuropeanPublicResults
     ? " UNION ALL " +
       "SELECT t.target_id,-3000000000000-p.id AS fixture_id,-3000000000 AS league_id,p.season,p.competition,p.country," +
@@ -366,7 +391,7 @@ function archiveHistoryTargetsSql(
       "SELECT t.target_id,-1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
-      "FROM targets t CROSS JOIN mb_global_public_results p INDEXED BY mb_global_public_results_country_competition_season_kickoff_idx " +
+      "FROM targets t CROSS JOIN mb_global_public_results p INDEXED BY " + globalPublicResultsIndex + " "
       "WHERE p.season>=2024 AND p.country=t.target_country AND lower(trim(p.country))<>'egypt' " +
       "AND (t.target_competition IS NULL OR lower(trim(p.competition))=lower(trim(t.target_competition))) " +
       "AND p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at " +
@@ -381,7 +406,7 @@ function archiveHistoryTargetsSql(
       "SELECT t.target_id,-2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country," +
       "o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
-      "FROM targets t CROSS JOIN mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_competition_season_kickoff_idx " +
+      "FROM targets t CROSS JOIN mb_open_matchday_global_results o INDEXED BY " + openMatchdayResultsIndex + " "
       "WHERE o.season>=2024 AND o.country=t.target_country AND lower(trim(o.country))<>'egypt' " +
       "AND (t.target_competition IS NULL OR lower(trim(o.competition))=lower(trim(t.target_competition))) " +
       "AND o.kickoff_at>=? AND o.kickoff_at<t.target_kickoff_at " +
@@ -411,7 +436,7 @@ function archiveHistoryTargetsSql(
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
       "xg.home_expected_goals,xg.away_expected_goals " +
       "FROM targets t " +
-      "CROSS JOIN mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_competition_season_idx " +
+      "CROSS JOIN mb_european_archive_seasons s INDEXED BY " + europeanArchiveSeasonsIndex + " "
       "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
       "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
       "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
@@ -621,9 +646,12 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
       payload.push({
         fixture_id: target.fixture_id,
         country: plan.countries[0]!,
-        // GLOBAL production history is exact-country + exact-competition.
-        // EUROPA intentionally keeps its existing cross-competition history.
-        competition: sourceType === "GLOBAL_ARCHIVE" ? validString(target.competition) : null,
+        // Domestic GLOBAL form combines all competitions in the same country,
+        // exactly like summarizeTeamForm. Only generic international labels
+        // (World/UEFA/CAF etc.) need an exact competition match.
+        competition: sourceType === "GLOBAL_ARCHIVE" && requiresExactGlobalCompetition(plan.countries[0]!)
+          ? validString(target.competition)
+          : null,
         kickoff_at: new Date(cutoff).toISOString(),
         search_entries: plan.search_entries,
       });
@@ -632,8 +660,14 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
 
     const includeGlobalPublicResults = sourceType === "GLOBAL_ARCHIVE";
     const includeEuropeanPublicResults = sourceType === "EUROPEAN_ARCHIVE";
-    const statement = db.prepare(archiveHistoryTargetsSql(maxMatchesPerTeam, includeGlobalPublicResults, includeEuropeanPublicResults))
-      .bind(...(includeGlobalPublicResults
+    const useExactCompetitionIndexes = includeGlobalPublicResults &&
+      payload.every(target => target.competition !== null);
+    const statement = db.prepare(archiveHistoryTargetsSql(
+      maxMatchesPerTeam,
+      includeGlobalPublicResults,
+      includeEuropeanPublicResults,
+      useExactCompetitionIndexes,
+    )).bind(...(includeGlobalPublicResults
         ? [JSON.stringify(payload), historyStartAt, historyStartAt, historyStartAt]
         : includeEuropeanPublicResults
           ? [JSON.stringify(payload), historyStartAt, EUROPEAN_PUBLIC_RESULTS_HISTORY_START_AT]
