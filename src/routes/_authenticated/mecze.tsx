@@ -1047,6 +1047,19 @@ function Mecze(){
   toast.success("Źródło Bet-Done ustawione. Pobierz CSV dla wybranego roku i wróć, aby zaimportować plik.");
 }
 
+function configureOlivierArchive(bookmaker:string){
+  setG3CsvProvider("Olivier Sports Data");
+  setG3CsvBookmaker(bookmaker);
+  setG3CsvSourceUrl("https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats");
+  setG3CsvSourceCountry("");
+  setG3CsvSourceCompetition("");
+  setG3CsvTimeKind("timestamped");
+  setG3CsvClosingConfirmed(false);
+  setG3CsvFile(null);
+  setG3CsvImportResult(null);
+  toast.success("Olivier ustawiony: "+bookmaker+". Pobierz ręcznie właściwy CSV i wskaż go w formularzu.");
+}
+
 async function importGlobalG3ManualCsv(){
   if(g3CsvImportBusy)return;
   if(!g3CsvFile){toast.error("Wybierz ręcznie pobrany plik CSV.");return;}
@@ -1769,6 +1782,19 @@ async function importGlobalG3ManualCsv(){
        <a className="text-primary underline underline-offset-2" href="https://bet-done.com/en/knowledge/databases/football/thailand-thai-league-2" target="_blank" rel="noreferrer" onClick={()=>configureBetDoneArchive("https://bet-done.com/en/knowledge/databases/football/thailand-thai-league-2")}>Thailand · League 2</a>
       </div>
       <p className="mt-2 text-[10px] leading-4 text-warning">Źródła obejmują archiwa do 2025 r. i nie zawierają wszystkich lig GLOBAL. Nie podmieniamy nazw rozgrywek ani nie dopasowujemy podobnych par drużyn na siłę.</p>
+     </div>
+     <div className="mt-3 rounded-lg border border-border bg-muted/20 p-3">
+      <div className="text-xs font-semibold">Olivier Sports Data · archiwum 1X2 z czasem UTC</div>
+      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Wybierz bukmachera, aby ustawić parser pliku 142-kolumnowego. Import czyta wyłącznie jego własne kolumny Close 1/X/2 oraz przypisany im czas UTC. Kickoff, Match_ID, kraj i liga są sprawdzane przed zapisem.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+       <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Pinnacle")}>Pinnacle</Button>
+       <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Bet365")}>Bet365</Button>
+       <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Unibet")}>Unibet</Button>
+       <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Betfair Sportsbook")}>Betfair</Button>
+       <Button size="sm" variant="outline" onClick={()=>configureOlivierArchive("Betsson")}>Betsson</Button>
+       <a className="self-center text-xs text-primary underline underline-offset-2" href="https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats" target="_blank" rel="noreferrer">Próbka / schemat CSV</a>
+      </div>
+      <p className="mt-2 text-[10px] leading-4 text-warning">Darmowa próbka ma 20 meczów i służy do sprawdzenia formatu, nie do zaliczenia próbki G3. Wczytuj wyciąg z konkretnych celów; limit importu to 4 MB i 5 000 wierszy. Każdy bukmacher jest importowany osobno. Niczego nie pobieramy ani nie kupujemy automatycznie.</p>
      </div>
      <div className="mt-3 grid gap-2 sm:grid-cols-2">
       <label className="text-xs">Dostawca / archiwum
