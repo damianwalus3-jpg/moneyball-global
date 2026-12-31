@@ -1,22 +1,24 @@
-# MONEYBALL GLOBAL — final Stage 3 status after PR #863
+# MONEYBALL GLOBAL — final Stage 3 status after PR #864
 
 Date: 2026-12-31
-Latest main SHA: `e98f3f91ad02197b294de83661c3a12d1776d8c5`
+Latest main SHA: `317ee0c24b41b66d454436c0dcccf8db600186f5`
 
 ## Delivered and verified code
 
 - PR #861: timestamped Olivier CSV support; selected bookmaker's own Close 1/X/2 and UTC close timestamp; preserve Match_ID/Kickoff_UTC; exact country, competition, ordered teams and kickoff ±4h.
 - PR #862: Android/mobile source and bookmaker presets; corrected product price/source distinction; public 20-match sample linked as smoke-test only.
 - PR #863: up to 50 CSV files selected at once; each remains <=4 MB; sequential authenticated uploads; backend still enforces <=5,000 rows/file; aggregated reporting and clear partial-completion behavior. Different bookmakers are kept separate.
+- PR #864: normalize the source's timestamp formatting, add parser coverage for the exact public Pinnacle sample fixture, and correct the product data/price documentation.
 - PR #861 PR CI #4780, Main CI #4781 and deploy #2108: SUCCESS.
 - PR #862 PR CI #4788, Main CI #4789 and deploy #2109: SUCCESS.
 - PR #863 PR CI #4790, Main CI #4791 and deploy #2110: SUCCESS.
+- PR #864 PR CI #4796, Main CI #4798 and deploy #2111: SUCCESS.
 - Files must be manually provided by the owner as CSV chunks of at most 4 MB and 5,000 rows per request (up to 50 chunks in one batch). Nothing was purchased, fetched from the vendor or imported.
 
-## Latest G3 audit — #120
+## Latest G3 audit — #121
 
-- Run `53021531058`; generated `2026-12-31T19:00:42.356Z`; status COMPLETE; business gate `BLOCKED_MODEL_OR_SAMPLE`; read-only diagnostic; provider requests = 0.
-- 3,258 owner history source rows fetched, not truncated; shared archive read 1,225 rows COMPLETE; 1,803 G3 targets.
+- Run `53024512117`; generated `2026-12-31T19:21:54.445Z`; status COMPLETE; business gate `BLOCKED_MODEL_OR_SAMPLE`; read-only diagnostic; provider requests = 0.
+- 3,259 owner history source rows fetched, not truncated; shared archive read 1,225 rows COMPLETE; 1,803 G3 targets.
 - Chronological partitions: development 1,081, validation 361, untouched holdout 361. Forecasts evaluated: 364,304,317.
 - Owner market quote evidence: 3,114 rows across 191 targets; zero development targets with market quotes. Market comparison fixtures 169 total: 52 validation and 117 holdout; 995 complete bookmaker triplets.
 - ODDS archive matching reviewed 848 rows; five same-scope ordered team-pair candidates; three rejected kickoff mismatches; two unique links; no ambiguous candidates. No new development market sample.
@@ -30,15 +32,15 @@ Latest main SHA: `e98f3f91ad02197b294de83661c3a12d1776d8c5`
 
 ## G4 / G6 latest production gates
 
-- G4 #397 / run `53021531015`: PASS; 5,278 fresh valid quote rows; 11 scheduled GLOBAL fixtures in seven-day horizon; 67 bookmakers; 333 complete 1X2 triplets; 59 stale rows rejected. Operational availability only, not profitability.
-- G6 #329 / run `53021530993`: `G6_BLOCKED`; zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24h.
+- G4 #398 / run `53024512090`: PASS; 5,280 fresh valid quote rows; 11 scheduled GLOBAL fixtures in seven-day horizon; 67 bookmakers; 333 complete 1X2 triplets; 59 stale rows rejected. Operational availability only, not profitability.
+- G6 #330 / run `53024512048`: `G6_BLOCKED`; zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24h.
 
 ## Olivier offer — corrected current opening/closing archive
 
 - Product: [Asia & Africa Football Opening & Closing Odds](https://sportsdataolivier.gumroad.com/l/gxvqou), currently **USD 199**.
 - 17,689 matches in seven leagues through 2026-11-30; 832,079 opening/closing prices; five named bookmakers (Bet365, Pinnacle, Unibet, Betfair Sportsbook, Betsson); 142 columns; one row per match. Each opening/closing price has a UTC recorded time.
 - The standard download contains opening and closing snapshots only, **not every intermediate price movement**. Full pre-match tick history and live odds are available on request and are separate custom data.
-- Public sample: 20 matches in the same 142-column format. Its CSV timestamps include 2020-10-18 T11:35:00 Z; the parser now removes whitespace around the ISO T and Z markers before validating.
+- Public sample: 20 matches in the same 142-column format. The resolved CSV uses canonical ISO UTC timestamps; the HTML blob preview visually inserts spaces around T/Z; the parser accepts both.
 - Date/competition overlap: up to 104 Botola Pro +38 Algeria = **142 potential development targets (13.1% of 1,081)** through Nov 30. Botola 2 (111 targets) is not covered. The 142 is not exact fixture/price coverage.
 - Book coverage varies by date: Bet365 whole period; Pinnacle from Sep 2018 with Aug 22–Dec 7, 2023 gap; Unibet from Apr 2017; Betsson from Jul 2022; Betfair from Nov 2023 with Oct 22, 2024–Sep 15, 2025 gap. From late Jun to Aug 23, 2026, only Bet365 has prices; 218 matches have no odds.
 - Separate All-in-One is USD 1,490 / 90 competitions; separate World Football Master is USD 199 and lacks named-book per-price UTC provenance. Neither is the $199 seven-league file.
