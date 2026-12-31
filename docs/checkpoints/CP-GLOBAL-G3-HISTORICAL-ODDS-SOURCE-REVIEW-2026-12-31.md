@@ -54,7 +54,7 @@ The latest G3 target distribution contains 122 Botola Pro, 111 Botola 2 and 46 A
 | Algeria — Ligue 1 | 46 | Listed | 38 |
 | Morocco — Botola 2 | 111 | Not listed | 0 confirmed |
 
-At most **142 development targets (13.1% of 1,081)** are therefore date/competition-eligible. This is an upper bound only; it does not prove that the exact match exists in the archive or that a chosen bookmaker has a complete 1/X/2 closing board.
+**142 targets across all G3 partitions** are date/competition-eligible by 2026-11-30. The development partition ends 2026-10-27; monthly coverage therefore allows at most **113 development candidates** (up to 88 Botola Pro +25 Algeria), with the exact total requiring target-level date matching. This is an upper bound only; it does not prove that the exact match exists in the archive or that a chosen bookmaker has a complete 1/X/2 closing board.
 
 ### Bookmaker gaps and import requirements
 
@@ -117,7 +117,7 @@ No source has been newly connected or imported by this review. G3 acceptance rem
 
 ## ## Product comparison against the other Olivier football archives
 
-The seller also has a broader **All-in-One Opening & Closing** archive at **USD 1,490**, covering 201,825 matches in 90 competitions through 2026-11-30. It carries named opening/closing prices with UTC times. Across the two G3 development competitions above, this longer horizon yields at most 104 Botola Pro +38 Algeria = **142 date-eligible candidates (13.1%)**. It is the same $199 seven-league opening/closing product described above; no quote coverage of those 142 exact target fixtures is verified.
+The seller also has a broader **All-in-One Opening & Closing** archive at **USD 1,490**, covering 201,825 matches in 90 competitions through 2026-11-30. It carries named opening/closing prices with UTC times. Across all G3 partitions, this longer horizon yields at most 104 Botola Pro +38 Algeria = **142 date-eligible targets**. Because development ends 2026-10-27, at most 113 could be development candidates; exact dates and exact match/quote coverage are unverified.
 
 The separate **World Football Master** is USD 199, 564,786 matches in 139 competitions and 75 countries, March 1998–April 27, 2026. Its 1X2 prices are source-average closing values from OddsPortal, not a named bookmaker board, and the product description does not establish per-price UTC timestamps. It is not accepted as G3 historical market evidence.
 
