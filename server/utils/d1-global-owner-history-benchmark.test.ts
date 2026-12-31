@@ -1269,7 +1269,7 @@ describe("owner-scoped historical prematch market evidence", () => {
     expect(query).toContain("julianday(json_extract(o.raw_quote,'$.target_kickoff_at'))=julianday(m.kickoff_at)");
     expect(query).toContain("julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(m.kickoff_at)");
     expect(query).toContain("trim(coalesce(json_extract(o.raw_quote,'$.provider_sport_key'),'')) LIKE 'soccer%'");
-    expect(query).toContain("TRIM(COALESCE(json_extract(o.raw_quote,'$.provider_event_id'),''))<>''");
+    expect(query).toContain("trim(coalesce(json_extract(o.raw_quote,'$.provider_event_id'),''))<>''");
     expect(query).not.toContain("o.kickoff_at");
   });
 
