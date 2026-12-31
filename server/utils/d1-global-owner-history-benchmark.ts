@@ -2005,6 +2005,145 @@ export function buildGlobalOwnerG3RecencyParameterShadowReport(
   };
 }
 
+export interface GlobalOwnerG3DixonColesTemperatureShadowReport {
+  status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT";
+  selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS";
+  candidate_count: number;
+  base_options: {
+    recency_half_life_days: number;
+    venue_shrinkage_matches: number;
+  };
+  selected_options: {
+    recency_half_life_days: number;
+    venue_shrinkage_matches: number;
+    dixon_coles_rho: number;
+    probability_temperature: number;
+  } | null;
+  development_selection_metrics: GlobalOwnerG3Metrics | null;
+  candidates: Array<{
+    dixon_coles_rho: number;
+    probability_temperature: number;
+    development_brier_score: number | null;
+    development_log_loss: number | null;
+    development_top_label_ece: number | null;
+  }>;
+  development: GlobalOwnerG3Metrics;
+  validation: GlobalOwnerG3Metrics;
+  untouched_holdout: GlobalOwnerG3Metrics;
+  validation_market: GlobalOwnerG3Metrics;
+  untouched_holdout_market: GlobalOwnerG3Metrics;
+  holdout_used_for_selection: false;
+  validation_used_for_selection: false;
+  market_used_for_selection: false;
+  applied_to_live_scan: false;
+}
+
+const GLOBAL_OWNER_G3_DIXON_COLES_RHO_CANDIDATES = [-0.15, -0.10, -0.05, 0, 0.05] as const;
+const GLOBAL_OWNER_G3_PROBABILITY_TEMPERATURE_CANDIDATES = [0.8, 1, 1.15, 1.35, 1.6] as const;
+
+/**
+ * Shadow-only second-stage model experiment.
+ *
+ * The recency/venue pair is frozen from its independent development-only
+ * study. Dixon-Coles rho and 1X2 temperature are then selected on development
+ * outcomes only. Validation, untouched holdout and market quotes are never
+ * consulted during selection and this configuration is not applied live.
+ */
+export function buildGlobalOwnerG3DixonColesTemperatureShadowReport(
+  developmentTargets: HistoricalMatchRow[],
+  validationTargets: HistoricalMatchRow[],
+  holdoutTargets: HistoricalMatchRow[],
+  history: HistoricalMatchRow[],
+  recencyParameterShadow: GlobalOwnerG3RecencyParameterShadowReport,
+  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
+): GlobalOwnerG3DixonColesTemperatureShadowReport {
+  const baseOptions = recencyParameterShadow.selected_options ?? {
+    recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
+    venue_shrinkage_matches: 4,
+  };
+  // Reuse strict-cutoff team forms. Only the probability model parameters differ.
+  const developmentPrepared = prepareGlobalOwnerG3Targets(developmentTargets, history);
+  const validationPrepared = prepareGlobalOwnerG3Targets(validationTargets, history);
+  const holdoutPrepared = prepareGlobalOwnerG3Targets(holdoutTargets, history);
+  const candidates = GLOBAL_OWNER_G3_DIXON_COLES_RHO_CANDIDATES.flatMap(dixonColesRho =>
+    GLOBAL_OWNER_G3_PROBABILITY_TEMPERATURE_CANDIDATES.map(probabilityTemperature => {
+      const options = {
+        ...baseOptions,
+        dixon_coles_rho: dixonColesRho,
+        probability_temperature: probabilityTemperature,
+      };
+      const rows = evaluatePreparedGlobalOwnerG3Targets(
+        developmentPrepared,
+        marketProbabilitiesByFixture,
+        options,
+      );
+      return { options, rows, metrics: calculateMetrics(rows, "model") };
+    }),
+  );
+  const comparable = candidates.filter(candidate =>
+    candidate.metrics.brier_score != null &&
+    candidate.metrics.log_loss != null &&
+    candidate.metrics.top_label_ece != null
+  );
+  comparable.sort((left, right) =>
+    (left.metrics.brier_score! - right.metrics.brier_score!) ||
+    (left.metrics.log_loss! - right.metrics.log_loss!) ||
+    (Math.abs(left.options.dixon_coles_rho) - Math.abs(right.options.dixon_coles_rho)) ||
+    (Math.abs(left.options.probability_temperature - 1) -
+      Math.abs(right.options.probability_temperature - 1)) ||
+    (left.options.dixon_coles_rho - right.options.dixon_coles_rho) ||
+    (left.options.probability_temperature - right.options.probability_temperature)
+  );
+  const selected = developmentPrepared.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS
+    ? comparable[0]
+    : undefined;
+  const options = selected?.options ?? {
+    ...baseOptions,
+    dixon_coles_rho: 0,
+    probability_temperature: 1,
+  };
+  const validation = evaluatePreparedGlobalOwnerG3Targets(
+    validationPrepared,
+    marketProbabilitiesByFixture,
+    options,
+  );
+  const holdout = evaluatePreparedGlobalOwnerG3Targets(
+    holdoutPrepared,
+    marketProbabilitiesByFixture,
+    options,
+  );
+  const fallbackDevelopment = selected ? selected.rows :
+    evaluatePreparedGlobalOwnerG3Targets(
+      developmentPrepared,
+      marketProbabilitiesByFixture,
+      options,
+    );
+  return {
+    status: selected ? "COMPLETE" : "INSUFFICIENT_DEVELOPMENT",
+    selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS",
+    candidate_count: candidates.length,
+    base_options: { ...baseOptions },
+    selected_options: selected ? { ...selected.options } : null,
+    development_selection_metrics: selected?.metrics ?? null,
+    candidates: candidates.map(candidate => ({
+      dixon_coles_rho: candidate.options.dixon_coles_rho,
+      probability_temperature: candidate.options.probability_temperature,
+      development_brier_score: candidate.metrics.brier_score,
+      development_log_loss: candidate.metrics.log_loss,
+      development_top_label_ece: candidate.metrics.top_label_ece,
+    })),
+    development: calculateMetrics(fallbackDevelopment, "model"),
+    validation: calculateMetrics(validation, "model"),
+    untouched_holdout: calculateMetrics(holdout, "model"),
+    validation_market: calculateMetrics(validation, "market"),
+    untouched_holdout_market: calculateMetrics(holdout, "market"),
+    holdout_used_for_selection: false,
+    validation_used_for_selection: false,
+    market_used_for_selection: false,
+    applied_to_live_scan: false,
+  };
+}
+
 export interface GlobalOwnerG3Report {
   gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
