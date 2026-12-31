@@ -34,10 +34,10 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     ]);
   });
 
-  it("uses one quota-metered settled-fixture window per half-hour Cron slot", () => {
-    expect(GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP).toBe(1);
+  it("batches fourteen quota-metered discovery windows and eighteen history fixtures per Cron slot", () => {
+    expect(GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP).toBe(14);
     expect(GLOBAL_G3_DISCOVERY_INTERVAL_MS).toBe(30 * 60 * 1000);
-    expect(GLOBAL_G3_FIXTURES_PER_STEP).toBe(10);
+    expect(GLOBAL_G3_FIXTURES_PER_STEP).toBe(18);
     expect(GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST).toBe(3);
     expect(GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP).toBe(18);
   });
@@ -59,10 +59,10 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     expect(canRunNextGlobalG3HistoricalBookmakerCall(Number.NaN)).toBe(false);
   });
 
-  it("keeps the maximum historical inter-request delay below ninety seconds", () => {
-    expect(GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS).toBe(4_600);
-    expect(GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS).toBe(78_200);
-    expect(GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS).toBeLessThan(90_000);
+  it("keeps the eighteen historical calls above the provider's three-second rate limit", () => {
+    expect(GLOBAL_G3_HISTORICAL_ODDS_DELAY_MS).toBe(3_200);
+    expect(GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS).toBe(54_400);
+    expect(GLOBAL_G3_MAX_HISTORICAL_STEP_DELAY_MS).toBeLessThan(60_000);
     expect(GLOBAL_G3_DISCOVERY_DELAY_MS).toBeGreaterThanOrEqual(500);
   });
 
@@ -90,22 +90,27 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     expect(batches.flat()).toEqual(books);
   });
 
-  it("returns one consecutive discovery window per slot without skipping", () => {
-    const input = Array.from({ length: 12 }, (_, index) => "window-" + index);
-    expect(sliceGlobalG3DiscoveryWindowBatch(input, 0)).toEqual(input.slice(0, 1));
-    expect(sliceGlobalG3DiscoveryWindowBatch(input, 1)).toEqual(input.slice(1, 2));
-    expect(sliceGlobalG3DiscoveryWindowBatch(input, 11)).toEqual(input.slice(11));
-    expect(sliceGlobalG3DiscoveryWindowBatch(input, -5)).toEqual(input.slice(0, 1));
-    expect(sliceGlobalG3DiscoveryWindowBatch(input, Number.NaN)).toEqual(input.slice(0, 1));
+  it("returns fourteen consecutive discovery windows per slot without skipping or duplicating", () => {
+    const input = Array.from({ length: 42 }, (_, index) => "window-" + index);
+    const first = sliceGlobalG3DiscoveryWindowBatch(input, 0);
+    const second = sliceGlobalG3DiscoveryWindowBatch(input, first.length);
+    const third = sliceGlobalG3DiscoveryWindowBatch(input, first.length + second.length);
+    expect(first).toHaveLength(14);
+    expect(second).toHaveLength(14);
+    expect(third).toHaveLength(14);
+    expect([...first, ...second, ...third]).toEqual(input);
+    expect(sliceGlobalG3DiscoveryWindowBatch(input, 41)).toEqual(input.slice(41));
+    expect(sliceGlobalG3DiscoveryWindowBatch(input, -5)).toEqual(input.slice(0, 14));
+    expect(sliceGlobalG3DiscoveryWindowBatch(input, Number.NaN)).toEqual(input.slice(0, 14));
   });
 
-  it("returns bounded consecutive fixture batches without skipping or duplicating", () => {
-    const input = Array.from({ length: 27 }, (_, index) => "fixture-" + index);
+  it("returns bounded eighteen-fixture batches without skipping or duplicating", () => {
+    const input = Array.from({ length: 43 }, (_, index) => "fixture-" + index);
     const first = sliceGlobalG3FixtureBatch(input, 0);
     const second = sliceGlobalG3FixtureBatch(input, first.length);
     const third = sliceGlobalG3FixtureBatch(input, first.length + second.length);
-    expect(first).toHaveLength(10);
-    expect(second).toHaveLength(10);
+    expect(first).toHaveLength(18);
+    expect(second).toHaveLength(18);
     expect(third).toHaveLength(7);
     expect([...first, ...second, ...third]).toEqual(input);
     expect(sliceGlobalG3FixtureBatch(input, 0, 3)).toEqual(input.slice(0, 3));
