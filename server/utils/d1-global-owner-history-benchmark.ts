@@ -2,6 +2,7 @@ import {
   calculatePoissonPicks,
   summarizeTeamForm,
   type HistoricalMatchRow,
+  type PoissonModelOptions,
 } from "./d1-prediction-engine";
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "./d1-global-beta-analysis";
 import { mergeEuropeanArchiveHistory, readD1EuropeanArchiveHistoryPerTarget, type EuropeanArchiveHistoryTargetWithFixtureId } from "./d1-european-archive-history";
@@ -1644,12 +1645,19 @@ export function splitGlobalOwnerHistoryChronologically<T>(rows: T[]): { developm
   };
 }
 
-function evaluate(
+interface PreparedGlobalOwnerG3Target {
+  target_id: string;
+  actual: "1" | "X" | "2";
+  home: ReturnType<typeof summarizeTeamForm>;
+  away: ReturnType<typeof summarizeTeamForm>;
+  baseline: [number, number, number];
+}
+
+function prepareGlobalOwnerG3Targets(
   targets: HistoricalMatchRow[],
   history: HistoricalMatchRow[],
-  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
-): ForecastRow[] {
-  const output: ForecastRow[] = [];
+): PreparedGlobalOwnerG3Target[] {
+  const prepared: PreparedGlobalOwnerG3Target[] = [];
   for (const target of targets) {
     const country = String(target.country ?? "");
     const competition = String(target.competition ?? "");
@@ -1665,10 +1673,29 @@ function evaluate(
       undefined, country, GLOBAL_BETA_MAX_MATCHES_PER_TEAM, competition,
     );
     if (home.matches < 4 || away.matches < 4) continue;
+    const baseline = baselineProbabilities(target, priorHistory);
+    const actual = outcome(target);
+    if (!baseline || !actual) continue;
+    prepared.push({
+      target_id: String(target.id ?? ""),
+      actual,
+      home,
+      away,
+      baseline,
+    });
+  }
+  return prepared;
+}
 
-    const picks = calculatePoissonPicks(home, away, {
-      recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
-    }).filter((pick) => pick.market === "1X2");
+function evaluatePreparedGlobalOwnerG3Targets(
+  prepared: PreparedGlobalOwnerG3Target[],
+  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]>,
+  modelOptions: Pick<PoissonModelOptions, "recency_half_life_days" | "venue_shrinkage_matches">,
+): ForecastRow[] {
+  const output: ForecastRow[] = [];
+  for (const target of prepared) {
+    const picks = calculatePoissonPicks(target.home, target.away, modelOptions)
+      .filter((pick) => pick.market === "1X2");
     const find = (selection: "1" | "X" | "2") =>
       picks.find((pick) => pick.selection === selection)?.probability;
     const p1 = find("1");
@@ -1676,17 +1703,27 @@ function evaluate(
     const p2 = find("2");
     if (p1 == null || px == null || p2 == null) continue;
     const total = p1 + px + p2;
-    const baseline = baselineProbabilities(target, priorHistory);
-    const actual = outcome(target);
-    if (!Number.isFinite(total) || total <= 0 || !baseline || !actual) continue;
+    if (!Number.isFinite(total) || total <= 0) continue;
     output.push({
-      actual,
+      actual: target.actual,
       model: [p1 / total, px / total, p2 / total],
-      baseline,
-      market: marketProbabilitiesByFixture.get(String(target.id ?? "")) ?? null,
+      baseline: target.baseline,
+      market: marketProbabilitiesByFixture.get(target.target_id) ?? null,
     });
   }
   return output;
+}
+
+function evaluate(
+  targets: HistoricalMatchRow[],
+  history: HistoricalMatchRow[],
+  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
+  modelOptions: Pick<PoissonModelOptions, "recency_half_life_days" | "venue_shrinkage_matches"> = {
+    recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
+  },
+): ForecastRow[] {
+  const prepared = prepareGlobalOwnerG3Targets(targets, history);
+  return evaluatePreparedGlobalOwnerG3Targets(prepared, marketProbabilitiesByFixture, modelOptions);
 }
 
 function calculateMetrics(rows: ForecastRow[], key: "model" | "baseline" | "market"): GlobalOwnerG3Metrics {
@@ -1833,6 +1870,135 @@ export function buildGlobalOwnerG3TemperatureShadowReport(
   };
 }
 
+export interface GlobalOwnerG3RecencyParameterShadowReport {
+  status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT";
+  selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS";
+  candidate_count: number;
+  selected_options: {
+    recency_half_life_days: number;
+    venue_shrinkage_matches: number;
+  } | null;
+  development_selection_metrics: GlobalOwnerG3Metrics | null;
+  candidates: Array<{
+    recency_half_life_days: number;
+    venue_shrinkage_matches: number;
+    development_brier_score: number | null;
+    development_log_loss: number | null;
+    development_top_label_ece: number | null;
+  }>;
+  development: GlobalOwnerG3Metrics;
+  validation: GlobalOwnerG3Metrics;
+  untouched_holdout: GlobalOwnerG3Metrics;
+  validation_market: GlobalOwnerG3Metrics;
+  untouched_holdout_market: GlobalOwnerG3Metrics;
+  holdout_used_for_selection: false;
+  validation_used_for_selection: false;
+  applied_to_live_scan: false;
+}
+
+const GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_CANDIDATES = [90, 180, 365, 730, 1460] as const;
+const GLOBAL_OWNER_G3_VENUE_SHRINKAGE_CANDIDATES = [2, 4, 8] as const;
+
+/**
+ * Shadow-only hyperparameter study. It chooses the recency/shrinkage pair on
+ * development outcomes only, then freezes that pair before evaluating later
+ * validation and untouched-holdout targets. It never writes live model policy.
+ */
+export function buildGlobalOwnerG3RecencyParameterShadowReport(
+  developmentTargets: HistoricalMatchRow[],
+  validationTargets: HistoricalMatchRow[],
+  holdoutTargets: HistoricalMatchRow[],
+  history: HistoricalMatchRow[],
+  marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
+): GlobalOwnerG3RecencyParameterShadowReport {
+  // Prepare each target's strict-cutoff history/team form only once. All
+  // candidates reuse these immutable summaries; only Poisson options differ.
+  const developmentPrepared = prepareGlobalOwnerG3Targets(developmentTargets, history);
+  const validationPrepared = prepareGlobalOwnerG3Targets(validationTargets, history);
+  const holdoutPrepared = prepareGlobalOwnerG3Targets(holdoutTargets, history);
+  const candidates = GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_CANDIDATES.flatMap(recencyHalfLifeDays =>
+    GLOBAL_OWNER_G3_VENUE_SHRINKAGE_CANDIDATES.map(venueShrinkageMatches => {
+      const options = {
+        recency_half_life_days: recencyHalfLifeDays,
+        venue_shrinkage_matches: venueShrinkageMatches,
+      };
+      const rows = evaluatePreparedGlobalOwnerG3Targets(
+        developmentPrepared,
+        marketProbabilitiesByFixture,
+        options,
+      );
+      return {
+        options,
+        rows,
+        metrics: calculateMetrics(rows, "model"),
+      };
+    }),
+  );
+  const comparable = candidates.filter(candidate =>
+    candidate.metrics.brier_score != null &&
+    candidate.metrics.log_loss != null &&
+    candidate.metrics.top_label_ece != null
+  );
+  comparable.sort((left, right) =>
+    (left.metrics.brier_score! - right.metrics.brier_score!) ||
+    (left.metrics.log_loss! - right.metrics.log_loss!) ||
+    (Math.abs(left.options.recency_half_life_days - GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS) -
+      Math.abs(right.options.recency_half_life_days - GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS)) ||
+    (Math.abs(left.options.venue_shrinkage_matches - 4) -
+      Math.abs(right.options.venue_shrinkage_matches - 4)) ||
+    (left.options.recency_half_life_days - right.options.recency_half_life_days) ||
+    (left.options.venue_shrinkage_matches - right.options.venue_shrinkage_matches)
+  );
+  const selected = developmentPrepared.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS
+    ? comparable[0]
+    : undefined;
+  const options = selected?.options ?? {
+    recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
+    venue_shrinkage_matches: 4,
+  };
+  const validation = evaluatePreparedGlobalOwnerG3Targets(
+    validationPrepared,
+    marketProbabilitiesByFixture,
+    options,
+  );
+  const holdout = evaluatePreparedGlobalOwnerG3Targets(
+    holdoutPrepared,
+    marketProbabilitiesByFixture,
+    options,
+  );
+  const fallbackDevelopment = selected ? selected.rows :
+    evaluatePreparedGlobalOwnerG3Targets(
+      developmentPrepared,
+      marketProbabilitiesByFixture,
+      {
+        recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
+        venue_shrinkage_matches: 4,
+      },
+    );
+  return {
+    status: selected ? "COMPLETE" : "INSUFFICIENT_DEVELOPMENT",
+    selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS",
+    candidate_count: candidates.length,
+    selected_options: selected ? { ...selected.options } : null,
+    development_selection_metrics: selected?.metrics ?? null,
+    candidates: candidates.map(candidate => ({
+      recency_half_life_days: candidate.options.recency_half_life_days,
+      venue_shrinkage_matches: candidate.options.venue_shrinkage_matches,
+      development_brier_score: candidate.metrics.brier_score,
+      development_log_loss: candidate.metrics.log_loss,
+      development_top_label_ece: candidate.metrics.top_label_ece,
+    })),
+    development: calculateMetrics(fallbackDevelopment, "model"),
+    validation: calculateMetrics(validation, "model"),
+    untouched_holdout: calculateMetrics(holdout, "model"),
+    validation_market: calculateMetrics(validation, "market"),
+    untouched_holdout_market: calculateMetrics(holdout, "market"),
+    holdout_used_for_selection: false,
+    validation_used_for_selection: false,
+    applied_to_live_scan: false,
+  };
+}
+
 export interface GlobalOwnerG3Report {
   gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
@@ -1842,6 +2008,7 @@ export interface GlobalOwnerG3Report {
   untouched_holdout: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
   temperature_calibration_shadow: GlobalOwnerG3TemperatureShadowReport;
   temperature_ece_shadow: GlobalOwnerG3TemperatureShadowReport;
+  recency_parameter_shadow: GlobalOwnerG3RecencyParameterShadowReport;
   market_implied_comparison: {
     status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
     sample: number;
@@ -1996,6 +2163,13 @@ export function buildGlobalOwnerG3Report(
     holdout,
     "MIN_DEVELOPMENT_ECE_THEN_BRIER",
   );
+  const recencyParameterShadow = buildGlobalOwnerG3RecencyParameterShadowReport(
+    chronological.development,
+    chronological.validation,
+    chronological.holdout,
+    modelHistory,
+    marketProbabilitiesByFixture,
+  );
   const devModel = calculateMetrics(development, "model");
   const devBaseline = calculateMetrics(development, "baseline");
   const validationModel = calculateMetrics(validation, "model");
@@ -2064,6 +2238,7 @@ export function buildGlobalOwnerG3Report(
     },
     temperature_calibration_shadow: temperatureCalibrationShadow,
     temperature_ece_shadow: temperatureEceShadow,
+    recency_parameter_shadow: recencyParameterShadow,
     market_implied_comparison: {
       status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
       sample: marketComparisonSample,
