@@ -1,3 +1,34 @@
+## Current verified update — PR #845 and official post-deploy G3/G4/G6 audit (2026-12-31)
+
+### Merged and deployed
+- PR #845 merged to main: https://github.com/damianwalus3-jpg/moneyball-global/pull/845.
+- Merge commit: `bccb87446619a62ccd82a5b499e45462a9d7e023`.
+- PR CI #4739, main CI #4740 and Cloudflare production deploy #2092: SUCCESS.
+- The optimized chronological Elo blend is a read-only G3 diagnostic shadow. It computes country/competition Elo snapshots once per target, respects the three-hour result-availability cutoff, rejects missing scores and chooses blend weight only on development. It does not change live scanning or coupon rules.
+
+### Official owner G3 audit #101
+- Actions run `52971371814`, generated `2026-12-31T13:17:09Z`: workflow SUCCESS, read-only audit COMPLETE, business gate `BLOCKED_MODEL_OR_SAMPLE`.
+- Owner-verified targets 1,803; development/validation/untouched holdout 1,081/361/361; forecasts 364/304/317.
+- Shared archive read COMPLETE: 1,225 rows; 197 duplicates ignored; no source truncation.
+- Primary model still beats the historical baseline, but same-fixture market comparison fails: validation model/market Brier 0.597337/0.583911 and log-loss 1.004424/0.986851; holdout model/market Brier 0.626744/0.589412 and log-loss 1.040591/0.984795.
+- Development targets with historical market quotes: 0. Market samples: validation52/holdout117; 995 complete bookmaker triplets.
+
+### New diagnostic challengers
+- Elo shadow: four weights, selected 0.30 only on development; coverage dev360/364, validation301/304, holdout317/317. Full validation Brier/log-loss 0.622875/1.040747; holdout 0.624234/1.037402. Same-market holdout Brier/log-loss 0.622662/1.036398 vs market 0.589412/0.984795. Not promoted.
+- Dixon–Coles shadow: 25 candidates; selected rho +0.05 and temperature1.35 on development. Previous official post-#843 benchmark showed worse full validation/holdout metrics than primary model. Not promoted.
+- Neither shadow changes live predictions or coupon eligibility.
+
+### Official G4 and G6 after deployment
+- G4 #378 / run `52971371835`: PASS — 5,134 fresh quote rows, 9 fixtures with complete 1X2 triplets, 325 complete provider/bookmaker triplets, 67 bookmakers; 48 stale quotes rejected.
+- G6 #310 / run `52971371784`: BLOCKED — zero official GLOBAL coupons, zero dual-source verified coupon results and zero official settlements in the last 24 hours.
+
+### Import and progress
+- OddsPapi remains deferred due exhausted request quota; resume recorded for 2027-01-01 00:00 UTC / 01:00 Europe/Brussels. Zero historical requests or quote rows have been imported.
+- Stage 3 engineering progress: **69.17% (69% rounded)**. Model-fit workstream moved from 30% to 35% solely for implementation/benchmark completion of two diagnostic challengers; this is not a model-quality pass.
+- Stage 3 business acceptance remains BLOCKED; GLOBAL automatic coupon generation remains disabled.
+- Full checkpoint: `docs/checkpoints/CP-GLOBAL-G3-POST-845-AUDIT-2026-12-31.md`.
+
+---
 ## Current verified update — PR #843: G3 Dixon–Coles shadow and post-deploy audit (2026-12-31)
 
 ### Merged and deployed
