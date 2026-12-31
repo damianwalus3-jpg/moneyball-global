@@ -971,6 +971,34 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     });
   });
 
+  it("uses exact competition filters and indexes for generic international GLOBAL targets", async () => {
+    let sql = "";
+    let bindings: unknown[] = [];
+    const db = {
+      prepare(statement: string) {
+        sql = statement;
+        return { bind(...values: unknown[]) { bindings = values; return {}; } };
+      },
+      async batch() {
+        return [{ success: true, results: [] }];
+      },
+    } as unknown as D1DatabaseBinding;
+
+    await readD1EuropeanArchiveHistoryPerTarget(db, [{
+      fixture_id: 78,
+      country: "World",
+      home_team: "Flamengo",
+      away_team: "Palmeiras",
+      competition: "Copa Libertadores",
+      kickoff_at: "2026-12-30T20:00:00.000Z",
+    }], 1, 17, "GLOBAL_ARCHIVE");
+
+    expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_competition_season_kickoff_idx");
+    expect(sql).toContain("mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_competition_season_kickoff_idx");
+    expect(sql).toContain("mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_competition_season_idx");
+    expect(JSON.parse(String(bindings[0]))[0].competition).toBe("Copa Libertadores");
+  });
+
   it("applies the same GLOBAL pre-kickoff filter in the resource-safe per-target query", async () => {
     let sql = "";
     let bindings: unknown[] = [];
@@ -996,15 +1024,16 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
       ...target,
       fixture_id: 77,
     }], 1, 17, "GLOBAL_ARCHIVE");
-    expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_competition_season_kickoff_idx");
-    expect(sql).toContain("mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_competition_season_kickoff_idx");
-    expect(sql).toContain("mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_competition_season_idx");
+    // Domestic GLOBAL form must retain same-country league and cup matches.
+    expect(sql).toContain("mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx");
+    expect(sql).toContain("mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_league_idx");
     expect(sql).toContain("(t.target_competition IS NULL OR lower(trim(s.league_name))=lower(trim(t.target_competition)))");
     expect(sql).toContain("(t.target_competition IS NULL OR lower(trim(p.competition))=lower(trim(t.target_competition)))");
     expect(sql).toContain("(t.target_competition IS NULL OR lower(trim(o.competition))=lower(trim(t.target_competition)))");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at");
     expect(sql).toContain("o.kickoff_at>=? AND o.kickoff_at<t.target_kickoff_at");
-    expect(JSON.parse(String(bindings[0]))[0].competition).toBe("Indian Super League");
+    expect(JSON.parse(String(bindings[0]))[0].competition).toBeNull();
     expect(bindings).toHaveLength(4);
     expect(bindings[1]).toBe("2024-01-01T00:00:00.000Z");
     expect(bindings[2]).toBe("2024-01-01T00:00:00.000Z");
