@@ -37,6 +37,8 @@ import {
 import { sameFixtureCompetitionScope, teamNamesMatch } from "../../../../utils/api-football-team-matching";
 import {
   GLOBAL_G3_DISCOVERY_DELAY_MS,
+  GLOBAL_G3_ODDS_HISTORY_START_AT,
+  selectGlobalG3HistoricalTargets,
   getGlobalG3HistoricalFixturesPerStep,
   getNextGlobalG3DiscoveryAt,
   isGlobalG3DiscoveryStepDue,
@@ -55,7 +57,6 @@ import {
 } from "../../../../utils/d1-oddspapi-discovery-windows";
 
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
-const ODDS_HISTORY_START_AT = "2026-01-01T00:00:00.000Z";
 // v4 expands the source plan to every 2026 chronological split (including development)
  // and writes the exact target/result identity fields required by the G3 SQL verifier.
 const PLAN_VERSION = 4;
@@ -334,8 +335,7 @@ function buildG3Targets(rows: GlobalOwnerHistoryInput[], ownerId: string): G3Tar
   // Include all chronological partitions for which the provider documents archive
   // coverage (January 2026 onward). Development quotes are training evidence only;
   // validation and untouched holdout remain evaluation-only in the benchmark.
-  return canonical
-    .filter(row => Date.parse(String(row.kickoff_at ?? "")) >= Date.parse(ODDS_HISTORY_START_AT))
+  return selectGlobalG3HistoricalTargets(canonical)
     .map(row => ({
       id: String(row.id),
       owner_id: ownerId,
