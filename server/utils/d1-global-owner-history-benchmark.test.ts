@@ -2229,8 +2229,12 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       "Alpha United", "Beta Town",
       "Major League Soccer", "United States", 2, 1,
     ));
+    const targets = Array.from({ length: 30 }, (_, index) => ({
+      ...target,
+      id: "league-availability-target-" + index,
+    }));
     const before = buildGlobalOwnerG3LeagueBaselineShadowReport(
-      [target], [], [], history,
+      targets, [], [], history,
     );
     const targetWithLateSameDay = row(
       "league-availability-late",
@@ -2239,10 +2243,12 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       "Major League Soccer", "United States", 9, 0,
     );
     const after = buildGlobalOwnerG3LeagueBaselineShadowReport(
-      [target], [], [], [...history, targetWithLateSameDay],
+      targets, [], [], [...history, targetWithLateSameDay],
     );
-    expect(before.development_with_league_baseline).toBe(1);
-    expect(after.development_with_league_baseline).toBe(1);
+    expect(before.status).toBe("COMPLETE");
+    expect(after.status).toBe("COMPLETE");
+    expect(before.development_with_league_baseline).toBe(30);
+    expect(after.development_with_league_baseline).toBe(30);
     expect(before.development_with_league_baseline).toBe(after.development_with_league_baseline);
     expect(before.development_selection_metrics).toEqual(after.development_selection_metrics);
   });
