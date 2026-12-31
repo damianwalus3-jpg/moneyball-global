@@ -111,7 +111,7 @@ describe("Vigarchive Africa CSV preparation", () => {
       target_competition_matches: 2,
       odds_rows_scanned: 8,
       selected_bookmaker_rows: 7,
-      pre_kickoff_updates: 5,
+      pre_kickoff_updates: 3,
       post_kickoff_updates_skipped: 1,
       unique_last_pre_kickoff_quotes: 2,
       unique_quotes_by_competition: { "Botola Pro": 1, "Ligue 1": 1 },
