@@ -1531,7 +1531,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       )
     );
     const history = await readGlobalOwnerArchiveHistoryForBenchmark(db, ownerRows);
-    expect(batchSizes).toEqual([5, 1]);
+    expect(batchSizes).toEqual([2, 2, 2]);
     expect(statements).toHaveLength(6);
     expect(cutoffs).toHaveLength(120);
     expect(statements.every(statement => statement.sql.includes("f.kickoff_at<t.target_kickoff_at"))).toBe(true);
