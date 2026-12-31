@@ -33,18 +33,28 @@ const GLOBAL_G3_BOOKMAKER_PRIORITY = [
 export function rankGlobalG3HistoricalBookmakers(available: readonly string[]): string[] {
   const normalized = [...new Set(available
     .map(value => String(value ?? "").trim().toLowerCase())
-    .filter(value => /^[a-z0-9][a-z0-9._-]{0,80}$/.test(value)))];
+    // OddsPapi uses slugs such as "pinnacle+30"; keep the suffix because it
+    // identifies the exact provider book variant returned by /account.
+    .filter(value => /^[a-z0-9][a-z0-9.+_-]{0,80}$/.test(value)))];
   const priorityIndex = new Map<string, number>(
     GLOBAL_G3_BOOKMAKER_PRIORITY.map((slug, index) => [slug, index]),
   );
+  const priorityFor = (slug: string): number => {
+    const exact = priorityIndex.get(slug);
+    if (exact != null) return exact;
+    // A provider margin suffix (e.g. "pinnacle+30") still belongs to the
+    // underlying priority bookmaker, but the original slug is preserved.
+    const base = slug.split("+", 1)[0] ?? slug;
+    return priorityIndex.get(base) ?? Number.MAX_SAFE_INTEGER;
+  };
   return normalized.sort((left, right) => {
-    const leftPriority = priorityIndex.get(left) ?? Number.MAX_SAFE_INTEGER;
-    const rightPriority = priorityIndex.get(right) ?? Number.MAX_SAFE_INTEGER;
+    const leftPriority = priorityFor(left);
+    const rightPriority = priorityFor(right);
     if (leftPriority !== rightPriority) return leftPriority - rightPriority;
     const leftBelgian = left.endsWith(".be") ? 1 : 0;
     const rightBelgian = right.endsWith(".be") ? 1 : 0;
     return leftBelgian - rightBelgian || left.localeCompare(right);
-  });
+  }).slice(0, 3);
 }
 
 
