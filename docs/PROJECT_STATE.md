@@ -1,3 +1,13 @@
+## Current verified update — Olivier archive source correction and PR #861 import capability (2026-12-31)
+
+- Main commit: `23782cbac2aefb1fa0bad17941e2208147b95fac`. PR #861 merged; Main CI #4781 and Cloudflare deploy #2108: SUCCESS.
+- G3 #117 / run `53019194892`: complete audit, `BLOCKED_MODEL_OR_SAMPLE`; dev/validation/holdout 1,081/361/361. 3,114 linked owner market quote rows /191 matches, **0 development target quote coverage**. ODDS archive matcher: 848 rows scanned, five same-scope team pair candidates, 3 kickoff mismatches, two links, none ambiguous. No new development market sample.
+- G4 #394 PASS; G6 #327 remains `G6_BLOCKED` with no official coupon/dual-source settlement cycle.
+- Correct current source: Olivier's dedicated timestamped Asia/Africa pack is **$499**, 17,329 fixtures, 7 leagues, data through 2026-09-30, 31.45m timestamped quotes, five named bookmakers and 37 snapshot books. At most 64 G3 development dates overlap (53 Botola Pro +11 Algeria), before exact fixture checks. All-in-One is $1,490 through Nov30 (up to142 candidates); World Football Master is a separate $199 average-close file without UTC timestamps.
+- PR #861 parser supports each named book's exact close 1/X/2 and UTC time, preserves Match_ID/Kickoff_UTC and requires exact target kickoff within ±4h. UI presets are under PR #862. Manual import limits 4 MB /5,000 rows; extract/parts must be owner-approved.
+- Stage 3 engineering readiness remains **70.83% (71% rounded)**; no source rows imported and no price purchased. The live coupon generator remains disabled.
+
+---
 ## Current verified update — PR #859, final CI/deploy and G3/G4/G6 audit (2026-12-31)
 
 - Latest main commit: `1a664f6f641d251376edec53194c5fd5f573bdd6`.
@@ -17,16 +27,16 @@
 
 ---
 
-## Current verified update — Olivier Sports Data targeted development coverage review (2026-12-31)
+## Current verified update — Olivier timestamped Asia/Africa pack correction (2026-12-31)
 
-- Main baseline for this documentation review: `eb1c09f67eb17349d10860970a2d8ef42cc1b361`; PR #858 checkpoint is merged. Latest verified main CI #4769 and Cloudflare deploy #2104 were SUCCESS on `55271fa3328b46064b7779064cdb51e8df6b2f41`; doc-only checkpoint commit follows.
-- Current Stage 3 engineering readiness remains **70.83% (71% rounded)**. No percentage increase is recorded for an untested external dataset.
-- G3 #113 has 1,081 development targets and zero historical market-quote coverage. Its target competition summary contains 122 Morocco Botola Pro fixtures, 111 Morocco Botola 2 fixtures and 46 Algeria Ligue 1 fixtures.
-- Olivier Sports Data's current dedicated Asia/Africa opening/closing product is **$199** and covers 17,689 matches in seven leagues through 2026-11-30. It includes timestamped opening/closing FT 1X2 prices from named bookmakers. Against this horizon, at most **104 Botola Pro + 38 Algeria = 142 date-eligible development candidates** (13.1% of 1,081), before exact fixture/bookmaker checks. The separate 90-competition All-in-One is $1,490. Custom pre-match every-price-move data is available on request, not included in the $199 product. Date eligibility is not confirmed quote coverage.
-- No vendor contact, purchase, sample request or import has been made. Owner fixture identities are not disclosed externally without approval. The next verification is a free 25-match custom sample covering Algeria and Botola Pro development fixtures, then a row-level exact-identity/timestamp/complete-1X2 audit and written price/licence check for any larger extract.
-- This candidate cannot resolve all GLOBAL development markets: the publicly listed Africa/Asia package covers seven leagues only, and the 142 count is a date-range upper bound. Other competitions remain uncovered unless the seller confirms them separately.
-- G3 remains `BLOCKED_MODEL_OR_SAMPLE`; G4 PASS is availability only; G6 remains blocked by zero genuine coupon/settlement evidence. GLOBAL automatic coupon generation stays disabled.
-- Detailed review: `docs/checkpoints/CP-GLOBAL-G3-HISTORICAL-ODDS-SOURCE-REVIEW-2026-12-31.md`.
+- Main commit after the Olivier CSV parser: `23782cbac2aefb1fa0bad17941e2208147b95fac`; PR #861 merged. PR CI #4780, Main CI #4781 and Cloudflare deploy #2108: SUCCESS.
+- The current dedicated timestamped Asia/Africa product is **USD 499**, not $199: 17,329 matches in seven top flights through 2026-09-30; 31,454,431 timestamped prices, five named books plus 37 snapshot books, pre-match and in-play, opening/closing times. Product page: https://sportsdataolivier.gumroad.com/l/gxvqou
+- Of G3's 1,081 development targets, 53 Botola Pro + 11 Algeria fixtures = at most **64 date-eligible candidates (5.9%)** through 2026-09-30. These are not verified fixture/quote matches; Botola 2 (111 targets) is not in this package.
+- The separate $1,490 All-in-One covers 90 competitions through 2026-11-30; its date-eligible upper bound across Botola Pro/Algeria is 142 targets. The separate $199 World Football Master is OddsPortal average-closing data without per-price UTC timestamps and is not accepted as G3 market evidence.
+- Public free sample: 20 matches; no sample or product has been requested or purchased. No owner fixture list was sent to the seller.
+- PR #861 adds bookmaker-specific CSV parser and exact kickoff checks. The mobile UI presets are in PR #862. Import is manual, one bookmaker at a time; the route supports CSV up to 4 MB / 5,000 rows, not the 375 MB source ZIP.
+- G3 #117 remains `BLOCKED_MODEL_OR_SAMPLE`, with zero development market quote coverage. G4 #394 PASS; G6 #327 BLOCKED. Stage 3 engineering readiness remains **70.83% (71% rounded)**. GLOBAL automatic coupon generation remains disabled.
+- Detailed source review: `docs/checkpoints/CP-GLOBAL-G3-HISTORICAL-ODDS-SOURCE-REVIEW-2026-12-31.md`.
 
 ---
 
