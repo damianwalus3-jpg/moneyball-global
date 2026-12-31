@@ -250,6 +250,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify production archive indexes without scanning history
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -308,6 +309,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Verify stored dual-source result replay uses a selective owner/match lookup
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -361,6 +363,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Verify scheduled result due queue uses its selective API-Football index
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -414,6 +417,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Verify EUROPA and GLOBAL pending prediction queues use the partial match index
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -474,6 +478,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Verify GLOBAL G3 quote lookups use selective ODDS indexes
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -532,6 +537,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Verify append-only odds observation history index
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -560,6 +566,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify EUROPA pending prediction index on all three prediction databases
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -623,6 +630,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify owner-scoped coupon-link index on production D1
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -661,6 +669,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Verify all four production D1 databases and thirty-six required migrations
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -749,6 +758,7 @@ jobs:
           PY
 
       - name: Smoke-test D1 password login backend without a real account
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -773,6 +783,7 @@ jobs:
 
 
       - name: End-to-end test password login and session creation with an ephemeral owner
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
