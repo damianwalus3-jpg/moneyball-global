@@ -33,12 +33,16 @@ Latest main SHA: `e98f3f91ad02197b294de83661c3a12d1776d8c5`
 - G4 #397 / run `53021531015`: PASS; 5,278 fresh valid quote rows; 11 scheduled GLOBAL fixtures in seven-day horizon; 67 bookmakers; 333 complete 1X2 triplets; 59 stale rows rejected. Operational availability only, not profitability.
 - G6 #329 / run `53021530993`: `G6_BLOCKED`; zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24h.
 
-## Olivier offer — keep products distinct
+## Olivier offer — corrected current opening/closing archive
 
-- Dedicated timestamped Asia/Africa pack: USD 499; 17,329 matches, seven leagues, 2016-08-28 to 2026-09-30, 31,454,431 timestamped prices; five named books plus 37 snapshot books. Date overlap: 53 Botola Pro +11 Algeria = at most 64 development candidates (5.9%), not verified fixture or quote coverage. Botola 2 not included.
-- All-in-One: USD 1,490, 90 competitions through 2026-11-30; at most 142 date-eligible Botola Pro/Algeria targets. World Football Master: USD 199, OddsPortal average close, no proof of per-price UTC timestamps and not G3-admissible.
-- Public sample is 20 matches; parser smoke test only, below the 30 distinct development fixture threshold. No purchase/sample request/contact or quote import.
-
+- Product: [Asia & Africa Football Opening & Closing Odds](https://sportsdataolivier.gumroad.com/l/gxvqou), currently **USD 199**.
+- 17,689 matches in seven leagues through 2026-11-30; 832,079 opening/closing prices; five named bookmakers (Bet365, Pinnacle, Unibet, Betfair Sportsbook, Betsson); 142 columns; one row per match. Each opening/closing price has a UTC recorded time.
+- The standard download contains opening and closing snapshots only, **not every intermediate price movement**. Full pre-match tick history and live odds are available on request and are separate custom data.
+- Public sample: 20 matches in the same 142-column format. Its CSV timestamps include 2020-10-18 T11:35:00 Z; the parser now removes whitespace around the ISO T and Z markers before validating.
+- Date/competition overlap: up to 104 Botola Pro +38 Algeria = **142 potential development targets (13.1% of 1,081)** through Nov 30. Botola 2 (111 targets) is not covered. The 142 is not exact fixture/price coverage.
+- Book coverage varies by date: Bet365 whole period; Pinnacle from Sep 2018 with Aug 22–Dec 7, 2023 gap; Unibet from Apr 2017; Betsson from Jul 2022; Betfair from Nov 2023 with Oct 22, 2024–Sep 15, 2025 gap. From late Jun to Aug 23, 2026, only Bet365 has prices; 218 matches have no odds.
+- Separate All-in-One is USD 1,490 / 90 competitions; separate World Football Master is USD 199 and lacks named-book per-price UTC provenance. Neither is the $199 seven-league file.
+- The app accepts up to 50 CSV files, each <=4 MB and <=5,000 rows. No product purchase, sample request, vendor contact or quote import has occurred.
 ## Stage 3 engineering percentage
 
 **70.83% exact (71% rounded); 4.17 percentage points remain to 75%.**
