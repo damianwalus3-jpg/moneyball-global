@@ -2842,3 +2842,39 @@ export function buildGlobalOwnerG3Report(
     production_coupon_gate: "NOT_APPROVED_REQUIRES_G4_AND_G6",
   };
 }
+
+
+/**
+ * Count exact target-date eligibility for a historical archive with a stated
+ * UTC coverage floor. Invalid timestamps are reported separately and never
+ * treated as covered. Eligibility alone does not establish quote availability.
+ */
+export function summarizeGlobalOwnerArchiveFloorEligibility(
+  rows: readonly { kickoff_at?: string | null }[],
+  archiveFloor: string,
+): {
+  targets: number;
+  targets_on_or_after_archive_floor: number;
+  targets_before_archive_floor: number;
+  targets_with_invalid_kickoff: number;
+} {
+  const floor = Date.parse(archiveFloor);
+  if (!Number.isFinite(floor)) {
+    throw new Error("GLOBAL_OWNER_INVALID_ARCHIVE_FLOOR");
+  }
+  let onOrAfter = 0;
+  let before = 0;
+  let invalid = 0;
+  for (const row of rows) {
+    const kickoff = Date.parse(String(row.kickoff_at ?? ""));
+    if (!Number.isFinite(kickoff)) invalid += 1;
+    else if (kickoff >= floor) onOrAfter += 1;
+    else before += 1;
+  }
+  return {
+    targets: rows.length,
+    targets_on_or_after_archive_floor: onOrAfter,
+    targets_before_archive_floor: before,
+    targets_with_invalid_kickoff: invalid,
+  };
+}
