@@ -67,7 +67,7 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
   });
 
   it("sizes fixture batches by the number of three-bookmaker history calls", () => {
-    expect(getGlobalG3HistoricalFixturesPerStep(3)).toBe(10);
+    expect(getGlobalG3HistoricalFixturesPerStep(3)).toBe(18);
     expect(getGlobalG3HistoricalFixturesPerStep(9)).toBe(6);
     expect(getGlobalG3HistoricalFixturesPerStep(12)).toBe(4);
     expect(getGlobalG3HistoricalFixturesPerStep(21)).toBe(2);
