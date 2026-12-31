@@ -10,42 +10,41 @@ The previous owner-scoped G3 report (run 52853851299) found 52 validation and 11
 
 The historical OddsRelay importer report recorded 525 archive targets, 209 mapped sport keys and 316 unmapped. The reported 5,412 quote rows / 902 importer triplets are not themselves a proof of 30/30 samples in each G3 split.
 
-## Candidate 1 — Olivier Sports Data timestamped Asia/Africa odds pack
+## Candidate 1 — Olivier Sports Data Asia & Africa opening/closing odds
 
-Official product page: https://sportsdataolivier.gumroad.com/l/gxvqou  
-Public 20-match sample and schema: https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats
+Product page: https://sportsdataolivier.gumroad.com/l/gxvqou  
+Free sample / schema: https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats
 
-The current dedicated **Asia & Africa timestamped odds pack is USD 499**. The product page describes:
-- 17,329 matches across seven top flights: Japan J1, South Korea K League 1, China Super League, Saudi Pro League, Morocco Botola Pro, Algeria Ligue Professionnelle 1 and Tunisia Ligue 1.
-- Data from 2016-08-28 through 2026-09-30.
-- 31,454,431 timestamped prices; pre-match and in-play odds. Opening and closing for each bookmaker/market are also included, with the time recorded to the second.
-- Five named bookmakers (Bet365, Pinnacle, Unibet, Betfair, Betsson) plus 37 other books in snapshots.
-- FT 1X2, Asian handicap, totals and other markets. Delivered as a ZIP of four CSV + four XLSX + 35 gzip CSV files (about 375 MB).
-- Single-commercial-user licence; research, modelling and internal/commercial product use are permitted, but raw-file redistribution/resale is not.
+The current live listing is **USD 199** (checked 2026-12-31). It describes:
+- 17,689 matches across seven top flights: Japan J1, South Korea K League 1, China Super League, Saudi Pro League, Morocco Botola Pro, Algeria Ligue Professionnelle 1 and Tunisia Ligue 1.
+- Coverage from August 2016 through **November 30, 2026**.
+- **832,079 prices**: opening and closing prices from five named bookmakers (Pinnacle, Bet365, Unibet, Betfair Sportsbook and Betsson), one row per match, 142 columns.
+- Every opening/closing price has its own recorded UTC time; decimal odds for FT 1X2, Over/Under and Asian handicap, plus Bet365 first-half markets.
+- The free public sample has 20 matches in the same 142-column layout.
+- This standard $199 file is **not** a tick-by-tick pre-match or in-play archive. The seller states that every-price-move pre-match history and live odds are available on request as separate custom data.
 
-### Exact potential overlap with G3 development
+### Exact date-eligible overlap with G3 development
 
-The latest G3 #117 competition roll-up still shows 122 Botola Pro, 111 Botola 2 and 46 Algeria Ligue 1 development fixtures. The seven-league timestamped pack lists Botola Pro and Algeria Ligue Professionnelle 1, **not Botola 2**.
+The latest G3 target distribution contains 122 Botola Pro, 111 Botola 2 and 46 Algeria Ligue 1 development fixtures. The seven-league file lists Botola Pro and Algeria Ligue Professionnelle 1, **not Botola 2**.
 
-| G3 development competition | Targets | Vendor pack coverage | Kickoff dates on/before 2026-09-30 |
+| G3 development competition | Targets | Vendor file coverage | Kickoff dates on/before 2026-11-30 |
 |---|---:|---|---:|
-| Morocco — Botola Pro | 122 | Listed | 53 |
-| Algeria — Ligue 1 | 46 | Listed | 11 |
+| Morocco — Botola Pro | 122 | Listed | 104 |
+| Algeria — Ligue 1 | 46 | Listed | 38 |
 | Morocco — Botola 2 | 111 | Not listed | 0 confirmed |
 
-The timestamped $499 pack therefore has at most **64 date-eligible development candidates (5.9% of 1,081)**, before checking exact fixture IDs, bookmaker coverage and complete 1X2. This is only a date/competition upper bound, not verified match or quote coverage.
+At most **142 development targets (13.1% of 1,081)** are therefore date/competition-eligible. This is an upper bound only; it does not prove that the exact match exists in the archive or that a chosen bookmaker has a complete 1/X/2 closing board.
 
-### Public sample, custom extract and importer readiness
+### Bookmaker gaps and import requirements
 
-- The free public sample contains 20 matches with the same files/columns. It can validate the parser and source schema but cannot meet the required 30 distinct development fixtures.
-- A custom extract can be discussed with the seller, but no price or exact target coverage has been confirmed. No vendor contact, purchase or sample request has occurred.
-- The standard package includes all 1X2 opening/closing values and recorded UTC times. The import path reads a selected named bookmaker's own Close 1/X/2 columns and its own Close_Time; it preserves Match_ID and Kickoff_UTC and requires exact ordered teams, country, competition and kickoff within four hours.
-- The app currently accepts CSV files up to 4 MB and 5,000 rows per import. Do not upload the 375 MB ZIP directly. Use an owner-approved target-specific extract or split a supported CSV safely into size/row-bounded files. Each bookmaker is imported separately; never combine prices from different books into one triplet.
-- Product coverage has known gaps and some matches are absent. A match counts only when the exact target and the selected bookmaker's complete 1/X/2 pre-kickoff quote are present.
-- The seller lists 31,454,431 timestamped price updates and five named books, but that does not prove exact coverage of our 64 date-eligible targets.
+- Bet365: listed for the whole period; Pinnacle from Sep 27, 2018; Unibet from Apr 15, 2017; Betsson from Jul 3, 2022; Betfair from Nov 3, 2023.
+- Known gaps: Pinnacle Aug 22–Dec 7, 2023; Betfair Oct 22, 2024–Sep 15, 2025. From late June to Aug 23, 2026, only Bet365 has prices. The listing reports 218 matches with no odds at all.
+- Import must use one bookmaker's own Close 1/X/2 and corresponding Close_Time; never mix books to manufacture a complete triplet. Keep Match_ID, Kickoff_UTC, country, competition and ordered teams. Every price time must be strictly pre-kickoff.
+- The public CSV uses timestamps such as 2020-10-18 T11:35:00 Z. The importer now normalizes whitespace around T and Z before parsing and tests this exact value format.
+- The app accepts up to 50 CSV chunks per batch, each <=4 MB and <=5,000 rows; the user must manually split the owner-provided CSV if needed. The importer does not accept a ZIP directly.
+- No vendor contact, purchase, sample request, fixture-list disclosure or quote import has occurred. The 20-match sample can validate parser/schema only; it cannot meet the 30-distinct-development-fixture acceptance minimum.
 
-Decision: **Best available partial historical source for GLOBAL development, but not acquired/imported.** Owner approval is required before sharing any fixture list with the seller or purchasing a file. After a legitimate file is provided, audit one-to-one fixture identity, bookmaker-specific 1/X/2 completeness, UTC quote time strictly before kickoff, licence provenance and duplicates before writing any rows.
-
+Decision: **Best available currently listed partial historical source, not yet acquired or imported.** First validate a legally obtained sample and exact fixture/book coverage; then request written coverage/licence/pricing if a larger target-specific extract is needed.
 ## Candidate 2 — OddsPapi historical odds endpoint
 
 Official docs:
