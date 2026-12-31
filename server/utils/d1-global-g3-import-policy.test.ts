@@ -67,6 +67,26 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
       .toThrow("GLOBAL_G3_INVALID_DISCOVERY_REQUEST_RESERVE");
   });
 
+
+  it("sorts eligible historical targets chronologically so development imports precede evaluation partitions", () => {
+    const targets = [
+      { id: "holdout", kickoff_at: "2026-12-20T12:00:00.000Z", split: "untouched_holdout" },
+      { id: "development-late", kickoff_at: "2026-10-27T12:00:00.000Z", split: "development" },
+      { id: "before-history-floor", kickoff_at: "2025-12-31T23:59:59.999Z", split: "development" },
+      { id: "validation-late", kickoff_at: "2026-11-29T12:00:00.000Z", split: "validation" },
+      { id: "development-early", kickoff_at: "2026-01-01T00:00:00.000Z", split: "development" },
+      { id: "validation-early", kickoff_at: "2026-10-27T12:00:00.000Z", split: "validation" },
+      { id: "invalid", kickoff_at: "not-a-date", split: "development" },
+    ];
+    expect(selectGlobalG3HistoricalTargets(targets).map(row => row.id)).toEqual([
+      "development-early",
+      "development-late",
+      "validation-early",
+      "validation-late",
+      "holdout",
+    ]);
+  });
+
   it("batches all 42 quota-metered discovery windows in one pass and eighteen history fixtures per Cron slot", () => {
     expect(GLOBAL_G3_DISCOVERY_WINDOWS_PER_STEP).toBe(42);
     expect(GLOBAL_G3_DISCOVERY_INTERVAL_MS).toBe(30 * 60 * 1000);
