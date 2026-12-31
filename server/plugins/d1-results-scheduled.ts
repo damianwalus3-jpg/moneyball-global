@@ -6,7 +6,11 @@ import { isOpenFootballArchiveCronEnabled, runD1OpenFootballArchiveBatch } from 
 import { runD1GlobalPublicResultsDatasetBatch } from "../utils/d1-global-public-results-dataset";
 import { runD1EuropeanPublicResultsDatasetBatch } from "../utils/d1-european-public-results-dataset";
 import { runD1OpenMatchdayGlobalBatch } from "../utils/d1-open-matchday-global";
-import { isGlobalG3ImportCronSlot, runD1ScheduledGlobalG3OddsPapiStep } from "../utils/d1-global-g3-oddspapi-scheduler";
+import {
+  isGlobalG3ImportCronSlot,
+  isGlobalG3OddsPapiHistoryCronSlot,
+  runD1ScheduledGlobalG3OddsPapiStep,
+} from "../utils/d1-global-g3-oddspapi-scheduler";
 import { runD1ScheduledGlobalG3ApiFootballOddsHistoryStep } from "../utils/d1-global-apifootball-odds-history-scheduler";
 import {
   isGlobalG3OddsRelayCronSlot,
@@ -102,6 +106,14 @@ export default definePlugin((nitroApp) => {
           // Preserve the existing 15-minute GLOBAL history-import release slot.
           scheduleGlobalG3ApiFootballHistory(event);
         }
+
+        // OddsPapi historical calls are free but rate-limited to one call per
+        // three seconds. Run one bounded 18-fixture step every 15 minutes,
+        // separately from the half-hour live-odds refresh and after result sync.
+        if (isGlobalG3OddsPapiHistoryCronSlot(event.controller.scheduledTime)) {
+          const oddsPapiProgress = await runD1ScheduledGlobalG3OddsPapiStep(event.env);
+          console.log("[moneyball-global-g3-oddspapi-scheduled]", JSON.stringify(oddsPapiProgress));
+        }
       }
       return;
     }
@@ -182,11 +194,5 @@ export default definePlugin((nitroApp) => {
       scheduleGlobalG3ApiFootballHistory(event);
     }
 
-    // G3 historical imports remain sequential after result sync. They are
-    // quota-limited and independent of the current GLOBAL live-odds refresh.
-    if (globalOddsCronSlot) {
-      const oddsPapiProgress = await runD1ScheduledGlobalG3OddsPapiStep(event.env);
-      console.log("[moneyball-global-g3-oddspapi-scheduled]", JSON.stringify(oddsPapiProgress));
-    }
   });
 });
