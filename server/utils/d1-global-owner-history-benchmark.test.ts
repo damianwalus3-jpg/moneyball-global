@@ -3,6 +3,7 @@ import type { HistoricalMatchRow } from "./d1-prediction-engine";
 import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildGlobalOwnerG3Report,
+  buildGlobalOwnerG3MarketBlendShadowReport,
   buildGlobalOwnerG3TemperatureShadowReport,
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerHistoryPageQuery,
@@ -1864,6 +1865,67 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(original.holdout_used_for_selection).toBe(false);
     expect(original.validation_used_for_selection).toBe(false);
     expect(original.applied_to_live_scan).toBe(false);
+  });
+
+  it("selects the G3 market-blend weight from development quotes only", () => {
+    const makeRows = (
+      count: number,
+      withMarket: boolean,
+      pattern: "development" | "validation" | "holdout",
+    ): ForecastRow[] => Array.from({ length: count }, (_, index) => {
+      const actual = pattern === "development"
+        ? index < 36 ? "1" : index < 48 ? "X" : "2"
+        : pattern === "validation"
+          ? index < 18 ? "1" : index < 30 ? "X" : "2"
+          : index < 14 ? "1" : index < 28 ? "X" : "2";
+      return {
+        actual,
+        model: pattern === "development" ? [0.78, 0.14, 0.08]
+          : pattern === "validation" ? [0.70, 0.20, 0.10]
+          : [0.72, 0.18, 0.10],
+        baseline: [0.40, 0.32, 0.28],
+        market: withMarket ? [0.58, 0.27, 0.15] : null,
+      };
+    });
+    const development = makeRows(60, true, "development");
+    const validation = makeRows(40, true, "validation");
+    const holdout = makeRows(40, true, "holdout");
+    const original = buildGlobalOwnerG3MarketBlendShadowReport(development, validation, holdout);
+    const changedFuture = buildGlobalOwnerG3MarketBlendShadowReport(
+      development,
+      validation.map(row => ({ ...row, actual: row.actual === "1" ? "2" : "1", market: [0.2, 0.3, 0.5] })),
+      holdout.map(row => ({ ...row, actual: row.actual === "X" ? "1" : "X", market: [0.1, 0.2, 0.7] })),
+    );
+    expect(original.status).toBe("COMPLETE");
+    expect(original.selection_method).toBe("MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS");
+    expect(original.candidate_count).toBe(5);
+    expect(original.development_quote_sample).toBe(60);
+    expect(original.selected_market_weight).toBeGreaterThan(0);
+    expect(original.selected_market_weight).toBeLessThanOrEqual(0.5);
+    expect(original.selected_market_weight).toBe(changedFuture.selected_market_weight);
+    expect(original.development_selection_metrics?.sample).toBe(60);
+    expect(original.validation.sample).toBe(40);
+    expect(original.untouched_holdout.sample).toBe(40);
+    expect(original.validation_market.sample).toBe(40);
+    expect(original.untouched_holdout_market.sample).toBe(40);
+    expect(original.holdout_used_for_selection).toBe(false);
+    expect(original.validation_used_for_selection).toBe(false);
+    expect(original.applied_to_live_scan).toBe(false);
+  });
+
+  it("does not select a market blend without a minimum development quote sample", () => {
+    const rows: ForecastRow[] = Array.from({ length: 60 }, () => ({
+      actual: "1",
+      model: [0.5, 0.3, 0.2],
+      baseline: [0.4, 0.32, 0.28],
+      market: null,
+    }));
+    const report = buildGlobalOwnerG3MarketBlendShadowReport(rows, rows, rows);
+    expect(report.status).toBe("INSUFFICIENT_DEVELOPMENT_MARKET_QUOTES");
+    expect(report.development_quote_sample).toBe(0);
+    expect(report.selected_market_weight).toBeNull();
+    expect(report.development_selection_metrics).toBeNull();
+    expect(report.applied_to_live_scan).toBe(false);
   });
 
   it("uses the production history cap and blocks undersized owner samples", () => {
