@@ -1,3 +1,45 @@
+## Current verified update — PR #861–#863, multi-file archive import and final G3/G4/G6 audit (2026-12-31)
+
+- Main commit: `e98f3f91ad02197b294de83661c3a12d1776d8c5`.
+- PR #861 merged parser for Olivier's bookmaker-specific UTC closing CSV; CI #4780, main CI #4781, deploy #2108 all SUCCESS.
+- PR #862 merged mobile presets for Pinnacle, Bet365, Unibet, Betfair Sportsbook and Betsson; main CI #4789 and deploy #2109 SUCCESS.
+- PR #863 merged sequential multi-file CSV import (up to 50 files, each <=4 MB, backend <=5,000 rows/file), progress, aggregate counters and partial-result retention; PR CI #4790, main CI #4791 and deploy #2110 all SUCCESS. No CSV data was uploaded or imported.
+
+### Latest owner G3 audit #120
+
+- Run `53021531058`, generated `2026-12-31T19:00:42.356Z`: workflow SUCCESS, report COMPLETE, business gate `BLOCKED_MODEL_OR_SAMPLE`, diagnostic only, zero provider requests.
+- Source rows fetched 3,258; source rows not truncated; shared archive history 1,225 rows COMPLETE; eligible owner G3 targets 1,803; chronological split development 1,081 / validation 361 / untouched holdout 361; forecasts evaluated 364 /304 /317.
+- Linked owner market quote rows remain 3,114 across 191 distinct targets; **development targets with market quotes: 0**. Comparison fixtures: 169 total, 52 validation /117 holdout; 995 complete bookmaker triplets.
+- ODDS archive diagnostic: 848 match rows read; five exact ordered team-pair / same-scope candidates; three rejected due kickoff mismatch; two unique target links; zero ambiguous. This has not added development market-quote coverage.
+- Development model: Brier 0.642119, log-loss 1.066598, top-label ECE 0.062378; validation Brier 0.621687 / log-loss 1.039328; holdout Brier 0.625127 / log-loss 1.038167. On the exact same market-comparison samples, validation model Brier/log-loss 0.597337/1.004424 vs market 0.583911/0.986851; holdout model 0.626744/1.040591 vs market 0.589412/0.984795. The validation and untouched-holdout market tolerances remain failed; do not promote a challenger.
+- TipsAudit remains diagnostic only: 9,663 rows, 9,594 valid, 69 rejected, 0 exact fixture candidates, no import authorized.
+
+### Historical provider progress
+
+- OddsPapi: 1,774 eligible targets from 2026-01-01; 36 nine-day discovery windows + one market catalogue = 37/80 protected monthly requests. Importer status `not_started`, zero discovery queries / history requests / complete triplets / quotes. Scheduler deferred until `2027-01-01T00:00:00Z` (01:00 Brussels). Development has 1,052 targets on/after the history floor and 29 before it.
+- OddsRelay: import complete, 525 targets, 209 mapped /316 unmapped; 474 discovery requests, 504 target links, 5,412 quotes saved, 902 complete bookmaker triplets, 5,400 tokens spent /44,600 remaining. Its current archive still does not cover development fixtures dated before 2026-11-16.
+
+### Latest production gates
+
+- G4 #397 / run `53021531015`: PASS. 5,278 fresh valid quote rows, 11 scheduled GLOBAL fixtures in the seven-day horizon, 67 bookmakers, 333 complete fixture/provider/bookmaker 1X2 triplets; 59 stale rows rejected. G4 is availability only, not profitability.
+- G6 #329 / run `53021530993`: `G6_BLOCKED`; zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last 24h. No financial or coupon lifecycle records should be fabricated.
+
+### Olivier archive source distinction
+
+- Dedicated timestamped Asia/Africa pack: USD 499, 17,329 matches in seven leagues through 2026-09-30; 31,454,431 UTC-timestamped prices, five named bookmakers and 37 snapshot books. Date-only overlap with G3 development: 53 Botola Pro +11 Algeria = at most 64 candidate fixtures (5.9% of 1,081), before exact fixture and bookmaker quote checks; Botola 2 is not covered.
+- Separate All-in-One: USD 1,490, 90 competitions through 2026-11-30; at most 142 date-eligible Botola Pro/Algeria targets. Separate World Football Master: USD 199, OddsPortal average-closing data without per-price UTC proof; it is not accepted for G3.
+- No sample request, vendor contact, purchase, owner-fixture disclosure or quote import has occurred. Full timestamped pack is about 375 MB; app accepts target-specific CSV parts only.
+
+### Engineering progress
+
+- Stage 3 engineering readiness remains **70.83% (71% rounded)**; gap to 75%: **4.17 percentage points**.
+- Workstream ledger (equal weight): archive history/D1 optimization 100%; OddsPapi discovery/importer/scheduler readiness 90%; G3 diagnostics/reporting 100%; model fit/tuning 35%; G4 fresh prematch odds 100%; G6 coupon/settlement evidence 0%. Mean = 70.83%.
+- PR #861–#863 improve the import and Android workflow, but do not count as actual timestamped development quote coverage or verified coupon/settlement evidence. Therefore they do not justify increasing the percentage.
+- G3 and G6 remain business-blocked; GLOBAL automatic coupon generation stays disabled. No G3 thresholds or EV minimum (+3%) are weakened.
+
+Detailed final checkpoint: `docs/checkpoints/CP-GLOBAL-G3-POST-863-FINAL-2026-12-31.md`.
+
+---
 ## Current verified update — Olivier archive source correction and PR #861 import capability (2026-12-31)
 
 - Main commit: `23782cbac2aefb1fa0bad17941e2208147b95fac`. PR #861 merged; Main CI #4781 and Cloudflare deploy #2108: SUCCESS.
