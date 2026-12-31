@@ -219,7 +219,7 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
   it("parses Olivier 142-column closing headers and keeps the selected bookmaker's original UTC time", () => {
     const csv = [
       "Match_ID,Country,Competition,Kickoff_UTC,Home_Team,Away_Team,Bet365_FT_1X2_Close_Home,Bet365_FT_1X2_Close_Draw,Bet365_FT_1X2_Close_Away,Bet365_FT_1X2_Close_Time,Pinnacle_FT_1X2_Close_Home,Pinnacle_FT_1X2_Close_Draw,Pinnacle_FT_1X2_Close_Away,Pinnacle_FT_1X2_Close_Time",
-      "33001,Morocco,Botola Pro,2026-10-12T18:00:00Z,Raja Casablanca,Wydad AC,2.1,3.2,3.8,2026-10-12T17:55:00Z,2.2,3.1,3.7,2026-10-12T17:57:00Z",
+      "33001,Morocco,Botola Pro,2026-10-12 T18:00:00 Z,Raja Casablanca,Wydad AC,2.1,3.2,3.8,2026-10-12 T17:55:00 Z,2.2,3.1,3.7,2026-10-12 T17:57:00 Z",
     ].join("\n");
     const result = parseG3ArchiveOddsCsv(csv, {
       provider: "Olivier Sports Data",
