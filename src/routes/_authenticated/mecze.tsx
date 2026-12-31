@@ -884,7 +884,7 @@ function Mecze(){
  const [globalG3ApiFootballImportBusy,setGlobalG3ApiFootballImportBusy]=useState(false);
  const [globalG3OddsRelayImportProgress,setGlobalG3OddsRelayImportProgress]=useState<D1GlobalG3OddsRelayHistoryResponse|null>(null);
  const [globalG3OddsRelayImportBusy,setGlobalG3OddsRelayImportBusy]=useState(false);
- const [g3CsvFile,setG3CsvFile]=useState<File|null>(null);
+ const [g3CsvFiles,setG3CsvFiles]=useState<File[]>([]);
  const [g3CsvProvider,setG3CsvProvider]=useState("");
  const [g3CsvBookmaker,setG3CsvBookmaker]=useState("");
  const [g3CsvSourceUrl,setG3CsvSourceUrl]=useState("");
@@ -893,6 +893,7 @@ function Mecze(){
  const [g3CsvTimeKind,setG3CsvTimeKind]=useState<"timestamped"|"closing_before_kickoff">("closing_before_kickoff");
  const [g3CsvClosingConfirmed,setG3CsvClosingConfirmed]=useState(false);
  const [g3CsvImportBusy,setG3CsvImportBusy]=useState(false);
+ const [g3CsvImportProgress,setG3CsvImportProgress]=useState("");
  const [g3CsvImportResult,setG3CsvImportResult]=useState<D1G3ManualArchiveImportResponse|null>(null);
  const globalValidationQuery=useQuery({
   queryKey:["d1-global-model-validation"],
@@ -1029,7 +1030,7 @@ function Mecze(){
   setG3CsvSourceCompetition("");
   setG3CsvTimeKind("closing_before_kickoff");
   setG3CsvClosingConfirmed(true);
-  setG3CsvFile(null);
+  setG3CsvFiles([]);
   setG3CsvImportResult(null);
   toast.success("Źródło Footiqo ustawione. Pobierz CSV z tej ligi i wróć, aby zaimportować plik.");
  }
@@ -1042,7 +1043,7 @@ function Mecze(){
   setG3CsvSourceCompetition("");
   setG3CsvTimeKind("closing_before_kickoff");
   setG3CsvClosingConfirmed(true);
-  setG3CsvFile(null);
+  setG3CsvFiles([]);
   setG3CsvImportResult(null);
   toast.success("Źródło Bet-Done ustawione. Pobierz CSV dla wybranego roku i wróć, aby zaimportować plik.");
 }
@@ -1063,15 +1064,19 @@ function configureOlivierArchive(
   setG3CsvSourceCompetition("");
   setG3CsvTimeKind("timestamped");
   setG3CsvClosingConfirmed(false);
-  setG3CsvFile(null);
+  setG3CsvFiles([]);
   setG3CsvImportResult(null);
   toast.success("Olivier ustawiony: "+bookmaker+". Pobierz ręcznie właściwy CSV i wskaż go w formularzu.");
 }
 
 async function importGlobalG3ManualCsv(){
   if(g3CsvImportBusy)return;
-  if(!g3CsvFile){toast.error("Wybierz ręcznie pobrany plik CSV.");return;}
-  if(g3CsvFile.size>4*1024*1024){toast.error("Plik CSV przekracza limit 4 MB.");return;}
+  if(!g3CsvFiles.length){toast.error("Wybierz ręcznie jeden lub więcej plików CSV.");return;}
+  const tooLarge=g3CsvFiles.filter(file=>file.size>4*1024*1024);
+  if(tooLarge.length){
+   toast.error("Każdy CSV musi mieć maksymalnie 4 MB. Za duże: "+tooLarge.map(file=>file.name).slice(0,3).join(", "));
+   return;
+  }
   if(!g3CsvProvider.trim()||!g3CsvBookmaker.trim()||!g3CsvSourceUrl.trim()){
    toast.error("Podaj źródło danych, bukmachera i adres strony źródłowej.");return;
   }
@@ -1079,30 +1084,78 @@ async function importGlobalG3ManualCsv(){
    toast.error("Potwierdź, że źródło definiuje te kursy jako zamknięcie przed rozpoczęciem meczu.");return;
   }
   setG3CsvImportBusy(true);
+  setG3CsvImportProgress("Przygotowanie "+g3CsvFiles.length+" plików…");
+  const count=(value:number|undefined)=>Number.isFinite(Number(value))?Number(value):0;
+  let aggregate:D1G3ManualArchiveImportResponse={
+   ok:true,
+   diagnostic_only:true,
+   provider_requests_made:0,
+   owner_targets_checked:0,
+   csv_rows_parsed:0,
+   csv_rows_matched:0,
+   unique_matches_linked:0,
+   unmatched_rows:0,
+   ambiguous_rows:0,
+   invalid_timestamp_rows:0,
+   parser_rejected_rows:0,
+   parser_rejected_samples:[],
+   quotes_inserted:0,
+   quotes_not_inserted_as_already_present:0,
+   provider:g3CsvProvider.trim(),
+   bookmaker:g3CsvBookmaker.trim(),
+   source_url:g3CsvSourceUrl.trim(),
+   time_kind:g3CsvTimeKind,
+  };
+  let completedFiles=0;
   try{
-   const csv=await g3CsvFile.text();
-   const result=await importD1GlobalG3ManualArchiveCsv({
-    csv,
-    file_name:g3CsvFile.name,
-    provider:g3CsvProvider.trim(),
-    bookmaker:g3CsvBookmaker.trim(),
-    source_url:g3CsvSourceUrl.trim(),
-    time_kind:g3CsvTimeKind,
-    ...(g3CsvSourceCountry.trim()
-     ?{source_country:g3CsvSourceCountry.trim()}
-     :{}),
-    ...(g3CsvSourceCompetition.trim()
-     ?{source_competition:g3CsvSourceCompetition.trim()}
-     :{}),
-    confirmed_closing_semantics:g3CsvClosingConfirmed,
-   });
-   setG3CsvImportResult(result);
+   for(let index=0;index<g3CsvFiles.length;index+=1){
+    const file=g3CsvFiles[index]!;
+    setG3CsvImportProgress("Import pliku "+(index+1)+"/"+g3CsvFiles.length+": "+file.name);
+    const csv=await file.text();
+    const result=await importD1GlobalG3ManualArchiveCsv({
+     csv,
+     file_name:file.name,
+     provider:g3CsvProvider.trim(),
+     bookmaker:g3CsvBookmaker.trim(),
+     source_url:g3CsvSourceUrl.trim(),
+     time_kind:g3CsvTimeKind,
+     ...(g3CsvSourceCountry.trim()
+      ?{source_country:g3CsvSourceCountry.trim()}
+      :{}),
+     ...(g3CsvSourceCompetition.trim()
+      ?{source_competition:g3CsvSourceCompetition.trim()}
+      :{}),
+     confirmed_closing_semantics:g3CsvClosingConfirmed,
+    });
+    if(!result.ok){
+     throw new Error(file.name+": "+(result.error??"CSV_IMPORT_FAILED"));
+    }
+    aggregate={
+     ...aggregate,
+     owner_targets_checked:Math.max(count(aggregate.owner_targets_checked),count(result.owner_targets_checked)),
+     csv_rows_parsed:count(aggregate.csv_rows_parsed)+count(result.csv_rows_parsed),
+     csv_rows_matched:count(aggregate.csv_rows_matched)+count(result.csv_rows_matched),
+     unique_matches_linked:count(aggregate.unique_matches_linked)+count(result.unique_matches_linked),
+     unmatched_rows:count(aggregate.unmatched_rows)+count(result.unmatched_rows),
+     ambiguous_rows:count(aggregate.ambiguous_rows)+count(result.ambiguous_rows),
+     invalid_timestamp_rows:count(aggregate.invalid_timestamp_rows)+count(result.invalid_timestamp_rows),
+     parser_rejected_rows:count(aggregate.parser_rejected_rows)+count(result.parser_rejected_rows),
+     parser_rejected_samples:[...(aggregate.parser_rejected_samples??[]),...(result.parser_rejected_samples??[])].slice(0,12),
+     quotes_inserted:count(aggregate.quotes_inserted)+count(result.quotes_inserted),
+     quotes_not_inserted_as_already_present:count(aggregate.quotes_not_inserted_as_already_present)+count(result.quotes_not_inserted_as_already_present),
+    };
+    completedFiles=index+1;
+    setG3CsvImportResult({...aggregate});
+   }
    await globalValidationQuery.refetch();
-   toast.success("Import archiwum zakończony: "+(result.quotes_inserted??0)+" kursów 1/X/2 zapisanych · mecze dopasowane: "+(result.unique_matches_linked??0)+". Raport G3 odświeżony.");
+   toast.success("Import zakończony: "+completedFiles+" plików · "+count(aggregate.quotes_inserted)+" kursów 1/X/2 zapisanych · dopasowania w plikach: "+count(aggregate.unique_matches_linked)+". Raport G3 odświeżony.");
   }catch(error){
-   toast.error("Import CSV nie powiódł się: "+(error instanceof Error?error.message:"błąd serwera"));
+   setG3CsvImportResult({...aggregate,error:error instanceof Error?error.message:"CSV_IMPORT_FAILED"});
+   await globalValidationQuery.refetch();
+   toast.error("Import przerwany po "+completedFiles+"/"+g3CsvFiles.length+" plikach. Zapis poprzednich plików został zachowany. "+(error instanceof Error?error.message:"błąd serwera"));
   }finally{
    setG3CsvImportBusy(false);
+   setG3CsvImportProgress("");
   }
  }
 
@@ -1821,8 +1874,14 @@ async function importGlobalG3ManualCsv(){
       <label className="text-xs">Rozgrywki (jeśli nie ma ich w CSV)
        <input className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvSourceCompetition} onChange={event=>setG3CsvSourceCompetition(event.target.value)} placeholder="np. Premier League"/>
       </label>
-      <label className="text-xs sm:col-span-2">Plik CSV
-       <input className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm" type="file" accept=".csv,text/csv" onChange={event=>{setG3CsvFile(event.target.files?.[0]??null);setG3CsvImportResult(null);}}/>
+      <label className="text-xs sm:col-span-2">Pliki CSV — możesz wybrać kilka części naraz
+       <input className="mt-1 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm" type="file" multiple accept=".csv,text/csv" onChange={event=>{
+        const files=Array.from(event.target.files??[]);
+        if(files.length>50){toast.error("Wybierz maksymalnie 50 plików w jednej partii.");setG3CsvFiles([]);return;}
+        const tooLarge=files.filter(file=>file.size>4*1024*1024);
+        if(tooLarge.length){toast.error("Każdy plik musi mieć maksymalnie 4 MB. Podziel: "+tooLarge.map(file=>file.name).slice(0,3).join(", "));setG3CsvFiles([]);return;}
+        setG3CsvFiles(files);setG3CsvImportResult(null);
+       }}/>
       </label>
       <label className="text-xs sm:col-span-2">Rodzaj czasu kursu
        <select className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" value={g3CsvTimeKind} onChange={event=>{setG3CsvTimeKind(event.target.value as "timestamped"|"closing_before_kickoff");setG3CsvClosingConfirmed(false);}}>
@@ -1836,14 +1895,15 @@ async function importGlobalG3ManualCsv(){
       </label>}
      </div>
      <div className="mt-3 flex flex-wrap items-center gap-2">
-      <Button size="sm" onClick={()=>void importGlobalG3ManualCsv()} disabled={g3CsvImportBusy||!g3CsvFile}>
+      <Button size="sm" onClick={()=>void importGlobalG3ManualCsv()} disabled={g3CsvImportBusy||!g3CsvFiles.length}>
        <Database className={g3CsvImportBusy?"animate-pulse":""}/>
-       {g3CsvImportBusy?"Importuję CSV…":"Importuj archiwum do G3"}
+       {g3CsvImportBusy?"Importuję "+g3CsvFiles.length+" plików…":"Importuj archiwum do G3"}
       </Button>
-      <span className="text-[11px] text-muted-foreground">{g3CsvFile?g3CsvFile.name+" · "+Math.ceil(g3CsvFile.size/1024)+" KB":"Nie wybrano pliku"}</span>
+      <span className="text-[11px] text-muted-foreground">{g3CsvFiles.length?g3CsvFiles.length+" plików · "+Math.ceil(g3CsvFiles.reduce((sum,file)=>sum+file.size,0)/1024)+" KB łącznie":"Nie wybrano plików"}</span>
+      {g3CsvImportProgress&&<span className="basis-full text-[11px] text-muted-foreground">{g3CsvImportProgress}</span>}
      </div>
      {g3CsvImportResult&&<p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-      Dopasowane mecze: {g3CsvImportResult.unique_matches_linked??0} · wiersze bez meczu: {g3CsvImportResult.unmatched_rows??0} · niejednoznaczne: {g3CsvImportResult.ambiguous_rows??0} · błędne timestampy: {g3CsvImportResult.invalid_timestamp_rows??0} · zapisane kursy: {g3CsvImportResult.quotes_inserted??0} · pominięte jako już zapisane: {g3CsvImportResult.quotes_not_inserted_as_already_present??0}.
+      Dopasowania w plikach: {g3CsvImportResult.unique_matches_linked??0} · wiersze bez meczu: {g3CsvImportResult.unmatched_rows??0} · niejednoznaczne: {g3CsvImportResult.ambiguous_rows??0} · błędne timestampy: {g3CsvImportResult.invalid_timestamp_rows??0} · zapisane kursy: {g3CsvImportResult.quotes_inserted??0} · pominięte jako już zapisane: {g3CsvImportResult.quotes_not_inserted_as_already_present??0}.
      </p>}
      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Wymagane: 1/X/2 tego samego meczu i bukmachera, poprawne daty oraz jednoznaczne dopasowanie do historii GLOBAL. Kursy zapisujemy bez nadpisywania wcześniej zapisanych cen.</p>
     </div>
