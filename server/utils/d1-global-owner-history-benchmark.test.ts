@@ -1731,7 +1731,7 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(isEligibleGlobalOwnerHistoryRow(row("u19", "2025-01-01T00:00:00.000Z", "Team U19", "Team U19 B"))).toBe(false);
   });
 
-  it("uses only past matches from the exact same country and competition", () => {
+  it("uses prior domestic team history across competitions but never another country or future results", () => {
     const target: HistoricalMatchRow = {
       id: "target",
       home_team: "Club A",
@@ -1744,11 +1744,31 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     };
     const selected = selectGlobalOwnerHistoryForTarget(target, [
       row("same-competition", "2025-07-01T18:00:00.000Z"),
-      row("other-competition", "2025-07-02T18:00:00.000Z", "Alpha United", "Beta Town", "USL Championship"),
+      row("other-domestic-competition", "2025-07-02T18:00:00.000Z", "Alpha United", "Beta Town", "USL Championship"),
       row("other-country", "2025-07-03T18:00:00.000Z", "Alpha United", "Beta Town", "Major League Soccer", "Canada"),
       row("future", "2025-08-02T18:00:00.000Z"),
     ]);
-    expect(selected.map((item) => item.id)).toEqual(["same-competition"]);
+    expect(selected.map((item) => item.id)).toEqual(["same-competition", "other-domestic-competition"]);
+  });
+
+  it("keeps generic international history on the exact approved competition", () => {
+    const target: HistoricalMatchRow = {
+      id: "world-target",
+      home_team: "Club A",
+      away_team: "Club B",
+      country: "World",
+      competition: "Copa Libertadores",
+      kickoff_at: "2025-08-01T18:00:00.000Z",
+      home_score: 1,
+      away_score: 0,
+    };
+    const selected = selectGlobalOwnerHistoryForTarget(target, [
+      row("same-international-competition", "2025-07-01T18:00:00.000Z", "Alpha United", "Beta Town", "Copa Libertadores", "World"),
+      row("other-international-competition", "2025-07-02T18:00:00.000Z", "Alpha United", "Beta Town", "Copa Sudamericana", "World"),
+      row("other-country", "2025-07-03T18:00:00.000Z", "Alpha United", "Beta Town", "Copa Libertadores", "South America"),
+      row("future", "2025-08-02T18:00:00.000Z", "Alpha United", "Beta Town", "Copa Libertadores", "World"),
+    ]);
+    expect(selected.map((item) => item.id)).toEqual(["same-international-competition"]);
   });
 
   it("does not approve truncated source history even when the available sample could score", () => {
