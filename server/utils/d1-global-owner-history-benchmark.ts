@@ -1706,7 +1706,10 @@ function prepareGlobalOwnerG3Targets(
 function evaluatePreparedGlobalOwnerG3Targets(
   prepared: PreparedGlobalOwnerG3Target[],
   marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]>,
-  modelOptions: Pick<PoissonModelOptions, "recency_half_life_days" | "venue_shrinkage_matches">,
+  modelOptions: Pick<
+    PoissonModelOptions,
+    "recency_half_life_days" | "venue_shrinkage_matches" | "dixon_coles_rho" | "probability_temperature"
+  >,
 ): ForecastRow[] {
   const output: ForecastRow[] = [];
   for (const target of prepared) {
@@ -1734,7 +1737,10 @@ function evaluate(
   targets: HistoricalMatchRow[],
   history: HistoricalMatchRow[],
   marketProbabilitiesByFixture: ReadonlyMap<string, [number, number, number]> = new Map(),
-  modelOptions: Pick<PoissonModelOptions, "recency_half_life_days" | "venue_shrinkage_matches"> = {
+  modelOptions: Pick<
+    PoissonModelOptions,
+    "recency_half_life_days" | "venue_shrinkage_matches" | "dixon_coles_rho" | "probability_temperature"
+  > = {
     recency_half_life_days: GLOBAL_OWNER_G3_RECENCY_HALF_LIFE_DAYS,
   },
 ): ForecastRow[] {
