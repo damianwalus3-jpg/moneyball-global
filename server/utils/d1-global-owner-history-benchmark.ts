@@ -1999,6 +1999,112 @@ export function buildGlobalOwnerG3RecencyParameterShadowReport(
   };
 }
 
+const GLOBAL_OWNER_G3_MARKET_BLEND_WEIGHTS = [0.1, 0.2, 0.3, 0.4, 0.5] as const;
+
+export interface GlobalOwnerG3MarketBlendShadowReport {
+  status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT_MARKET_QUOTES";
+  selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS";
+  candidate_count: number;
+  development_quote_sample: number;
+  selected_market_weight: number | null;
+  development_selection_metrics: GlobalOwnerG3Metrics | null;
+  candidates: Array<{
+    market_weight: number;
+    development_brier_score: number | null;
+    development_log_loss: number | null;
+    development_top_label_ece: number | null;
+  }>;
+  development: GlobalOwnerG3Metrics;
+  validation: GlobalOwnerG3Metrics;
+  untouched_holdout: GlobalOwnerG3Metrics;
+  validation_market: GlobalOwnerG3Metrics;
+  untouched_holdout_market: GlobalOwnerG3Metrics;
+  holdout_used_for_selection: false;
+  validation_used_for_selection: false;
+  applied_to_live_scan: false;
+}
+
+function blendGlobalOwnerG3MarketProbabilities(
+  model: [number, number, number],
+  market: [number, number, number],
+  marketWeight: number,
+): [number, number, number] {
+  const values = model.map((probability, index) =>
+    probability * (1 - marketWeight) + market[index]! * marketWeight
+  ) as [number, number, number];
+  const total = values.reduce((sum, value) => sum + value, 0);
+  if (!Number.isFinite(total) || total <= 0 ||
+      values.some(value => !Number.isFinite(value) || value < 0)) return model;
+  return values.map(value => value / total) as [number, number, number];
+}
+
+/**
+ * Development-only challenger that blends the independent Poisson model with
+ * the no-vig market consensus for the exact same historical fixture.
+ *
+ * The market weight is selected exclusively on development by Brier score
+ * (log-loss tie-break). Validation and untouched holdout are used only once,
+ * after the weight is frozen. It is diagnostic only and never changes the
+ * production scanner or the primary G3 gate by itself.
+ */
+export function buildGlobalOwnerG3MarketBlendShadowReport(
+  developmentRows: ForecastRow[],
+  validationRows: ForecastRow[],
+  holdoutRows: ForecastRow[],
+): GlobalOwnerG3MarketBlendShadowReport {
+  const developmentMarketRows = developmentRows.filter(row => row.market !== null);
+  const validationMarketRows = validationRows.filter(row => row.market !== null);
+  const holdoutMarketRows = holdoutRows.filter(row => row.market !== null);
+  const candidates = GLOBAL_OWNER_G3_MARKET_BLEND_WEIGHTS.map(marketWeight => {
+    const rows = developmentMarketRows.map(row => ({
+      ...row,
+      model: blendGlobalOwnerG3MarketProbabilities(row.model, row.market!, marketWeight),
+    }));
+    return { marketWeight, rows, metrics: calculateMetrics(rows, "model") };
+  });
+  const comparable = developmentMarketRows.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS
+    ? candidates.filter(candidate =>
+        candidate.metrics.brier_score != null && candidate.metrics.log_loss != null
+      )
+    : [];
+  comparable.sort((left, right) =>
+    (left.metrics.brier_score! - right.metrics.brier_score!) ||
+    (left.metrics.log_loss! - right.metrics.log_loss!) ||
+    (left.marketWeight - right.marketWeight)
+  );
+  const selected = comparable[0];
+  const marketWeight = selected?.marketWeight ?? 0;
+  const apply = (rows: ForecastRow[]) => rows.filter(row => row.market !== null).map(row => ({
+    ...row,
+    model: blendGlobalOwnerG3MarketProbabilities(row.model, row.market!, marketWeight),
+  }));
+  const selectedDevelopmentRows = selected?.rows ?? developmentMarketRows;
+  const selectedValidationRows = apply(validationRows);
+  const selectedHoldoutRows = apply(holdoutRows);
+  return {
+    status: selected ? "COMPLETE" : "INSUFFICIENT_DEVELOPMENT_MARKET_QUOTES",
+    selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS",
+    candidate_count: candidates.length,
+    development_quote_sample: developmentMarketRows.length,
+    selected_market_weight: selected?.marketWeight ?? null,
+    development_selection_metrics: selected?.metrics ?? null,
+    candidates: candidates.map(candidate => ({
+      market_weight: candidate.marketWeight,
+      development_brier_score: candidate.metrics.brier_score,
+      development_log_loss: candidate.metrics.log_loss,
+      development_top_label_ece: candidate.metrics.top_label_ece,
+    })),
+    development: calculateMetrics(selectedDevelopmentRows, "model"),
+    validation: calculateMetrics(selectedValidationRows, "model"),
+    untouched_holdout: calculateMetrics(selectedHoldoutRows, "model"),
+    validation_market: calculateMetrics(validationMarketRows, "market"),
+    untouched_holdout_market: calculateMetrics(holdoutMarketRows, "market"),
+    holdout_used_for_selection: false,
+    validation_used_for_selection: false,
+    applied_to_live_scan: false,
+  };
+}
+
 export interface GlobalOwnerG3Report {
   gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
@@ -2009,6 +2115,7 @@ export interface GlobalOwnerG3Report {
   temperature_calibration_shadow: GlobalOwnerG3TemperatureShadowReport;
   temperature_ece_shadow: GlobalOwnerG3TemperatureShadowReport;
   recency_parameter_shadow: GlobalOwnerG3RecencyParameterShadowReport;
+  market_blend_shadow: GlobalOwnerG3MarketBlendShadowReport;
   market_implied_comparison: {
     status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
     sample: number;
@@ -2172,6 +2279,11 @@ export function buildGlobalOwnerG3Report(
     modelHistory,
     marketProbabilitiesByFixture,
   );
+  const marketBlendShadow = buildGlobalOwnerG3MarketBlendShadowReport(
+    development,
+    validation,
+    holdout,
+  );
   const devModel = calculateMetrics(development, "model");
   const devBaseline = calculateMetrics(development, "baseline");
   const validationModel = calculateMetrics(validation, "model");
@@ -2252,6 +2364,7 @@ export function buildGlobalOwnerG3Report(
     temperature_calibration_shadow: temperatureCalibrationShadow,
     temperature_ece_shadow: temperatureEceShadow,
     recency_parameter_shadow: recencyParameterShadow,
+    market_blend_shadow: marketBlendShadow,
     market_implied_comparison: {
       status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
       sample: marketComparisonSample,
