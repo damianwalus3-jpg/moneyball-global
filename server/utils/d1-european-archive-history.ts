@@ -114,8 +114,8 @@ const GENERIC_GLOBAL_HISTORY_COUNTRIES = new Set([
 ]);
 
 function normalizedArchiveCountry(value: string): string {
-  return String(value ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim().replace(/\\s+/g, " ");
+  return String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
 }
 
 function requiresExactGlobalCompetition(country: string): boolean {
