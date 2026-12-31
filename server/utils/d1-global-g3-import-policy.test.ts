@@ -77,6 +77,20 @@ describe("bounded GLOBAL G3 free historical import throughput", () => {
     expect(getGlobalG3HistoricalFixturesPerStep(0)).toBe(0);
   });
 
+  it("never schedules more than eighteen historical requests for any bookmaker count", () => {
+    for (let bookmakerCount = 1; bookmakerCount <= 300; bookmakerCount++) {
+      const bookmakerBatches = Math.ceil(
+        bookmakerCount / GLOBAL_G3_BOOKMAKERS_PER_HISTORICAL_REQUEST,
+      );
+      const fixturesPerStep = getGlobalG3HistoricalFixturesPerStep(bookmakerCount);
+      expect(fixturesPerStep).toBeGreaterThanOrEqual(1);
+      expect(fixturesPerStep * bookmakerBatches).toBeLessThanOrEqual(
+        GLOBAL_G3_HISTORICAL_REQUESTS_PER_STEP,
+      );
+      expect(fixturesPerStep).toBeLessThanOrEqual(GLOBAL_G3_FIXTURES_PER_STEP);
+    }
+  });
+
   it("splits every enabled account bookmaker into groups of at most three", () => {
     const books = Array.from({ length: 11 }, (_, index) => "book-" + index);
     const batches = sliceGlobalG3HistoricalBookmakerBatches(books);
