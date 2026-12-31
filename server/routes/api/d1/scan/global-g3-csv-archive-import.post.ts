@@ -21,6 +21,7 @@ import {
   normalizeG3ArchiveScope,
   isApprovedG3ManualClosingSourceUrl,
   parseG3ArchiveOddsCsv,
+  isG3ArchiveKickoffWithinTolerance,
   type G3ArchiveTimeKind,
   type G3ArchiveCsvQuote,
 } from "../../../../utils/global-g3-archive-csv-import";
@@ -66,7 +67,9 @@ function matchArchiveQuote(
   const candidates = targets.filter(target =>
     normalizeG3ArchiveMatchName(target.home_team) === home &&
     normalizeG3ArchiveMatchName(target.away_team) === away &&
-    dayDistance(quote.source_match_day, targetDateDay(target.kickoff_at)) <= 1 &&
+    (quote.source_match_kickoff_at
+      ? isG3ArchiveKickoffWithinTolerance(quote.source_match_kickoff_at, target.kickoff_at, 4)
+      : dayDistance(quote.source_match_day, targetDateDay(target.kickoff_at)) <= 1) &&
     scopeMatches(quote.country, target.country) &&
     scopeMatches(quote.competition, target.competition)
   );
@@ -161,6 +164,7 @@ async function writeArchiveQuoteRows(
           source_row_number: quote.row_number,
           source_match_id: quote.source_match_id,
           source_match_date: quote.source_match_date,
+          source_match_kickoff_at: quote.source_match_kickoff_at ?? null,
           source_country: quote.country,
           source_competition: quote.competition,
           source_home_team: quote.home_team,
