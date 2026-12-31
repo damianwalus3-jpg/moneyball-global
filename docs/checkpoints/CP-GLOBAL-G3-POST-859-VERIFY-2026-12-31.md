@@ -58,14 +58,14 @@ ECE remains within the configured market tolerance, but Brier and log-loss fail,
 
 G3 #115 reports 122 Botola Pro, 111 Botola 2 and 46 Algeria Ligue 1 development fixtures. Public source documentation lists Algeria's Ligue Professionnelle 1 and Morocco's Botola Pro among its seven Asia/Africa leagues; Botola 2 is not listed.
 
-- The dedicated Asia/Africa package is listed at **USD 499**. The vendor README says 17,329 matches from seven top flights (including Morocco Botola Pro and Algeria Ligue Professionnelle 1) from 2016-08-28 to 2026-09-27, with coverage through 2026-09-30.
-- For this **$499 Asia/Africa package**, the target-month breakdown gives 53 Botola Pro + 11 Algeria development fixtures through 2026-09-30 = **64 date-eligible candidates (5.9% of 1,081)**, before checking exact fixture IDs, bookmaker rows and complete 1X2.
-- The separate **$1,490 All-in-One** archive has 90 competitions and an advertised end date of 2026-11-30. It includes the seven Asia/Africa leagues among 90 competitions. For that wider horizon, 104 Botola Pro + 38 Algeria = **142 date-eligible candidates (13.1%)**, still only an upper bound and not actual quote coverage.
-- The $1,490 price applies to the All-in-One, not the $499 dedicated Asia/Africa package. A smaller custom extract may be quoted separately; no written custom price has been received.
-- The seller's public sample repository contains 20 matches and exposes custom-file tables joined by Match_ID. The timestamped table schema includes bookmaker, market, phase, UTC timestamp, 1X2 prices and suspension flag; pre-match is distinguished from in-play and closing is the last valid pre-match quote.
-- The seller offers a free custom sample of up to 25 owner-listed matches. A larger custom extract requires written confirmation of coverage, licence and price.
-- No vendor contact, purchase, sample request, fixture-identity disclosure or quote import has occurred. Owner fixture identities are not sent externally without approval.
-- The 25-match sample alone cannot pass the 30-distinct-development-fixture acceptance minimum. It is a parser/matching/coverage smoke test; a larger custom extract would be needed if the sample proves viable.
+- The current dedicated **Asia & Africa Opening & Closing Odds** product is listed at **USD 199**. It contains 17,689 matches from seven leagues through **2026-11-30**, including 2,594 Algeria and 2,455 Morocco Botola Pro matches. It has one row per match with opening and closing FT 1X2 prices for Pinnacle, Bet365, Unibet, Betfair Sportsbook and Betsson; every price has its UTC timestamp.
+- For this **$199 product**, the development target-month breakdown gives 104 Botola Pro + 38 Algeria fixtures through 2026-11-30 = **142 date-eligible candidates (13.1% of 1,081)**, before checking exact fixture IDs, bookmaker rows and complete 1X2. Botola 2 (111 targets) is not in this seven-league pack.
+- The product page records 218 matches with no odds. Bookmaker coverage varies: Bet365 has the longest 1X2 history; Pinnacle has a gap Aug 22–Dec 7, 2023; Betfair has a gap Oct 22, 2024–Sep 15, 2025; during late June–Aug 23, 2026 only Bet365 has prices. These overall coverage figures do not prove coverage of our 142 target fixtures.
+- The separate **$1,490 All-in-One** archive covers 90 competitions; it is not required for the currently identified two competition overlaps.
+- The $199 product contains opening/closing odds only. The seller says custom pre-match timestamped every-price-move data and live odds are available on request; those are not included in the standard $199 file.
+- The public sample repository contains 20 matches and exposes custom-file tables joined by Match_ID. The $199 on-sale file has opening/closing time columns in UTC; closing is defined as the last valid pre-match quote. The custom tick dataset distinguishes bookmaker, market, phase, UTC timestamp, 1X2 prices and suspension.
+- The vendor offers a free custom sample of up to 25 owner-listed matches. This is sufficient for a parser, identity and timestamp smoke test, but cannot alone prove the required 30 distinct development fixtures. Written coverage, licence and price confirmation is needed before any larger custom extract.
+- No vendor contact, purchase, sample request, fixture-identity disclosure or quote import has occurred. Owner fixture identities are not disclosed externally without approval.
 
 ### G4 — PASS (availability only)
 
