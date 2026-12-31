@@ -1973,6 +1973,43 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.market_implied_comparison.status).toBe("OWNER_PREMATCH_1X2_QUOTE_CONSENSUS");
   });
 
+  it("compares the model with market on exactly the overlapping validation and holdout fixtures", () => {
+    const teams = Array.from({ length: 12 }, (_, index) => "Same Sample Team " + String.fromCharCode(65 + index) + " United");
+    const rows = Array.from({ length: 200 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      return row(
+        "same-sample-market-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 4 === 0 ? 0 : 2,
+        index % 3 === 0 ? 1 : 0,
+      );
+    });
+    const market = new Map<string, [number, number, number]>();
+    // Chronological split is 120 / 40 / 40. Give market quotes to only 35
+    // fixtures in each later partition so the comparison overlap is explicit.
+    for (const item of [...rows.slice(120, 155), ...rows.slice(160, 195)]) {
+      market.set(String(item.id), [0.46, 0.30, 0.24]);
+    }
+    const report = buildGlobalOwnerG3Report(rows, {
+      marketProbabilitiesByFixture: market,
+      marketCompleteTriplets: 70,
+    });
+
+    expect(report.validation.evaluated).toBeGreaterThan(report.market_implied_comparison.validation_sample);
+    expect(report.untouched_holdout.evaluated).toBeGreaterThan(report.market_implied_comparison.holdout_sample);
+    expect(report.market_implied_comparison.validation_sample).toBe(35);
+    expect(report.market_implied_comparison.holdout_sample).toBe(35);
+    expect(report.market_implied_comparison.validation_model_same_sample.sample).toBe(35);
+    expect(report.market_implied_comparison.holdout_model_same_sample.sample).toBe(35);
+    expect(report.market_implied_comparison.validation.sample).toBe(35);
+    expect(report.market_implied_comparison.untouched_holdout.sample).toBe(35);
+  });
+
   it("produces aggregate chronological samples without returning raw fixture IDs or owner identifiers", () => {
     const teams = Array.from({ length: 12 }, (_, index) => "Team " + String.fromCharCode(65 + index) + " United");
     const rows = Array.from({ length: 120 }, (_, index) => {

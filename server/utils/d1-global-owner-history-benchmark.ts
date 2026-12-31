@@ -2018,7 +2018,9 @@ export interface GlobalOwnerG3Report {
     development_targets_with_quotes: number;
     validation_targets_with_quotes: number;
     holdout_targets_with_quotes: number;
+    validation_model_same_sample: GlobalOwnerG3Metrics;
     validation: GlobalOwnerG3Metrics;
+    holdout_model_same_sample: GlobalOwnerG3Metrics;
     untouched_holdout: GlobalOwnerG3Metrics;
   };
   policy: {
@@ -2176,8 +2178,12 @@ export function buildGlobalOwnerG3Report(
   const validationBaseline = calculateMetrics(validation, "baseline");
   const holdoutModel = calculateMetrics(holdout, "model");
   const holdoutBaseline = calculateMetrics(holdout, "baseline");
-  const validationMarket = calculateMetrics(validation, "market");
-  const holdoutMarket = calculateMetrics(holdout, "market");
+  const validationMarketRows = validation.filter(row => row.market !== null);
+  const holdoutMarketRows = holdout.filter(row => row.market !== null);
+  const validationModelOnMarketSample = calculateMetrics(validationMarketRows, "model");
+  const holdoutModelOnMarketSample = calculateMetrics(holdoutMarketRows, "model");
+  const validationMarket = calculateMetrics(validationMarketRows, "market");
+  const holdoutMarket = calculateMetrics(holdoutMarketRows, "market");
   const marketComparisonSample = validationMarket.sample + holdoutMarket.sample;
   const marketComparisonAvailable =
     validationMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
@@ -2197,15 +2203,22 @@ export function buildGlobalOwnerG3Report(
     holdoutModel.log_loss <= holdoutBaseline.log_loss + 0.02 &&
     validationModel.top_label_ece <= validationBaseline.top_label_ece + 0.03 &&
     holdoutModel.top_label_ece <= holdoutBaseline.top_label_ece + 0.03 &&
+    validationModelOnMarketSample.brier_score != null && holdoutModelOnMarketSample.brier_score != null &&
+    validationModelOnMarketSample.log_loss != null && holdoutModelOnMarketSample.log_loss != null &&
+    validationModelOnMarketSample.top_label_ece != null && holdoutModelOnMarketSample.top_label_ece != null &&
     validationMarket.brier_score != null && holdoutMarket.brier_score != null &&
     validationMarket.log_loss != null && holdoutMarket.log_loss != null &&
     validationMarket.top_label_ece != null && holdoutMarket.top_label_ece != null &&
-    validationModel.brier_score <= validationMarket.brier_score + 0.01 &&
-    holdoutModel.brier_score <= holdoutMarket.brier_score + 0.01 &&
-    validationModel.log_loss <= validationMarket.log_loss + 0.02 &&
-    holdoutModel.log_loss <= holdoutMarket.log_loss + 0.02 &&
-    validationModel.top_label_ece <= validationMarket.top_label_ece + 0.03 &&
-    holdoutModel.top_label_ece <= holdoutMarket.top_label_ece + 0.03;
+    // Market-vs-model must use exactly the same fixtures, not the broader
+    // forecast sample when some fixtures have no verified historical quote.
+    validationModelOnMarketSample.sample === validationMarket.sample &&
+    holdoutModelOnMarketSample.sample === holdoutMarket.sample &&
+    validationModelOnMarketSample.brier_score <= validationMarket.brier_score + 0.01 &&
+    holdoutModelOnMarketSample.brier_score <= holdoutMarket.brier_score + 0.01 &&
+    validationModelOnMarketSample.log_loss <= validationMarket.log_loss + 0.02 &&
+    holdoutModelOnMarketSample.log_loss <= holdoutMarket.log_loss + 0.02 &&
+    validationModelOnMarketSample.top_label_ece <= validationMarket.top_label_ece + 0.03 &&
+    holdoutModelOnMarketSample.top_label_ece <= holdoutMarket.top_label_ece + 0.03;
   const sourceRowsTruncated = options.sourceRowsTruncated === true;
   const sampleInsufficient = sourceRowsTruncated ||
     ownerHistory.length < GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES ||
@@ -2248,7 +2261,9 @@ export function buildGlobalOwnerG3Report(
       development_targets_with_quotes: marketQuoteTargetCoverage.development,
       validation_targets_with_quotes: marketQuoteTargetCoverage.validation,
       holdout_targets_with_quotes: marketQuoteTargetCoverage.untouched_holdout,
+      validation_model_same_sample: validationModelOnMarketSample,
       validation: validationMarket,
+      holdout_model_same_sample: holdoutModelOnMarketSample,
       untouched_holdout: holdoutMarket,
     },
     source_rows_truncated: sourceRowsTruncated,
