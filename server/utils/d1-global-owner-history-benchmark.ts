@@ -219,9 +219,6 @@ export function buildGlobalOwnerOddsMatchCandidateQueries(
     "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_sport_key'),'')) LIKE 'soccer%' " +
     "AND julianday(json_extract(o.raw_quote,'$.close_at'))=julianday(o.price_timestamp) " +
     "AND julianday(json_extract(o.raw_quote,'$.target_kickoff_at'))=julianday(m.kickoff_at) " +
-    "AND json_extract(o.raw_quote,'$.provider_fixture_status_id')=2 " +
-    "AND json_extract(o.raw_quote,'$.provider_fixture_start_time') IS NOT NULL " +
-    "AND ABS(julianday(json_extract(o.raw_quote,'$.provider_fixture_start_time'))-julianday(m.kickoff_at))<=4.0/24.0 " +
     "AND julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(json_extract(o.raw_quote,'$.provider_commence_time')) " +
     "AND julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(m.kickoff_at) " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
@@ -626,9 +623,6 @@ export function buildGlobalOwnerOddsArchiveMatchQueries(
     "AND trim(coalesce(json_extract(o.raw_quote,'$.provider_sport_key'),'')) LIKE 'soccer%' " +
     "AND julianday(json_extract(o.raw_quote,'$.close_at'))=julianday(o.price_timestamp) " +
     "AND julianday(json_extract(o.raw_quote,'$.target_kickoff_at'))=julianday(m.kickoff_at) " +
-    "AND json_extract(o.raw_quote,'$.provider_fixture_status_id')=2 " +
-    "AND json_extract(o.raw_quote,'$.provider_fixture_start_time') IS NOT NULL " +
-    "AND ABS(julianday(json_extract(o.raw_quote,'$.provider_fixture_start_time'))-julianday(m.kickoff_at))<=4.0/24.0 " +
     "AND julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(json_extract(o.raw_quote,'$.provider_commence_time')) " +
     "AND julianday(json_extract(o.raw_quote,'$.close_at'))<julianday(m.kickoff_at) " +
     "AND TRIM(COALESCE(json_extract(o.raw_quote,'$.closing_batch_id'),''))<>''";
