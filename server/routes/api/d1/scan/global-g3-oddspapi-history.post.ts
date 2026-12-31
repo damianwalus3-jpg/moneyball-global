@@ -57,7 +57,7 @@ import {
 
 const HISTORY_START_AT = "2024-01-01T00:00:00.000Z";
 // v4 expands the source plan to every 2026 chronological split (including development)
- // and writes the exact target/result identity fields required by the G3 SQL verifier.
+// and writes exact target/result identity fields required by the G3 SQL verifier.
 const PLAN_VERSION = 4;
 const PLAN_PREFIX = "oddspapi_g3_history_v3:";
 const MONTHLY_QUOTA_PREFIX = "oddspapi_bwin_be_monthly_";
@@ -91,7 +91,7 @@ type PlanFixture = {
 };
 
 type HistoricalImportPlan = {
-  version: 3;
+  version: 4;
   owner_id: string;
   phase: "discover" | "import" | "complete";
   created_at: string;
@@ -456,6 +456,8 @@ async function writeHistoricalQuotes(
         fixtureId: fixture.fixtureId,
         target_match_id: target.id,
         target_kickoff_at: target.kickoff_at,
+        provider_fixture_start_time: fixture.startTime,
+        provider_fixture_status_id: 2,
         target_result_verified: target.result_source.trim().length > 0 &&
           Number.isInteger(target.home_score) && target.home_score >= 0 &&
           Number.isInteger(target.away_score) && target.away_score >= 0,
