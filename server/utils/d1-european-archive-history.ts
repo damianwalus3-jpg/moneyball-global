@@ -41,7 +41,11 @@ const DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM = EUROPEAN_ARCHIVE_MAX_MATCHE
 // statement batch plus a short pause reduces pressure on D1's rolling
 // resource window while preserving the exact same target rows and cutoffs.
 const ARCHIVE_HISTORY_D1_BATCH_SIZE = 5;
+const GLOBAL_ARCHIVE_HISTORY_D1_BATCH_SIZE = 2;
 const ARCHIVE_HISTORY_D1_BATCH_PAUSE_MS = 200;
+const GLOBAL_ARCHIVE_HISTORY_D1_BATCH_PAUSE_MS = 600;
+const ARCHIVE_HISTORY_D1_MAX_RETRIES = 2;
+const ARCHIVE_HISTORY_D1_RETRY_BASE_MS = 500;
 
 function archiveHistoryReadFailureCode(error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error);
@@ -56,8 +60,50 @@ function archiveHistoryReadFailureCode(error: unknown): string {
   return "D1_QUERY_FAILED";
 }
 
-function pauseArchiveHistoryBatch(): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ARCHIVE_HISTORY_D1_BATCH_PAUSE_MS));
+function pauseArchiveHistoryBatch(sourceType: SharedArchiveSourceType = "EUROPEAN_ARCHIVE"): Promise<void> {
+  const delay = sourceType === "GLOBAL_ARCHIVE"
+    ? GLOBAL_ARCHIVE_HISTORY_D1_BATCH_PAUSE_MS
+    : ARCHIVE_HISTORY_D1_BATCH_PAUSE_MS;
+  return new Promise(resolve => setTimeout(resolve, delay));
+}
+
+function isRetryableArchiveHistoryFailure(code: string): boolean {
+  // D1_QUERY_FAILED is retried only as a read-only operation; schema and bind
+  // failures are classified separately and fail immediately.
+  return code === "D1_RESOURCE_LIMIT" || code === "D1_TIMEOUT" || code === "D1_QUERY_FAILED";
+}
+
+async function executeArchiveHistoryBatchWithRetry(
+  db: D1DatabaseBinding,
+  statements: D1Statement[],
+): Promise<D1Result[]> {
+  for (let attempt = 0; attempt <= ARCHIVE_HISTORY_D1_MAX_RETRIES; attempt += 1) {
+    try {
+      const results = await db.batch(statements);
+      const failedResult = results.find(result => result.success !== true);
+      if (results.length !== statements.length || failedResult) {
+        const code = results.length !== statements.length
+          ? "D1_BATCH_INCOMPLETE"
+          : archiveHistoryReadFailureCode(new Error(String(failedResult?.error ?? "D1 statement failed")));
+        if (attempt < ARCHIVE_HISTORY_D1_MAX_RETRIES && isRetryableArchiveHistoryFailure(code)) {
+          await new Promise(resolve => setTimeout(resolve, ARCHIVE_HISTORY_D1_RETRY_BASE_MS * (2 ** attempt)));
+          continue;
+        }
+        throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + code);
+      }
+      return results;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.startsWith("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:")) throw error;
+      const code = archiveHistoryReadFailureCode(error);
+      if (attempt < ARCHIVE_HISTORY_D1_MAX_RETRIES && isRetryableArchiveHistoryFailure(code)) {
+        await new Promise(resolve => setTimeout(resolve, ARCHIVE_HISTORY_D1_RETRY_BASE_MS * (2 ** attempt)));
+        continue;
+      }
+      throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + code);
+    }
+  }
+  throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:D1_RETRY_EXHAUSTED");
 }
 type SharedArchiveSourceType = "EUROPEAN_ARCHIVE" | "GLOBAL_ARCHIVE";
 
@@ -588,24 +634,18 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
     });
   }
 
-  // D1 permits larger batches, but GLOBAL G3 is a read-heavy diagnostic.
-  // Five statements per transaction and a 200 ms pause limit the resource burst
-  // without changing target coverage, result ordering or per-target cutoffs.
-  for (let offset = 0; offset < prepared.length; offset += ARCHIVE_HISTORY_D1_BATCH_SIZE) {
-    const batch = prepared.slice(offset, offset + ARCHIVE_HISTORY_D1_BATCH_SIZE);
-    let results: D1Result[];
-    try {
-      results = await db.batch(batch.map(item => item.statement));
-    } catch (error) {
-      throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + archiveHistoryReadFailureCode(error));
-    }
-    const failedResult = results.find(result => result.success !== true);
-    if (results.length !== batch.length || failedResult) {
-      const detail = results.length !== batch.length
-        ? "D1_BATCH_INCOMPLETE"
-        : archiveHistoryReadFailureCode(new Error(String(failedResult?.error ?? "D1 statement failed")));
-      throw new Error("EUROPEAN_ARCHIVE_TARGET_HISTORY_FAILED:" + detail);
-    }
+  // GLOBAL G3 is a read-heavy diagnostic over a much wider target set.
+  // Use smaller D1 transactions and bounded retry/backoff for transient query
+  // failures. Results are still accepted only after the entire batch succeeds.
+  const d1BatchSize = sourceType === "GLOBAL_ARCHIVE"
+    ? GLOBAL_ARCHIVE_HISTORY_D1_BATCH_SIZE
+    : ARCHIVE_HISTORY_D1_BATCH_SIZE;
+  for (let offset = 0; offset < prepared.length; offset += d1BatchSize) {
+    const batch = prepared.slice(offset, offset + d1BatchSize);
+    const results = await executeArchiveHistoryBatchWithRetry(
+      db,
+      batch.map(item => item.statement),
+    );
 
     for (let resultIndex = 0; resultIndex < results.length; resultIndex += 1) {
       const result = results[resultIndex]!;
@@ -617,7 +657,7 @@ export async function readD1EuropeanArchiveHistoryPerTarget(
         if (rows) rows.push(parsed);
       }
     }
-    if (offset + batch.length < prepared.length) await pauseArchiveHistoryBatch();
+    if (offset + batch.length < prepared.length) await pauseArchiveHistoryBatch(sourceType);
   }
 
   return output;
