@@ -10,6 +10,7 @@ import {
   buildGlobalOwnerG3EloBlendShadowReport,
   buildGlobalOwnerG3XgBlendShadowReport,
   buildGlobalOwnerG3LeagueBaselineShadowReport,
+  buildGlobalOwnerG3DrawCalibrationShadowReport,
   buildGlobalOwnerG3TemperatureShadowReport,
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerHistoryPageQuery,
@@ -2174,6 +2175,56 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
   });
 
 
+
+
+  it("selects a draw-only calibration multiplier from development and freezes it for evaluation partitions", () => {
+    const makeRows = (
+      count: number,
+      drawCount: number,
+      market: boolean,
+    ): ForecastRow[] => Array.from({ length: count }, (_, index) => ({
+      actual: index < count - drawCount ? (index % 2 === 0 ? "1" : "2") : "X",
+      model: [0.47, 0.22, 0.31],
+      baseline: [0.40, 0.32, 0.28],
+      market: market ? [0.46, 0.30, 0.24] : null,
+    }));
+    const development = makeRows(60, 30, false);
+    const validation = makeRows(40, 18, true);
+    const holdout = makeRows(40, 14, true);
+    const original = buildGlobalOwnerG3DrawCalibrationShadowReport(
+      development, validation, holdout,
+    );
+    const changedFuture = buildGlobalOwnerG3DrawCalibrationShadowReport(
+      development,
+      validation.map(row => ({ ...row, actual: row.actual === "X" ? "1" : "X" })),
+      holdout.map(row => ({ ...row, actual: row.actual === "2" ? "X" : "2" })),
+    );
+    expect(original.status).toBe("COMPLETE");
+    expect(original.candidate_count).toBe(6);
+    expect(original.selected_draw_odds_multiplier).not.toBeNull();
+    expect(original.selected_draw_odds_multiplier).toBe(changedFuture.selected_draw_odds_multiplier);
+    expect(original.development_selection_metrics?.sample).toBe(60);
+    expect(original.validation.sample).toBe(40);
+    expect(original.untouched_holdout.sample).toBe(40);
+    expect(original.validation_used_for_selection).toBe(false);
+    expect(original.untouched_holdout_used_for_selection).toBe(false);
+    expect(original.market_used_for_selection).toBe(false);
+    expect(original.applied_to_live_scan).toBe(false);
+  });
+
+  it("leaves a draw calibration unselected when development is below the minimum sample", () => {
+    const rows: ForecastRow[] = Array.from({ length: 20 }, () => ({
+      actual: "X",
+      model: [0.45, 0.25, 0.30],
+      baseline: [0.4, 0.32, 0.28],
+      market: null,
+    }));
+    const report = buildGlobalOwnerG3DrawCalibrationShadowReport(rows, rows, rows);
+    expect(report.status).toBe("INSUFFICIENT_DEVELOPMENT");
+    expect(report.selected_draw_odds_multiplier).toBeNull();
+    expect(report.development_selection_metrics).toBeNull();
+    expect(report.applied_to_live_scan).toBe(false);
+  });
 
   it("selects league-normalized Poisson settings from development only using prior league goals", () => {
     const teams = Array.from({ length: 12 }, (_, index) =>
