@@ -116,8 +116,8 @@ describe("Vigarchive Africa CSV preparation", () => {
       unique_quotes_by_competition: { "Botola Pro": 1, "Ligue 1": 1 },
     });
     expect(prepared.batches).toHaveLength(2);
-    expect(prepared.batches[0]?.csv).toContain("2026-11-10T16:55:00.000Z");
-    expect(prepared.batches[1]?.csv).toContain("Botola Pro");
+    expect(prepared.batches[0]?.csv).toContain("Botola Pro");
+    expect(prepared.batches[1]?.csv).toContain("2026-11-10T16:55:00.000Z");
     expect(prepared.batches[0]?.csv).not.toContain("Botola 2");
     expect(prepared.batches.every(batch => batch.rows <= 1)).toBe(true);
   });
