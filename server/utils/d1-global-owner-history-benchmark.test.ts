@@ -2189,14 +2189,33 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
       changedFuture.slice(validationEnd),
       changedFuture,
     );
+    const nullScoreHistory = [
+      ...rows,
+      {
+        ...rows[0]!,
+        id: "elo-null-score-must-not-be-a-goalless-draw",
+        kickoff_at: "2023-12-31T12:00:00.000Z",
+        home_score: null,
+        away_score: null,
+      },
+    ];
+    const withNullScore = buildGlobalOwnerG3EloBlendShadowReport(
+      rows.slice(0, devEnd),
+      rows.slice(devEnd, validationEnd),
+      rows.slice(validationEnd),
+      nullScoreHistory,
+    );
 
     expect(original.status).toBe("COMPLETE");
     expect(original.candidate_count).toBe(4);
     expect(original.selected_elo_blend_weight).not.toBeNull();
     expect(original.development_selection_metrics?.sample).toBeGreaterThanOrEqual(30);
     expect(original.selected_elo_blend_weight).toBe(changed.selected_elo_blend_weight);
+    expect(original.selected_elo_blend_weight).toBe(withNullScore.selected_elo_blend_weight);
     expect(original.candidates.map(item => item.development))
       .toEqual(changed.candidates.map(item => item.development));
+    expect(original.candidates.map(item => item.development))
+      .toEqual(withNullScore.candidates.map(item => item.development));
     expect(original.validation.sample).toBeGreaterThanOrEqual(24);
     expect(original.untouched_holdout.sample).toBeGreaterThanOrEqual(24);
     expect(original.candidates.some(item => item.development_elo_coverage >= 30)).toBe(true);
