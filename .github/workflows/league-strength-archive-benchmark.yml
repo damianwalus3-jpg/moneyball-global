@@ -16,6 +16,7 @@ on:
       - bench/mega-balanced-allocation-v2-20261220
       - bench/soft-mega-diversification-20261220
       - bench/europe-2024-history-window-and-live-gate-20261228
+      - bench/europa-only-archive-window-2024-20261228
       - fix/coupon-live-gate-compare-365-to-730-20261220
       - fix/xg-benchmark-extractor-20261220
   workflow_dispatch:
