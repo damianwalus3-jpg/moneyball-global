@@ -261,7 +261,7 @@ function archiveHistorySql(
       "SELECT -1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
-      "FROM mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx " +
+      "FROM mb_global_public_results p INDEXED BY mb_global_public_results_country_competition_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country IN (" + countryPlaceholders + ") " +
       "AND lower(trim(p.country))<>'egypt' AND p.kickoff_at>=? AND p.kickoff_at<? " +
       "AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL " +
@@ -275,7 +275,7 @@ function archiveHistorySql(
       "SELECT -2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country," +
       "o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
-      "FROM mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx " +
+      "FROM mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_competition_season_kickoff_idx " +
       "WHERE o.season>=2024 AND o.country IN (" + countryPlaceholders + ") " +
       "AND lower(trim(o.country))<>'egypt' AND o.kickoff_at>=? AND o.kickoff_at<? " +
       "AND o.status_short='FT' AND o.fulltime_home IS NOT NULL AND o.fulltime_away IS NOT NULL " +
@@ -296,7 +296,7 @@ function archiveHistorySql(
       "SELECT f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
       "xg.home_expected_goals,xg.away_expected_goals " +
-      "FROM mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_league_idx " +
+      "FROM mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_competition_season_idx " +
       "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
       "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
       "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
@@ -366,7 +366,7 @@ function archiveHistoryTargetsSql(
       "SELECT t.target_id,-1000000000000-p.id AS fixture_id,-1000000000 AS league_id,p.season,p.competition,p.country," +
       "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
-      "FROM targets t CROSS JOIN mb_global_public_results p INDEXED BY mb_global_public_results_country_season_kickoff_idx " +
+      "FROM targets t CROSS JOIN mb_global_public_results p INDEXED BY mb_global_public_results_country_competition_season_kickoff_idx " +
       "WHERE p.season>=2024 AND p.country=t.target_country AND lower(trim(p.country))<>'egypt' " +
       "AND (t.target_competition IS NULL OR lower(trim(p.competition))=lower(trim(t.target_competition))) " +
       "AND p.kickoff_at>=? AND p.kickoff_at<t.target_kickoff_at " +
@@ -381,7 +381,7 @@ function archiveHistoryTargetsSql(
       "SELECT t.target_id,-2000000000000-o.id AS fixture_id,-2000000000 AS league_id,o.season,o.competition,o.country," +
       "o.kickoff_at,o.status_short,o.home_team,o.away_team,o.fulltime_home,o.fulltime_away," +
       "NULL AS home_expected_goals,NULL AS away_expected_goals " +
-      "FROM targets t CROSS JOIN mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_season_kickoff_idx " +
+      "FROM targets t CROSS JOIN mb_open_matchday_global_results o INDEXED BY mb_open_matchday_global_country_competition_season_kickoff_idx " +
       "WHERE o.season>=2024 AND o.country=t.target_country AND lower(trim(o.country))<>'egypt' " +
       "AND (t.target_competition IS NULL OR lower(trim(o.competition))=lower(trim(t.target_competition))) " +
       "AND o.kickoff_at>=? AND o.kickoff_at<t.target_kickoff_at " +
@@ -411,7 +411,7 @@ function archiveHistoryTargetsSql(
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
       "xg.home_expected_goals,xg.away_expected_goals " +
       "FROM targets t " +
-      "CROSS JOIN mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_league_idx " +
+      "CROSS JOIN mb_european_archive_seasons s INDEXED BY mb_european_archive_seasons_country_competition_season_idx " +
       "CROSS JOIN mb_european_archive_fixtures f INDEXED BY mb_european_archive_fixtures_league_season_idx " +
       "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
       "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
