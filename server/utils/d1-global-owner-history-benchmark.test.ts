@@ -2032,6 +2032,44 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(original.recency_parameter_shadow.applied_to_live_scan).toBe(false);
   });
 
+  it("selects Dixon-Coles and 1X2 temperature only from development outcomes", () => {
+    const teams = Array.from({ length: 12 }, (_, index) => "DC Team " + String.fromCharCode(65 + index) + " United");
+    const rows = Array.from({ length: 200 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      const homeScore = index % 5 === 0 ? 0 : index % 4 === 0 ? 1 : 2;
+      const awayScore = index % 3 === 0 ? 0 : index % 3 === 1 ? 1 : 0;
+      return row(
+        "dc-temperature-shadow-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        homeScore,
+        awayScore,
+      );
+    });
+    const changedFuture = rows.map((item, index) => index < 120
+      ? item
+      : { ...item, home_score: item.away_score, away_score: item.home_score });
+    const original = buildGlobalOwnerG3Report(rows);
+    const changed = buildGlobalOwnerG3Report(changedFuture);
+    const shadow = original.dixon_coles_temperature_shadow;
+
+    expect(shadow.status).toBe("COMPLETE");
+    expect(shadow.candidate_count).toBe(25);
+    expect(shadow.selected_options).not.toBeNull();
+    expect(shadow.development_selection_metrics?.sample).toBeGreaterThanOrEqual(30);
+    expect(shadow.selected_options).toEqual(changed.dixon_coles_temperature_shadow.selected_options);
+    expect(shadow.holdout_used_for_selection).toBe(false);
+    expect(shadow.validation_used_for_selection).toBe(false);
+    expect(shadow.market_used_for_selection).toBe(false);
+    expect(shadow.applied_to_live_scan).toBe(false);
+    expect(shadow.validation_market.sample).toBe(0);
+    expect(shadow.untouched_holdout_market.sample).toBe(0);
+  });
+
   it("reports owner market coverage on chronological validation and untouched holdout", () => {
     const teams = Array.from({ length: 12 }, (_, index) => "Market Team " + String.fromCharCode(65 + index) + " United");
     const rows = Array.from({ length: 200 }, (_, index) => {
