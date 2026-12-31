@@ -99,3 +99,9 @@ This is engineering readiness, **not Stage 3 business acceptance**. G3 and G6 re
 - This is a feasibility upper bound, not verified fixture coverage. A free custom sample is available up to 25 owner-listed matches; it is insufficient to pass the 30-development-fixture acceptance minimum by itself. Full archive is advertised at USD 1,490; custom extraction may cost less, with quote required.
 - No sample requested, no vendor contact, no purchase and no import. Owner fixture identities must not be sent externally without approval. Do not change Stage 3 readiness from 70.83% based on this lead.
 
+
+### Clarification from the public sample schema
+
+- The free public Asia/Africa repository is a 20-match evaluation sample, not the entire seven-league archive. It shows the custom timestamped format: match, opening/closing odds, odds-update ticks, UTC timestamps, Phase (Pre-match/In-play) and Match_ID linkage.
+- The source README defines a pre-match quote by no score and timestamp before the kickoff anchor; closing is the last valid pre-match quote. This is a plausible G3 contract, but row-level identity/timestamp/1X2 checks remain mandatory.
+- The vendor's separate USD 1,490 price applies to the 90-competition All-in-One archive; price for the smaller Asia/Africa pack or a custom target extract is not publicly established. No contact or purchase has occurred.
