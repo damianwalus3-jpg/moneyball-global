@@ -1689,9 +1689,10 @@ function buildGlobalOwnerG3EloExpectations(
     const kickoffMs = Date.parse(String(row.kickoff_at ?? ""));
     const country = normalized(row.country);
     const competition = normalized(row.competition);
-    const homeScore = Number(row.home_score);
-    const awayScore = Number(row.away_score);
+    const homeScore = row.home_score;
+    const awayScore = row.away_score;
     if (!id || !Number.isFinite(kickoffMs) || !country || !competition ||
+        homeScore == null || awayScore == null ||
         !Number.isSafeInteger(homeScore) || homeScore < 0 ||
         !Number.isSafeInteger(awayScore) || awayScore < 0) continue;
     const homeKey = normalizeTeamName(String(row.home_team ?? ""));
