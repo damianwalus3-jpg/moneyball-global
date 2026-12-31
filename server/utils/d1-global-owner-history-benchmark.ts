@@ -1597,6 +1597,20 @@ function outcome(row: HistoricalMatchRow): "1" | "X" | "2" | null {
   return home > away ? "1" : home < away ? "2" : "X";
 }
 
+const GLOBAL_OWNER_G3_GENERIC_COUNTRY_LABELS = new Set([
+  "world", "international", "international clubs", "europe", "uefa", "unknown",
+  "asia", "africa", "north america", "south america", "central america",
+  "oceania", "caribbean", "caf", "afc", "concacaf", "ofc",
+]);
+
+/**
+ * Match the production GLOBAL team-form scope:
+ * - Domestic target: previous results from the same country, across domestic
+ *   leagues and cups, exactly as summarizeTeamForm does in the live scanner.
+ * - Generic/international target: same generic country label and exact
+ *   competition, so a different continental competition cannot leak in.
+ * Every history row is strictly earlier than the target kickoff.
+ */
 export function selectGlobalOwnerHistoryForTarget(
   target: Pick<HistoricalMatchRow, "country" | "competition" | "kickoff_at">,
   history: HistoricalMatchRow[],
@@ -1604,9 +1618,10 @@ export function selectGlobalOwnerHistoryForTarget(
   const cutoff = Date.parse(String(target.kickoff_at ?? ""));
   const country = normalized(target.country);
   const competition = normalized(target.competition);
+  const exactCompetitionRequired = GLOBAL_OWNER_G3_GENERIC_COUNTRY_LABELS.has(country);
   return history.filter((row) =>
     normalized(row.country) === country &&
-    normalized(row.competition) === competition &&
+    (!exactCompetitionRequired || normalized(row.competition) === competition) &&
     Date.parse(String(row.kickoff_at ?? "")) < cutoff
   );
 }
@@ -1661,8 +1676,9 @@ function prepareGlobalOwnerG3Targets(
   for (const target of targets) {
     const country = String(target.country ?? "");
     const competition = String(target.competition ?? "");
-    // This deliberately mirrors production GLOBAL: same country + exact
-    // competition, only results strictly before kickoff, and at most 17 rows.
+    // This mirrors production GLOBAL: domestic history combines all
+    // competitions in the same country; generic international scopes require
+    // the exact competition. Only pre-kickoff results enter the form window.
     const priorHistory = selectGlobalOwnerHistoryForTarget(target, history);
     const home = summarizeTeamForm(
       priorHistory, target.home_team, target.kickoff_at ?? undefined,
