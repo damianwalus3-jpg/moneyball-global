@@ -11,7 +11,7 @@ Latest main SHA: `e98f3f91ad02197b294de83661c3a12d1776d8c5`
 - PR #861 PR CI #4780, Main CI #4781 and deploy #2108: SUCCESS.
 - PR #862 PR CI #4788, Main CI #4789 and deploy #2109: SUCCESS.
 - PR #863 PR CI #4790, Main CI #4791 and deploy #2110: SUCCESS.
-- The full ~375 MB ZIP is not directly accepted; files must be manually provided as owner-approved CSV chunks. Nothing was purchased, fetched from the vendor, or imported.
+- Files must be manually provided by the owner as CSV chunks of at most 4 MB and 5,000 rows per request (up to 50 chunks in one batch). Nothing was purchased, fetched from the vendor or imported.
 
 ## Latest G3 audit — #120
 
