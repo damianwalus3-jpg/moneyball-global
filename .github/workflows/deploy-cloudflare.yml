@@ -18,6 +18,33 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # Compare the pushed range so code-only releases do not re-run D1 migrations.
+          fetch-depth: 0
+
+      - name: Detect production D1 migration changes
+        id: d1-migrations
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before || '' }}
+          EVENT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          required=true
+          if [[ "$EVENT_NAME" == "push" && -n "$EVENT_BEFORE" && ! "$EVENT_BEFORE" =~ ^0+$ ]] &&
+             git cat-file -e "${EVENT_BEFORE}^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "$EVENT_BEFORE" "$EVENT_SHA" -- cloudflare/migrations)"
+            if [[ -z "$changed" ]]; then
+              required=false
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+          if [[ "$required" == "true" ]]; then
+            echo "Production D1 migration files changed or this is a manual deploy; apply migrations."
+          else
+            echo "Code-only push: production D1 schema unchanged; skip redundant migration API calls."
+          fi
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
@@ -139,6 +166,7 @@ jobs:
           retention-days: 1
 
       - name: Apply additive D1 migrations to all four production databases
+        if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
