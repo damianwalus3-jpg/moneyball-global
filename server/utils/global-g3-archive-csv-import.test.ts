@@ -41,7 +41,7 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
       timeKind: "closing_before_kickoff",
     });
     expect(result.delimiter).toBe(";");
-    expect(result.quotes).toHaveLength(1);
+    expect(result.quotes).toHaveLength(2);
     expect(result.quotes[0]).toMatchObject({
       source_match_id: "852677",
       source_match_day: "2024-12-28",
@@ -216,10 +216,11 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
   });
 
 
-  it("parses Olivier 142-column closing headers and keeps the selected bookmaker's original UTC time", () => {
+  it("parses Olivier spaced-preview and canonical CSV and keeps the selected bookmaker's original UTC time", () => {
     const csv = [
       "Match_ID,Country,Competition,Kickoff_UTC,Home_Team,Away_Team,Bet365_FT_1X2_Close_Home,Bet365_FT_1X2_Close_Draw,Bet365_FT_1X2_Close_Away,Bet365_FT_1X2_Close_Time,Pinnacle_FT_1X2_Close_Home,Pinnacle_FT_1X2_Close_Draw,Pinnacle_FT_1X2_Close_Away,Pinnacle_FT_1X2_Close_Time",
       "33001,Morocco,Botola Pro,2026-10-12 T18:00:00 Z,Raja Casablanca,Wydad AC,2.1,3.2,3.8,2026-10-12 T17:55:00 Z,2.2,3.1,3.7,2026-10-12 T17:57:00 Z",
+      "2822950,China,Chinese Super League,2020-10-18T11:35:00Z,Shanghai Shenhua,Shanghai Port,6.5,4.2,1.5,2020-10-18T10:55:35Z,6.87,3.85,1.581,2020-10-18T11:34:47Z",
     ].join("\n");
     const result = parseG3ArchiveOddsCsv(csv, {
       provider: "Olivier Sports Data",
@@ -243,6 +244,19 @@ describe("GLOBAL G3 historical odds CSV parser", () => {
       odds_1: 2.2,
       odds_x: 3.1,
       odds_2: 3.7,
+    });
+    expect(result.quotes[1]).toMatchObject({
+      source_match_id: "2822950",
+      source_match_day: "2020-10-18",
+      source_match_kickoff_at: "2020-10-18T11:35:00.000Z",
+      country: "China",
+      competition: "Chinese Super League",
+      home_team: "Shanghai Shenhua",
+      away_team: "Shanghai Port",
+      price_timestamp: "2020-10-18T11:34:47.000Z",
+      odds_1: 6.87,
+      odds_x: 3.85,
+      odds_2: 1.581,
     });
   });
 
