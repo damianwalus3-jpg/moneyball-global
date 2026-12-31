@@ -1953,6 +1953,7 @@ export interface GlobalOwnerG3Report {
   untouched_holdout: { targets: number; evaluated: number; model: GlobalOwnerG3Metrics; baseline: GlobalOwnerG3Metrics };
   temperature_calibration_shadow: GlobalOwnerG3TemperatureShadowReport;
   temperature_ece_shadow: GlobalOwnerG3TemperatureShadowReport;
+  recency_parameter_shadow: GlobalOwnerG3RecencyParameterShadowReport;
   market_implied_comparison: {
     status: "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" | "NOT_AVAILABLE";
     sample: number;
@@ -2107,6 +2108,13 @@ export function buildGlobalOwnerG3Report(
     holdout,
     "MIN_DEVELOPMENT_ECE_THEN_BRIER",
   );
+  const recencyParameterShadow = buildGlobalOwnerG3RecencyParameterShadowReport(
+    chronological.development,
+    chronological.validation,
+    chronological.holdout,
+    modelHistory,
+    marketProbabilitiesByFixture,
+  );
   const devModel = calculateMetrics(development, "model");
   const devBaseline = calculateMetrics(development, "baseline");
   const validationModel = calculateMetrics(validation, "model");
@@ -2175,6 +2183,7 @@ export function buildGlobalOwnerG3Report(
     },
     temperature_calibration_shadow: temperatureCalibrationShadow,
     temperature_ece_shadow: temperatureEceShadow,
+    recency_parameter_shadow: recencyParameterShadow,
     market_implied_comparison: {
       status: marketComparisonAvailable ? "OWNER_PREMATCH_1X2_QUOTE_CONSENSUS" : "NOT_AVAILABLE",
       sample: marketComparisonSample,
