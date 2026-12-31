@@ -1,3 +1,29 @@
+## Current verified release — PR #861–#865 and post-deploy audits (2026-12-31)
+
+- Main commit: `c70a56ce371cad95425f259d8a1171e9d6546e84`.
+- PR #861–#865 merged. PR #864 normalizes source UTC date spaces. PR #865 adds the exact public Pinnacle sample fixture to the parser test and refreshes the checkpoint to the latest owner audits.
+- PR CI #4800: SUCCESS; Main CI #4801: SUCCESS; Cloudflare deploy #2112: SUCCESS.
+- Exact parser regression row: Match_ID `2822950`, China / Chinese Super League, Shanghai Shenhua vs Shanghai Port, Pinnacle 6.87 / 3.85 / 1.581, kickoff `2020-10-18T11:35:00Z`, close `2020-10-18T11:34:47Z`. The test also checks the whitespace version shown in the HTML preview. No sample quotes were imported into production.
+
+### Latest owner G3 audit #122
+
+- Run `53026437323`, generated `2026-12-31T19:36:19.630Z`: workflow SUCCESS, report COMPLETE, business gate `BLOCKED_MODEL_OR_SAMPLE`, read-only diagnostic, zero provider requests.
+- 3,259 owner-history source rows fetched; not truncated. Shared archive history 1,225 rows COMPLETE. 1,803 G3 targets; chronological split development 1,081 / validation 361 / untouched holdout 361; forecasts 364 /304 /317.
+- Linked owner market quote rows remain 3,114 across 191 targets; **development targets with market quotes: 0**. Comparison fixtures 169 total, 52 validation /117 holdout; 995 complete bookmaker triplets.
+- ODDS archive matcher scanned 848 match rows; five same-scope ordered team-pair candidates; three rejected due kickoff mismatch; two unique links; zero ambiguous. No new development market coverage.
+- Validation same-sample model vs market: Brier 0.597337 vs 0.583911 (gap +0.013426; allowed +0.01), log-loss 1.004424 vs 0.986851 (gap +0.017573; allowed +0.02). Untouched holdout: Brier 0.626744 vs 0.589412 (gap +0.037333; allowed +0.01), log-loss 1.040591 vs 0.984795 (gap +0.055796; allowed +0.02). Holdout fails both main tolerances.
+- OddsPapi: 1,774 eligible targets; 36 nine-day discovery windows + one catalogue request = 37/80 monthly protected budget. Importer remains `not_started`, zero requests/fixtures/triplets/quotes. Scheduler still deferred until `2027-01-01T00:00:00Z` (01:00 Brussels).
+
+### Latest production gates
+
+- G4 #399 / run `53026437382`: PASS. 5,280 fresh quote rows, 11 scheduled GLOBAL fixtures in seven-day horizon, 67 bookmakers, 333 complete 1X2 triplets; 61 stale rows rejected.
+- G6 #331 / run `53026437329`: `G6_BLOCKED`; zero official GLOBAL coupons, zero verified dual-source results, zero settlements in last24h.
+
+### Stage 3 engineering readiness
+
+**70.83% exact (71% rounded); 4.17 percentage points remain to 75%.** Workstream mean remains 100/90/100/35/100/0 across archive/D1, OddsPapi readiness, G3 diagnostics, model fit, G4 and G6. PR #861–#865 are parser/UI/test/documentation work only; no development quotes or genuine coupon settlements were added. G3/G6 acceptance remains blocked and automatic GLOBAL coupon generation remains disabled.
+
+---
 ## Current corrected Olivier archive reference — 2026-12-31
 
 - The live Gumroad listing for the dedicated Asia & Africa opening/closing file is **$199**, not $499: 17,689 matches, seven leagues, through 2026-11-30, 832,079 opening/closing prices, five named books, UTC timestamps, 142 columns.
