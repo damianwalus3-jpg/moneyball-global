@@ -20,10 +20,22 @@ export function selectGlobalG3HistoricalTargets<T extends { kickoff_at?: string 
   targets: readonly T[],
 ): T[] {
   const cutoff = Date.parse(GLOBAL_G3_ODDS_HISTORY_START_AT);
-  return targets.filter(target => {
-    const kickoff = Date.parse(String(target.kickoff_at ?? ""));
-    return Number.isFinite(kickoff) && kickoff >= cutoff;
-  });
+  return targets
+    .map((target, originalIndex) => ({
+      target,
+      originalIndex,
+      kickoff: Date.parse(String(target.kickoff_at ?? "")),
+    }))
+    .filter(item => Number.isFinite(item.kickoff) && item.kickoff >= cutoff)
+    // Keep historical imports chronological even if a future caller returns
+    // unordered D1 rows. Since the partitions are 60/20/20 by kickoff, this
+    // guarantees development fixtures are discovered/imported before
+    // validation and untouched holdout, making the 30+ development quote
+    // acceptance criterion achievable as early as the source allows.
+    .sort((left, right) =>
+      left.kickoff - right.kickoff || left.originalIndex - right.originalIndex
+    )
+    .map(item => item.target);
 }
 
 
