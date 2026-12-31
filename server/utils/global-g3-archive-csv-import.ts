@@ -15,6 +15,8 @@ export interface G3ArchiveCsvQuote {
   source_match_id: string | null;
   source_match_date: string;
   source_match_day: string;
+  /** Exact scheduled kickoff from the source when it includes a time and timezone. */
+  source_match_kickoff_at?: string | null;
   country: string | null;
   competition: string | null;
   home_team: string;
@@ -123,7 +125,7 @@ function parseOdds(value: string): number | null {
   return Number.isFinite(number) && number > 1 && number <= 1000 ? number : null;
 }
 
-function parseSourceDate(value: string): { iso: string; day: string } | null {
+function parseSourceDate(value: string): { iso: string; day: string; has_time: boolean } | null {
   const raw = value.trim();
   if (!raw) return null;
   const dayFirst = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
@@ -138,7 +140,11 @@ function parseSourceDate(value: string): { iso: string; day: string } | null {
     const valueDate = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
     if (valueDate.getUTCFullYear() !== year || valueDate.getUTCMonth() !== month - 1 ||
         valueDate.getUTCDate() !== day || hour > 23 || minute > 59 || second > 59) return null;
-    return { iso: valueDate.toISOString(), day: valueDate.toISOString().slice(0, 10) };
+    return {
+      iso: valueDate.toISOString(),
+      day: valueDate.toISOString().slice(0, 10),
+      has_time: dayFirst[4] != null,
+    };
   }
 
   const isoPrefix = raw.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
@@ -148,7 +154,11 @@ function parseSourceDate(value: string): { iso: string; day: string } | null {
   const day = isoPrefix
     ? isoPrefix[1] + "-" + String(isoPrefix[2]).padStart(2, "0") + "-" + String(isoPrefix[3]).padStart(2, "0")
     : date.toISOString().slice(0, 10);
-  return { iso: date.toISOString(), day };
+  return {
+    iso: date.toISOString(),
+    day,
+    has_time: /(?:T|\s)\d{1,2}:\d{2}/.test(raw),
+  };
 }
 
 function normalizeTeam(value: string): string {
@@ -193,7 +203,7 @@ export function parseG3ArchiveOddsCsv(
   if (duplicates.length) throw new Error("CSV_DUPLICATE_HEADERS");
   const headerIndex = new Map(headers.map((header, index) => [header, index]));
   const aliases = {
-    date: ["matchdate", "match_date", "date", "datetime", "kickoff", "kickoff_at", "fixture_date", "start_time", "commence_time"],
+    date: ["matchdate", "match_date", "date", "datetime", "kickoff", "kickoff_at", "kickoff_utc", "kickoffutc", "fixture_date", "start_time", "commence_time"],
     home: ["hometeam", "home_team", "home", "team1", "participant1", "home_name"],
     away: ["awayteam", "away_team", "away", "team2", "participant2", "away_name"],
     match: ["match", "fixture", "event", "match_name", "fixture_name"],
@@ -210,6 +220,32 @@ export function parseG3ArchiveOddsCsv(
   } as const;
   const findColumn = (names: readonly string[]) => names.find(name => headerIndex.has(name)) ?? null;
   const columns = Object.fromEntries(Object.entries(aliases).map(([key, names]) => [key, findColumn(names)])) as Record<keyof typeof aliases, string | null>;
+
+  // Olivier Sports Data's Asia/Africa / All-in-One files keep one match per
+  // row and expose a separate timestamped closing FT 1X2 triplet per book.
+  // Select exactly the requested bookmaker; never mix prices across books.
+  const olivierBookPrefixes: Record<string, string> = {
+    bet365: "bet365",
+    bet365_sportsbook: "bet365",
+    pinnacle: "pinnacle",
+    unibet: "unibet",
+    betfair: "betfair",
+    betfair_sportsbook: "betfair",
+    betsson: "betsson",
+  };
+  const olivierPrefix = olivierBookPrefixes[normalizeHeader(options.bookmaker)];
+  if (olivierPrefix) {
+    const home = olivierPrefix + "_ft_1x2_close_home";
+    const draw = olivierPrefix + "_ft_1x2_close_draw";
+    const away = olivierPrefix + "_ft_1x2_close_away";
+    const time = olivierPrefix + "_ft_1x2_close_time";
+    if (headerIndex.has(home) && headerIndex.has(draw) && headerIndex.has(away) && headerIndex.has(time)) {
+      columns.homeOdds = home;
+      columns.drawOdds = draw;
+      columns.awayOdds = away;
+      columns.timestamp = time;
+    }
+  }
   // Football-Data-style CSVs expose separate bookmaker columns such as
   // B365H/B365D/B365A, PSCH/PSCD/PSCA and AvgCH/AvgCD/AvgCA.
   // Select only the requested bookmaker's triplet rather than mixing prices.
@@ -307,6 +343,7 @@ export function parseG3ArchiveOddsCsv(
       source_match_id: get(columns.matchId) || null,
       source_match_date: get(columns.date),
       source_match_day: sourceDate.day,
+      source_match_kickoff_at: sourceDate.has_time ? sourceDate.iso : null,
       country: get(columns.country) || options.sourceCountry?.trim() || null,
       competition: get(columns.competition) || options.sourceCompetition?.trim() || null,
       home_team: home,
@@ -321,6 +358,25 @@ export function parseG3ArchiveOddsCsv(
     });
   }
   return { quotes, rejected_rows: rejectedRows, delimiter: parsed.delimiter };
+}
+
+/**
+ * Exact source kickoff is stronger than a date-only value. When a source
+ * provides it, require a close match to the owner target; a date-only source
+ * continues through the separately bounded day-level fallback.
+ */
+export function isG3ArchiveKickoffWithinTolerance(
+  sourceKickoffAt: string,
+  targetKickoffAt: string,
+  toleranceHours = 4,
+): boolean {
+  const source = Date.parse(String(sourceKickoffAt ?? ""));
+  const target = Date.parse(String(targetKickoffAt ?? ""));
+  if (!Number.isFinite(source) || !Number.isFinite(target) ||
+      !Number.isFinite(toleranceHours) || toleranceHours < 0 || toleranceHours > 24) {
+    return false;
+  }
+  return Math.abs(source - target) <= toleranceHours * 60 * 60 * 1000;
 }
 
 export function normalizeG3ArchiveMatchName(value: unknown): string {
