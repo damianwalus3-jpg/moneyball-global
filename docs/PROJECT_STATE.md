@@ -85,11 +85,11 @@ Detailed final checkpoint: `docs/checkpoints/CP-GLOBAL-G3-POST-863-FINAL-2026-12
 ## Current verified update — Olivier timestamped Asia/Africa pack correction (2026-12-31)
 
 - Main commit after the Olivier CSV parser: `23782cbac2aefb1fa0bad17941e2208147b95fac`; PR #861 merged. PR CI #4780, Main CI #4781 and Cloudflare deploy #2108: SUCCESS.
-- The current dedicated timestamped Asia/Africa product is **USD 499**, not $199: 17,329 matches in seven top flights through 2026-09-30; 31,454,431 timestamped prices, five named books plus 37 snapshot books, pre-match and in-play, opening/closing times. Product page: https://sportsdataolivier.gumroad.com/l/gxvqou
-- Of G3's 1,081 development targets, 53 Botola Pro + 11 Algeria fixtures = at most **64 date-eligible candidates (5.9%)** through 2026-09-30. These are not verified fixture/quote matches; Botola 2 (111 targets) is not in this package.
+- The current dedicated Asia/Africa product is **USD 199**: 17,689 matches in seven top flights through 2026-11-30; 832,079 opening/closing prices, five named books, and UTC times. The source CSV time fields include spaces around ISO T and Z. Product page: https://sportsdataolivier.gumroad.com/l/gxvqou
+- Of G3's 1,081 development targets, 104 Botola Pro + 38 Algeria fixtures = at most **142 date-eligible candidates (13.1%)** through 2026-11-30. These are not verified fixture/quote matches; Botola 2 (111 targets) is not in this package.
 - The separate $1,490 All-in-One covers 90 competitions through 2026-11-30; its date-eligible upper bound across Botola Pro/Algeria is 142 targets. The separate $199 World Football Master is OddsPortal average-closing data without per-price UTC timestamps and is not accepted as G3 market evidence.
 - Public free sample: 20 matches; no sample or product has been requested or purchased. No owner fixture list was sent to the seller.
-- PR #861 adds bookmaker-specific CSV parser and exact kickoff checks. The mobile UI presets are in PR #862. Import is manual, one bookmaker at a time; the route supports CSV up to 4 MB / 5,000 rows, not the 375 MB source ZIP.
+- PR #861 adds bookmaker-specific CSV parsing, exact kickoff checks and normalization of the source's spaced UTC timestamps. PR #862 adds mobile presets and PR #863 multi-file import. Import remains manual, up to 50 CSV chunks, each max 4 MB / 5,000 rows.
 - G3 #117 remains `BLOCKED_MODEL_OR_SAMPLE`, with zero development market quote coverage. G4 #394 PASS; G6 #327 BLOCKED. Stage 3 engineering readiness remains **70.83% (71% rounded)**. GLOBAL automatic coupon generation remains disabled.
 - Detailed source review: `docs/checkpoints/CP-GLOBAL-G3-HISTORICAL-ODDS-SOURCE-REVIEW-2026-12-31.md`.
 
