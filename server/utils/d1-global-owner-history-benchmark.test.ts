@@ -4,6 +4,7 @@ import type { D1DatabaseBinding } from "./d1-auth";
 import {
   buildGlobalOwnerG3Report,
   buildGlobalOwnerG3TemperatureShadowReport,
+  buildGlobalOwnerG3RecencyParameterShadowReport,
   buildGlobalOwnerHistoryQuery,
   buildGlobalOwnerHistoryPageQuery,
   readGlobalOwnerHistoryRows,
@@ -1905,6 +1906,39 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.temperature_calibration_shadow.validation_used_for_selection).toBe(false);
     expect(report.temperature_calibration_shadow.applied_to_live_scan).toBe(false);
     expect(report.production_coupon_gate).toBe("NOT_APPROVED_REQUIRES_G4_AND_G6");
+  });
+
+  it("selects recency and venue shrinkage only from development outcomes", () => {
+    const teams = Array.from({ length: 12 }, (_, index) => "Recency Team " + String.fromCharCode(65 + index) + " United");
+    const rows = Array.from({ length: 200 }, (_, index) => {
+      const homeIndex = index % teams.length;
+      const awayIndex = (homeIndex + 5) % teams.length;
+      return row(
+        "recency-shadow-" + index,
+        new Date(Date.UTC(2024, 0, 1 + index * 2)).toISOString(),
+        teams[homeIndex]!,
+        teams[awayIndex]!,
+        "Major League Soccer",
+        "United States",
+        index % 4 === 0 ? 0 : 2,
+        index % 3 === 0 ? 1 : 0,
+      );
+    });
+    const changedFuture = rows.map((item, index) => index < 120
+      ? item
+      : { ...item, home_score: item.away_score, away_score: item.home_score });
+    const original = buildGlobalOwnerG3Report(rows);
+    const changed = buildGlobalOwnerG3Report(changedFuture);
+
+    expect(original.recency_parameter_shadow.status).toBe("COMPLETE");
+    expect(original.recency_parameter_shadow.candidate_count).toBe(15);
+    expect(original.recency_parameter_shadow.selected_options).not.toBeNull();
+    expect(original.recency_parameter_shadow.development_selection_metrics?.sample).toBeGreaterThanOrEqual(30);
+    expect(original.recency_parameter_shadow.selected_options)
+      .toEqual(changed.recency_parameter_shadow.selected_options);
+    expect(original.recency_parameter_shadow.holdout_used_for_selection).toBe(false);
+    expect(original.recency_parameter_shadow.validation_used_for_selection).toBe(false);
+    expect(original.recency_parameter_shadow.applied_to_live_scan).toBe(false);
   });
 
   it("reports owner market coverage on chronological validation and untouched holdout", () => {
