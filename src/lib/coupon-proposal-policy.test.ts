@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEuropeanCouponProposalPlan, isEuropeanWaitingForFreshQuote } from "./coupon-proposal-policy";
+import { buildEuropeanCouponProposalPlan, buildEuropeanModelTrackingPlan, getEuropeanModelTrackingOutcome, isEuropeanWaitingForFreshQuote, selectEuropeanModelTrackingMatchIds } from "./coupon-proposal-policy";
 
 describe("EUROPA quote-free coupon proposal planner", () => {
   it("waits only for true missing fresh-quote rejections, not a price that fails EV", () => {
@@ -74,5 +74,63 @@ describe("EUROPA quote-free coupon proposal planner", () => {
       { predictionId: "p3", matchId: "m3", calibratedProbability: 82 },
     ]);
     expect(groups.every(group => Object.keys(group).sort().join(",") === "predictionIds,proposalType")).toBe(true);
+  });
+
+
+  it("builds up to three independent one-leg recommendations by calibrated win probability without odds inputs", () => {
+    const plan = buildEuropeanModelTrackingPlan([
+      { predictionId: "p1", matchId: "m1", calibratedProbability: 79 },
+      { predictionId: "p2", matchId: "m2", calibratedProbability: 74 },
+      { predictionId: "p3", matchId: "m3", calibratedProbability: 71 },
+      { predictionId: "p4", matchId: "m4", calibratedProbability: 69 },
+      { predictionId: "p5", matchId: "m5", calibratedProbability: 64 },
+    ]);
+    expect(plan).toEqual([
+      { proposalType: "MAIN", predictionIds: ["p1"] },
+      { proposalType: "MAIN", predictionIds: ["p2"] },
+      { proposalType: "MAIN", predictionIds: ["p3"] },
+    ]);
+  });
+
+  it("keeps only the strongest selection per fixture and rejects the 65% boundary", () => {
+    const plan = buildEuropeanModelTrackingPlan([
+      { predictionId: "lower", matchId: "same", calibratedProbability: 70 },
+      { predictionId: "higher", matchId: "same", calibratedProbability: 76 },
+      { predictionId: "boundary", matchId: "other", calibratedProbability: 65 },
+      { predictionId: "next", matchId: "third", calibratedProbability: 73 },
+    ]);
+    expect(plan).toEqual([
+      { proposalType: "MAIN", predictionIds: ["higher"] },
+      { proposalType: "MAIN", predictionIds: ["next"] },
+    ]);
+  });
+
+  it("limits model tracking to three unique picks per day and ignores already saved predictions", () => {
+    expect(selectEuropeanModelTrackingMatchIds(
+      ["already", "new-1", "already", "new-2", "new-3", "new-4"],
+      ["already"],
+      3,
+    )).toEqual(["new-1", "new-2"]);
+    expect(selectEuropeanModelTrackingMatchIds(["new-1", "new-2"], ["a", "b", "c"], 3))
+      .toEqual([]);
+  });
+
+  it("settles only complete verified scores for model tracking picks", () => {
+    expect(getEuropeanModelTrackingOutcome(
+      { market: "1X2", selection: "1" },
+      { verified: false, home_score: 2, away_score: 0 },
+    )).toBeNull();
+    expect(getEuropeanModelTrackingOutcome(
+      { market: "1X2", selection: "1" },
+      { verified: true, home_score: null, away_score: null },
+    )).toBeNull();
+    expect(getEuropeanModelTrackingOutcome(
+      { market: "1X2", selection: "1" },
+      { verified: true, home_score: 2, away_score: 0 },
+    )).toBe("won");
+    expect(getEuropeanModelTrackingOutcome(
+      { market: "GOALS", selection: "OVER_2.5" },
+      { verified: true, home_goals: 1, away_goals: 1 },
+    )).toBe("lost");
   });
 });

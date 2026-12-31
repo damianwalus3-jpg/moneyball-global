@@ -17,9 +17,11 @@ import { hasMinimumEuropeanTeamHistory } from "../../../../src/lib/european-hist
 import { calibrateCouponLegProbability } from "../../../../src/lib/coupon-market-calibration";
 import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
 import { brusselsDayKey, addCalendarDaysToDayKey } from "../../../../src/lib/time";
+import { selectEuropeanModelTrackingMatchIds } from "../../../../src/lib/coupon-proposal-policy";
 import type { Match, Prediction } from "../../../../src/lib/types";
 
 type ProposalType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
+type ProposalTrackingMode = "WAITING_FOR_ODDS" | "MODEL_TRACKING";
 interface ProposalInput {
   proposal_type: ProposalType;
   prediction_ids: string[];
@@ -76,6 +78,13 @@ function safeProposalType(value: unknown): ProposalType | null {
     : null;
 }
 
+function safeTrackingMode(value: unknown): ProposalTrackingMode | null {
+  const normalized = String(value ?? "WAITING_FOR_ODDS").trim().toUpperCase();
+  return normalized === "WAITING_FOR_ODDS" || normalized === "MODEL_TRACKING"
+    ? normalized
+    : null;
+}
+
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
   if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
@@ -101,6 +110,8 @@ export default defineHandler(async (event) => {
     if (targetDate !== today && targetDate !== tomorrow) {
       return jsonResponse({ ok: false, error: "PROPOSAL_TARGET_DATE_OUT_OF_RANGE" }, 400);
     }
+    const trackingMode = safeTrackingMode(body["tracking_mode"]);
+    if (!trackingMode) return jsonResponse({ ok: false, error: "INVALID_PROPOSAL_TRACKING_MODE" }, 400);
 
     const rawGroups = Array.isArray(body["proposals"]) ? body["proposals"] : [];
     if (!rawGroups.length || rawGroups.length > 8) {
@@ -120,7 +131,8 @@ export default defineHandler(async (event) => {
         : [];
       if (!proposalType || predictionIds.length !== TYPE_LEG_COUNT[proposalType] ||
           predictionIds.some(value => !value) ||
-          new Set(predictionIds).size !== predictionIds.length) {
+          new Set(predictionIds).size !== predictionIds.length ||
+          (trackingMode === "MODEL_TRACKING" && proposalType !== "MAIN")) {
         return jsonResponse({ ok: false, error: "INVALID_PROPOSAL_SHAPE" }, 400);
       }
       groups.push({ proposal_type: proposalType, prediction_ids: predictionIds });
@@ -252,12 +264,51 @@ export default defineHandler(async (event) => {
           modelCoveragePercent,
         });
       }
-      const fingerprint = group.prediction_ids.slice().sort().join("|");
+      const fingerprint = (trackingMode === "MODEL_TRACKING" ? "MODEL_TRACKING|" : "") + group.prediction_ids.slice().sort().join("|");
       verifiedGroups.push({ input: group, candidates, fingerprint });
     }
 
+    if (trackingMode === "MODEL_TRACKING") {
+      const existingProposals = await db.prepare(
+        "SELECT id FROM coupon_proposals WHERE owner_id=? AND target_date=? " +
+          "AND tracking_mode='MODEL_TRACKING' AND status='WAITING_FOR_ODDS'",
+      ).bind(user.id, targetDate).all<{ id: string }>();
+      const existingIds = (existingProposals.results ?? []).map(row => String(row.id)).filter(Boolean);
+      const existingMatchRows = existingIds.length
+        ? await db.prepare(
+            "SELECT match_id FROM coupon_proposal_legs WHERE owner_id=? AND proposal_id IN (" +
+              existingIds.map(() => "?").join(",") + ")",
+          ).bind(user.id, ...existingIds).all<{ match_id: string }>()
+        : { results: [] as { match_id: string }[] };
+      const existingMatchIds = new Set(
+        (existingMatchRows.results ?? []).map(row => String(row.match_id)),
+      );
+      const selectedMatchIds = new Set(selectEuropeanModelTrackingMatchIds(
+        verifiedGroups.map(group => group.candidates[0]?.match.id ?? ""),
+        [...existingMatchIds],
+        3,
+      ));
+      verifiedGroups.splice(
+        0,
+        verifiedGroups.length,
+        ...verifiedGroups.filter(group => selectedMatchIds.has(group.candidates[0]?.match.id ?? "")),
+      );
+      if (!verifiedGroups.length) {
+        return jsonResponse({
+          ok: true,
+          target_date: targetDate,
+          proposal_groups_saved: 0,
+          proposal_legs_saved: 0,
+          status: "WAITING_FOR_ODDS",
+          tracking_mode: trackingMode,
+          disclaimer: "Wszystkie typy z tego skanu były już zapisane albo dzienny limit trzech różnych spotkań został wykorzystany; brak nowych wpisów.",
+        }, 200);
+      }
+    }
+
     const createdAt = new Date(now).toISOString();
-    const expiresAt = new Date(now + 48 * 60 * 60 * 1000).toISOString();
+    const retentionMs = trackingMode === "MODEL_TRACKING" ? 90 * 24 * 60 * 60 * 1000 : 48 * 60 * 60 * 1000;
+    const expiresAt = new Date(now + retentionMs).toISOString();
     await db.prepare(
       "UPDATE coupon_proposals SET status='EXPIRED',updated_at=? " +
       "WHERE owner_id=? AND status='WAITING_FOR_ODDS' AND expires_at<=?",
@@ -265,13 +316,17 @@ export default defineHandler(async (event) => {
 
     const proposalInserts = verifiedGroups.map(({ input, fingerprint }) => db.prepare(
       "INSERT OR IGNORE INTO coupon_proposals " +
-      "(id,owner_id,scan_run_id,target_date,proposal_type,status,target_legs,fingerprint,created_at,updated_at,expires_at) " +
-      "VALUES(?,?,?,?,?,'WAITING_FOR_ODDS',?,?,?,?,?)",
+      "(id,owner_id,scan_run_id,target_date,proposal_type,status,tracking_mode,target_legs,fingerprint,created_at,updated_at,expires_at) " +
+      "SELECT ?,?,?,?,?, 'WAITING_FOR_ODDS',?,?,?,?,?,? " +
+      "WHERE ?='WAITING_FOR_ODDS' OR (" +
+        "SELECT COUNT(*) FROM coupon_proposals WHERE owner_id=? AND target_date=? " +
+          "AND tracking_mode='MODEL_TRACKING' AND status='WAITING_FOR_ODDS')<3",
     ).bind(
       crypto.randomUUID(), user.id,
       typeof body["scan_run_id"] === "string" ? body["scan_run_id"] : null,
-      targetDate, input.proposal_type, input.prediction_ids.length, fingerprint,
+      targetDate, input.proposal_type, trackingMode, input.prediction_ids.length, fingerprint,
       createdAt, createdAt, expiresAt,
+      trackingMode, user.id, targetDate,
     ));
     const insertResults = await db.batch(proposalInserts);
     if (insertResults.some(result => result.success !== true)) {
@@ -280,10 +335,11 @@ export default defineHandler(async (event) => {
 
     const proposalRows = await Promise.all(verifiedGroups.map(({ input, fingerprint }) =>
       db.prepare(
-        "SELECT id,status FROM coupon_proposals WHERE owner_id=? AND target_date=? AND proposal_type=? AND fingerprint=? LIMIT 1",
-      ).bind(user.id, targetDate, input.proposal_type, fingerprint)
-        .first<{ id: string; status: string }>(),
+        "SELECT id,status,tracking_mode FROM coupon_proposals WHERE owner_id=? AND target_date=? AND proposal_type=? AND tracking_mode=? AND fingerprint=? LIMIT 1",
+      ).bind(user.id, targetDate, input.proposal_type, trackingMode, fingerprint)
+        .first<{ id: string; status: string; tracking_mode: string }>(),
     ));
+    const savedGroups = verifiedGroups.filter((_, groupIndex) => Boolean(proposalRows[groupIndex]));
     const legInserts = verifiedGroups.flatMap((group, groupIndex) => {
       const proposal = proposalRows[groupIndex];
       if (!proposal || proposal.status !== "WAITING_FOR_ODDS") return [];
@@ -310,10 +366,13 @@ export default defineHandler(async (event) => {
     return jsonResponse({
       ok: true,
       target_date: targetDate,
-      proposal_groups_saved: verifiedGroups.length,
+      proposal_groups_saved: savedGroups.length,
       proposal_legs_saved: legInserts.length,
       status: "WAITING_FOR_ODDS",
-      disclaimer: "Propozycje analityczne nie zawierają kursów ani stawek; nie są aktywnymi kuponami i nie zmieniają bankrolla.",
+      tracking_mode: trackingMode,
+      disclaimer: trackingMode === "MODEL_TRACKING"
+        ? "Kupony modelowe służą do niezależnego pomiaru skuteczności; nie zawierają kursów ani stawek i nie zmieniają bankrolla."
+        : "Propozycje analityczne nie zawierają kursów ani stawek; nie są aktywnymi kuponami i nie zmieniają bankrolla.",
     }, 201);
   } catch (error) {
     console.error("[coupon-proposals] write failed", error instanceof Error ? error.message.slice(0, 180) : "unknown");

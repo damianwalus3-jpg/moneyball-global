@@ -34,6 +34,7 @@ import {
   parseCouponCurrentOddsEvidence,
 } from "@/lib/coupon-display";
 import { getCouponLedgerFinancials, isSettledCouponStatus, normalizeCouponStatus } from "@/lib/coupon-analytics";
+import { getEuropeanModelTrackingOutcome } from "@/lib/coupon-proposal-policy";
 import { useAction } from "@/lib/use-action";
 import { filterCouponsByBrusselsDay, getCouponEffectiveBrusselsDay, normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
 import { addCalendarDaysToDayKey, brusselsDayKey } from "@/lib/time";
@@ -116,6 +117,20 @@ function Kupony() {
   const results = query.data?.results ?? [];
   const proposals = query.data?.proposals ?? [];
   const proposalLegs = query.data?.proposal_legs ?? [];
+  const modelTrackingProposals = proposals.filter(proposal => proposal.tracking_mode === "MODEL_TRACKING");
+  const oddsWaitingProposals = proposals.filter(proposal => proposal.tracking_mode !== "MODEL_TRACKING");
+  const modelTrackingLegs = modelTrackingProposals.flatMap(proposal =>
+    proposalLegs.filter(leg => leg.proposal_id === proposal.id),
+  );
+  const settledModelTrackingLegs = modelTrackingLegs.filter(leg =>
+    getEuropeanModelTrackingOutcome(leg, results.find(result => result.match_id === leg.match_id)) != null,
+  );
+  const modelTrackingWins = settledModelTrackingLegs.filter(leg =>
+    getEuropeanModelTrackingOutcome(leg, results.find(result => result.match_id === leg.match_id)) === "won",
+  ).length;
+  const modelTrackingHitRate = settledModelTrackingLegs.length
+    ? modelTrackingWins / settledModelTrackingLegs.length * 100
+    : null;
 
   const cleanCoupons = allCoupons.filter(isCouponInCleanHistory);
   const todayKey = brusselsDayKey(new Date());
@@ -446,6 +461,96 @@ function Kupony() {
       )}
 
       {!query.isPending && !query.isError && (
+        <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Kupony modelowe EUROPA bez kursów">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="eyebrow text-primary">EUROPA · pomiar skuteczności</div>
+              <h2 className="mt-1 font-display text-xl font-bold">Kupony modelowe · pojedyncze typy</h2>
+              <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
+                Każdy typ jest osobnym typem modelowym bez kursu i stawki. Liczymy wyłącznie zweryfikowane wyniki;
+                te rekordy nie są aktywnymi zakładami i nie zmieniają bankrolla.
+              </p>
+            </div>
+            <Badge variant={modelTrackingProposals.length ? "secondary" : "outline"}>
+              {modelTrackingProposals.length} typów
+            </Badge>
+          </div>
+          <div className="mb-3 grid grid-cols-3 gap-2">
+            <div className="rounded-lg border border-border p-2">
+              <div className="text-[11px] text-muted-foreground">Rozliczone</div>
+              <div className="text-lg font-semibold tabular-nums">{settledModelTrackingLegs.length}</div>
+            </div>
+            <div className="rounded-lg border border-border p-2">
+              <div className="text-[11px] text-muted-foreground">Wygrane</div>
+              <div className="text-lg font-semibold tabular-nums">{modelTrackingWins}</div>
+            </div>
+            <div className="rounded-lg border border-border p-2">
+              <div className="text-[11px] text-muted-foreground">Skuteczność</div>
+              <div className="text-lg font-semibold tabular-nums">
+                {modelTrackingHitRate == null ? "—" : modelTrackingHitRate.toFixed(1) + "%"}
+              </div>
+            </div>
+          </div>
+          {modelTrackingProposals.length === 0 ? (
+            <EmptyState
+              icon={Ticket}
+              title="Brak typów modelowych do rozliczenia"
+              description="Po następnym skanie EUROPA pojawią się maksymalnie trzy pojedyncze typy z najwyższym prawdopodobieństwem po kalibracji, po przejściu historii i pokrycia modelu."
+            />
+          ) : (
+            <div className="grid gap-3">
+              {modelTrackingProposals.map(proposal => {
+                const legsForProposal = proposalLegs
+                  .filter(leg => leg.proposal_id === proposal.id)
+                  .sort((left, right) => left.leg_number - right.leg_number);
+                return (
+                  <article key={proposal.id} className="rounded-xl border border-border bg-background/60 p-3 sm:p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold">Typ modelowy · {proposal.target_date}</div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          Zapisano {new Date(proposal.created_at).toLocaleString("pl-BE", { timeZone: "Europe/Brussels" })}
+                        </div>
+                      </div>
+                      <Badge variant="outline">
+                        {legsForProposal.some(leg => getEuropeanModelTrackingOutcome(leg, results.find(result => result.match_id === leg.match_id)) === "lost")
+                          ? "PRZEGRANY"
+                          : legsForProposal.length > 0 && legsForProposal.every(leg => getEuropeanModelTrackingOutcome(leg, results.find(result => result.match_id === leg.match_id)) === "won")
+                            ? "WYGRANY"
+                            : "OCZEKUJE NA WYNIK"}
+                      </Badge>
+                    </div>
+                    <div className="mt-3 grid gap-2">
+                      {legsForProposal.map(leg => {
+                        const outcome = getEuropeanModelTrackingOutcome(leg, results.find(result => result.match_id === leg.match_id));
+                        return (
+                          <div key={leg.id} className="rounded-lg border border-border/80 bg-background p-3">
+                            <div className="text-sm font-semibold">{leg.home_team} – {leg.away_team}</div>
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              {leg.competition} · {whenProposalKickoff(leg.kickoff_at)} · {couponMarketLabel(leg.market)} · {couponSelection(leg.market, leg.selection)}
+                            </div>
+                            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                              <span>P modelu <strong>{Number(leg.raw_probability).toFixed(1)}%</strong></span>
+                              <span>P po kalibracji <strong>{Number(leg.calibrated_probability).toFixed(1)}%</strong></span>
+                              <span>Historia <strong>{leg.home_history_matches}/10 · {leg.away_history_matches}/10</strong></span>
+                              <span>Pokrycie <strong>{Number(leg.model_coverage_percent).toFixed(0)}%</strong></span>
+                            </div>
+                            <div className="mt-2 text-[11px] text-muted-foreground">
+                              Wynik: {outcome === "won" ? "wygrana" : outcome === "lost" ? "przegrana" : "oczekuje na niezależnie zweryfikowany wynik"} · bez kursu i stawki
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {!query.isPending && !query.isError && (
         <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Propozycje kuponów oczekujące na kurs">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -456,11 +561,11 @@ function Kupony() {
                 nie mają kursu, EV, stawki ani potencjalnej wypłaty i nie zmieniają bankrolla.
               </p>
             </div>
-            <Badge variant={proposals.length ? "secondary" : "outline"}>
-              {proposals.length} propozycji
+            <Badge variant={oddsWaitingProposals.length ? "secondary" : "outline"}>
+              {oddsWaitingProposals.length} propozycji
             </Badge>
           </div>
-          {proposals.length === 0 ? (
+          {oddsWaitingProposals.length === 0 ? (
             <EmptyState
               icon={Ticket}
               title="Brak propozycji oczekujących na kurs"
@@ -468,7 +573,7 @@ function Kupony() {
             />
           ) : (
             <div className="grid gap-3">
-              {proposals.map((proposal) => {
+              {oddsWaitingProposals.map((proposal) => {
                 const legsForProposal = proposalLegs
                   .filter((leg) => leg.proposal_id === proposal.id)
                   .sort((left, right) => left.leg_number - right.leg_number);

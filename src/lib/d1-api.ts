@@ -1406,31 +1406,43 @@ export interface D1CouponProposalInput {
   predictionIds: string[];
 }
 
+export type D1CouponProposalTrackingMode = "WAITING_FOR_ODDS" | "MODEL_TRACKING";
+
 export interface D1CouponProposalWriteResult {
   targetDate: string;
   proposalGroupsSaved: number;
   proposalLegsSaved: number;
   status: "WAITING_FOR_ODDS";
+  trackingMode: D1CouponProposalTrackingMode;
 }
 
 export async function saveD1CouponProposals(
   proposals: D1CouponProposalInput[],
   targetDate: string,
   scanRunId?: string | null,
+  trackingMode: D1CouponProposalTrackingMode = "WAITING_FOR_ODDS",
 ): Promise<D1CouponProposalWriteResult> {
   if (!proposals.length) {
-    return { targetDate, proposalGroupsSaved: 0, proposalLegsSaved: 0, status: "WAITING_FOR_ODDS" };
+    return {
+      targetDate,
+      proposalGroupsSaved: 0,
+      proposalLegsSaved: 0,
+      status: "WAITING_FOR_ODDS",
+      trackingMode,
+    };
   }
   const result = await d1Request<D1ApiEnvelope & {
     target_date: string;
     proposal_groups_saved: number;
     proposal_legs_saved: number;
     status: "WAITING_FOR_ODDS";
+    tracking_mode?: D1CouponProposalTrackingMode;
   }>("/api/d1/coupon-proposals", {
     method: "POST",
     body: JSON.stringify({
       target_date: targetDate,
       scan_run_id: scanRunId ?? null,
+      tracking_mode: trackingMode,
       proposals: proposals.map(proposal => ({
         proposal_type: proposal.proposalType,
         prediction_ids: proposal.predictionIds,
@@ -1442,6 +1454,7 @@ export async function saveD1CouponProposals(
     proposalGroupsSaved: Number(result.proposal_groups_saved ?? 0),
     proposalLegsSaved: Number(result.proposal_legs_saved ?? 0),
     status: result.status,
+    trackingMode: result.tracking_mode ?? trackingMode,
   };
 }
 

@@ -1,3 +1,6 @@
+import { outcomeFromScore, settleGoalsPick, settlePick } from "./domain";
+import type { Market, Selection } from "./types";
+
 export type EuropeanCouponProposalType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
 export interface EuropeanCouponProposalCandidate {
@@ -83,4 +86,70 @@ export function buildEuropeanCouponProposalPlan(
   }
 
   return groups;
+}
+
+
+/**
+ * Probability-first model coupon tracking. It intentionally creates independent
+ * one-leg recommendations rather than combining several probabilities into a
+ * lower-probability accumulator. Odds, EV and bookmaker availability are not inputs.
+ */
+export function buildEuropeanModelTrackingPlan(
+  candidates: readonly EuropeanCouponProposalCandidate[],
+): EuropeanCouponProposalGroup[] {
+  return bestDistinctCandidates(candidates, 65)
+    .slice(0, 3)
+    .map(candidate => ({
+      proposalType: "MAIN" as const,
+      predictionIds: [candidate.predictionId],
+    }));
+}
+
+
+/** Apply a hard daily limit to unique probability-first single-pick tracking records. */
+export function selectEuropeanModelTrackingMatchIds(
+  proposedMatchIds: readonly string[],
+  existingMatchIds: readonly string[],
+  dailyLimit = 3,
+): string[] {
+  const existing = new Set(existingMatchIds.filter(Boolean));
+  const seen = new Set(existing);
+  const remaining = Math.max(0, Math.floor(dailyLimit) - existing.size);
+  if (!remaining) return [];
+  const selected: string[] = [];
+  for (const rawId of proposedMatchIds) {
+    const id = String(rawId ?? "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    selected.push(id);
+    if (selected.length >= remaining) break;
+  }
+  return selected;
+}
+
+
+export interface EuropeanModelTrackingResultEvidence {
+  verified: boolean;
+  home_goals?: number | null;
+  away_goals?: number | null;
+  home_score?: number | null;
+  away_score?: number | null;
+}
+
+/** Settle a tracked model pick only from a complete, verified final score. */
+export function getEuropeanModelTrackingOutcome(
+  leg: { market: Market; selection: string },
+  result: EuropeanModelTrackingResultEvidence | null | undefined,
+): "won" | "lost" | null {
+  if (!result?.verified) return null;
+  const homeValue = result.home_goals ?? result.home_score;
+  const awayValue = result.away_goals ?? result.away_score;
+  if (homeValue == null || awayValue == null) return null;
+  const home = Number(homeValue);
+  const away = Number(awayValue);
+  if (!Number.isSafeInteger(home) || !Number.isSafeInteger(away) || home < 0 || away < 0) return null;
+  const selection = leg.selection as Selection;
+  return leg.market === "GOALS"
+    ? settleGoalsPick(selection, home, away)
+    : settlePick(leg.market, selection, outcomeFromScore(home, away));
 }
