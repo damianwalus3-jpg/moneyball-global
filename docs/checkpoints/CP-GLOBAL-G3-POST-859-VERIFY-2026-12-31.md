@@ -15,7 +15,7 @@ Main commit: `1a664f6f641d251376edec53194c5fd5f573bdd6`
 
 ### G3 — complete report, acceptance BLOCKED
 
-- Owner G3 audit #114 / run `52982722116`, generated `2026-12-31T14:34:57.818Z`: workflow SUCCESS, report COMPLETE, business gate `BLOCKED_MODEL_OR_SAMPLE`.
+- Owner G3 audit #115 / run `52983870701`, generated `2026-12-31T14:42:51.585Z`: workflow SUCCESS, report COMPLETE, business gate `BLOCKED_MODEL_OR_SAMPLE`.
 - Owner-verified history targets: 1,803; chronological split: development 1,081, validation 361, untouched holdout 361.
 - Forecasts evaluated: 364 development, 304 validation, 317 untouched holdout.
 - Shared archive history: 1,225 rows, read COMPLETE, source rows fetched 3,253 with no truncation.
@@ -67,13 +67,13 @@ G3 #114 reports 122 Botola Pro, 111 Botola 2 and 46 Algeria Ligue 1 development 
 
 ### G4 — PASS (availability only)
 
-- Audit #391 / run `52982722284`: SUCCESS, business gate PASS.
+- Audit #392 / run `52983870655`: SUCCESS, business gate PASS.
 - 5,136 fresh valid quote rows, 9 scheduled GLOBAL fixtures in the seven-day horizon, 67 bookmakers and 325 complete fixture/provider/bookmaker 1X2 triplets. 48 stale rows rejected.
 - G4 is not a profitability claim. Each live coupon candidate still requires its exact fresh quote and EV >= +3%.
 
 ### G6 — BLOCKED
 
-- Audit #323 / run `52982722124`: workflow SUCCESS, business gate `G6_BLOCKED`.
+- Audit #324 / run `52983870670`: workflow SUCCESS, business gate `G6_BLOCKED`.
 - Zero official GLOBAL coupons, zero verified dual-source GLOBAL results, zero official settlements in last 24 hours.
 - Zero finance mismatches with no real settlement rows is not a pass. No synthetic coupon, result or ledger entry may be created.
 
