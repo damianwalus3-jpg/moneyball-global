@@ -7,6 +7,8 @@ import {
   isGlobalG3OddsPapiHistoryCronSlot,
   runD1ScheduledGlobalG3OddsPapiStep,
   shouldDeferGlobalG3UntilQuotaReset,
+  shouldDeferGlobalG3ScheduledRetry,
+  getGlobalG3ScheduledRetryAt,
   saveGlobalG3SchedulerState,
   resolveGlobalG3ScheduledFailureReason,
   isGlobalG3OddsPapiQuotaExhausted,
@@ -61,6 +63,33 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
       ...state,
       reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
     }, Date.parse("2026-12-31T00:00:00.000Z"))).toBe(false);
+  });
+
+  it("backs off transient historical rate limits using the provider retry delay", () => {
+    const now = Date.parse("2026-12-31T12:00:00.000Z");
+    expect(getGlobalG3ScheduledRetryAt(
+      "ODDSPAPI_HISTORICAL_RATE_LIMITED_RETRY_MS_7000",
+      now,
+    )).toBe("2026-12-31T12:00:08.000Z");
+    expect(getGlobalG3ScheduledRetryAt("ODDSPAPI_HISTORICAL_HTTP_503: unavailable", now))
+      .toBe("2026-12-31T12:05:00.000Z");
+    expect(getGlobalG3ScheduledRetryAt("ODDSPAPI_PAID_PLAN_NOT_ALLOWED", now)).toBeNull();
+    expect(getGlobalG3ScheduledRetryAt("TypeError: fetch failed", now))
+      .toBe("2026-12-31T12:05:00.000Z");
+  });
+
+  it("defers transient retries only until their persisted resume time", () => {
+    const state = {
+      status: "retry_wait",
+      reason: "ODDSPAPI_TRANSIENT_PROVIDER_ERROR",
+      resume_at: "2026-12-31T12:05:00.000Z",
+    };
+    expect(shouldDeferGlobalG3ScheduledRetry(state, Date.parse("2026-12-31T12:04:59.999Z"))).toBe(true);
+    expect(shouldDeferGlobalG3ScheduledRetry(state, Date.parse("2026-12-31T12:05:00.000Z"))).toBe(false);
+    expect(shouldDeferGlobalG3ScheduledRetry({
+      ...state,
+      reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
+    }, Date.parse("2026-12-31T12:04:00.000Z"))).toBe(false);
   });
 
   it("fails closed for missing or invalid scheduled timestamps", () => {
