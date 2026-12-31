@@ -86,29 +86,23 @@ Decision: **Good independent comparison / parser smoke test**, but not enough fr
 
 No source has been newly connected or imported by this review. G3 acceptance remains BLOCKED; G4 has a fresh operational PASS; G6 remains BLOCKED because no genuine official coupon lifecycle exists. No project completion percentage is changed.
 
-## Candidate 1 follow-up — exact overlap with current G3 development (#113)
+## Candidate 1 follow-up — exact overlap with current G3 development (#115)
 
-The latest G3 #113 artifact exposes the development competition distribution. Compared with the vendor's public Asia/Africa coverage list:
+The latest G3 #115 artifact exposes the development competition distribution. Compared with the vendor's public Asia/Africa coverage list:
 
-| G3 development competition | Targets | Vendor pack listing | Kickoff dates on/before 2026-11-30 |
-|---|---:|---|---:|
-| Morocco — Botola Pro | 122 | Listed | 104 |
-| Algeria — Ligue 1 / Ligue Professionnelle 1 | 46 | Listed | 38 |
-| Morocco — Botola 2 | 111 | Not listed | 0 confirmed |
+| G3 development competition | Targets | Vendor pack listing | Kickoff dates on/before 2026-09-30 | Kickoff dates on/before 2026-11-30 |
+|---|---:|---|---:|---:|
+| Morocco — Botola Pro | 122 | Listed | 53 | 104 |
+| Algeria — Ligue 1 | 46 | Listed | 11 | 38 |
+| Morocco — Botola 2 | 111 | Not listed | 0 confirmed | 0 confirmed |
 
-- Botola Pro has 18 target fixtures after 2026-11-30; Algeria has 8 after that date. These 26 cannot be covered by the advertised archive ending November 30.
-- Thus **142 of 1,081 development targets (13.1%)** are date-eligible candidates across the two named competitions. This is only an upper bound: it does not prove that the vendor has those exact fixtures, that the target's official team names align, or that each match has a complete 1X2 board from one named bookmaker.
-- The seller lists Algeria Ligue Professionnelle 1 and Morocco Botola Pro in its seven-league Asia/Africa pack. It does not list Morocco Botola 2 in that pack. The full archive page lists 201,825 matches in 90 competitions and advertises a full price of USD 1,490. The seller states that smaller custom extracts often cost less but gives no public price.
-- The public product description says each opening/closing price has its UTC timestamp, and the closing price is the last valid pre-match price recorded before kickoff. Named 1X2 books are Bet365 (full advertised period), Pinnacle (from Sep 2018), Unibet (from Apr 2017), Betsson (from Jul 2022), and Betfair Sportsbook (from Nov 2023). The separate custom-file sample README exposes an odds_timestamped table with one row per price update and fields Match_ID, Book, Market, Phase, Timestamp_UTC, Price_Home, Price_Draw, Price_Away and Suspended; the Match_ID joins match and odds tables. Phase distinguishes Pre-match from In-play; the README defines pre-match quotes as having no score and a timestamp before its kickoff anchor.
-- A free custom sample of up to 25 matches can be created from the owner's list. It can validate a parser and matching logic, but **cannot by itself satisfy a 30-fixture development threshold**. It should be selected from the 142 eligible G3 targets, preferably spanning the two countries and date range; after review, ask for a custom extract quote for the remaining exact target set.
-- Required sample audit: exact country + competition + home/away order + kickoff UTC; one-to-one match identity; per-bookmaker 1X2 complete triplets; price timestamps strictly before kickoff; no duplicate or ambiguous fixture links; preserve source Match_ID and licence provenance.
-- The vendor's single-commercial-user licence permits commercial model/prediction use but prohibits raw-file redistribution/resale. Confirm the extract's exact licence scope, refresh rights and permitted storage in writing before any import.
-- No message was sent to the seller, no sample was requested, no dataset was purchased and no odds were imported. Sharing fixture-level target identities with the vendor requires owner approval.
-
-References:
-- Full dataset and price/licence/sample terms: https://sportsdataolivier.gumroad.com/l/ylkgqx
-- Vendor dataset overview and free custom sample description: https://oliviersportsdata.com/
-- Asia/Africa pack coverage and public 20-match sample: https://huggingface.co/datasets/oliviersportsdata/Asia-Africa-Football-Timestamped-Odds-Pinnacle-Match-Stats
+- **Dedicated Asia/Africa package — USD 499:** source README documents matches from 2016-08-28 to 2026-09-27, with coverage through 2026-09-30. Maximum date-eligible overlap is 64 development candidates (53 Botola Pro +11 Algeria). This is only 5.9% of development and is not sufficient by itself to guarantee the 30-fixture threshold.
+- **All-in-One 90-competition archive — USD 1,490:** advertised through 2026-11-30. Maximum date-eligible overlap is 142 development candidates (104 Botola Pro +38 Algeria). This is 13.1% of development and is still only an upper bound, not verified match or quote coverage.
+- The All-in-One price and horizon must not be attributed to the dedicated Asia/Africa product. The dedicated package is $499, has a shorter documented coverage end, and lists only seven top divisions. The vendor may offer a smaller custom extract, but its price and exact rows need written confirmation.
+- The free public sample is 20 matches. A free custom sample of up to 25 owner-listed matches is available, but this cannot alone prove 30+ development fixture quote coverage. It is sufficient for a parser, identity and timestamp smoke test.
+- The sample README documents custom tables joined by Match_ID and per-update fields for bookmaker, market, Phase, UTC Timestamp, 1X2 prices and suspension. Pre-match is distinguished from in-play; the close is the last valid pre-match price. This is compatible with G3 only after row-level checks.
+- Required audit: exact country + competition + home/away order + kickoff UTC; one-to-one match identity; per-bookmaker complete 1X2 triplets; price timestamps strictly before kickoff; no duplicate or ambiguous fixture links; preserve source Match_ID and licence provenance.
+- No vendor contact or data transfer has occurred. Owner fixture identities are not disclosed externally without approval; no product or custom extract has been purchased.
 
 ## Candidate 4 — World Football Master (closing odds only)
 
