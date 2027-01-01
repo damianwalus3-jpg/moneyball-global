@@ -12,6 +12,7 @@ import {
   type D1CouponLedgerAggregate,
 } from "../../../utils/d1-coupon-page";
 import { D1_QUERY_CHUNK_SIZE } from "../../../utils/d1-query-chunk";
+import { COUPON_PAGE_COUPON_LIMIT, buildD1CouponLegQueries } from "../../../utils/d1-coupon-page-queries";
 import { buildD1CouponLedgerQueries } from "../../../utils/d1-coupon-ledger";
 import { buildD1CouponPredictionMatchQueries } from "../../../utils/d1-coupon-predictions";
 import { classifyD1ApiFootballCooldownReadError } from "../../../utils/d1-api-football-circuit-breaker";
@@ -82,6 +83,21 @@ async function selectByIds(
   return rows;
 }
 
+async function selectCouponLegs(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  couponIds: string[],
+): Promise<Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  for (const query of buildD1CouponLegQueries(ownerId, couponIds)) {
+    const page = await withD1PreflightReadRetry(() =>
+      db.prepare(query.sql).bind(...query.bindings).all<Record<string, unknown>>(),
+    );
+    rows.push(...(page.results ?? []));
+  }
+  return rows;
+}
+
 async function selectPredictionsForMatches(
   db: D1DatabaseBinding,
   ownerId: string,
@@ -141,18 +157,19 @@ export default defineHandler(async (event) => {
     const couponsResult = await atStageRead(
       "load_coupons",
       () => db.prepare(
-        "SELECT * FROM coupons WHERE owner_id = ? ORDER BY created_at DESC",
-      ).bind(user.id).all<Record<string, unknown>>(),
+        "SELECT * FROM coupons WHERE owner_id = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+      ).bind(user.id, COUPON_PAGE_COUPON_LIMIT + 1).all<Record<string, unknown>>(),
     );
-    const legsResult = await atStageRead(
-      "load_coupon_legs",
-      () => db.prepare(
-        "SELECT * FROM coupon_legs WHERE owner_id = ? ORDER BY created_at ASC, leg_number ASC",
-      ).bind(user.id).all<Record<string, unknown>>(),
-    );
-    const couponIds = (couponsResult.results ?? [])
+    const couponRows = couponsResult.results ?? [];
+    const couponHistoryTruncated = couponRows.length > COUPON_PAGE_COUPON_LIMIT;
+    const selectedCoupons = couponRows.slice(0, COUPON_PAGE_COUPON_LIMIT);
+    const couponIds = selectedCoupons
       .map(row => String(row["id"] ?? ""))
       .filter(Boolean);
+    const legs = await atStage(
+      "load_coupon_legs_for_recent_coupons",
+      selectCouponLegs(db, user.id, couponIds),
+    );
     const couponLedgerRows = await atStage(
       "load_coupon_ledger",
       readCouponLedger(db, user.id, couponIds),
@@ -181,10 +198,9 @@ export default defineHandler(async (event) => {
     );
     const todayMatchIds = todayMatches.map((row) => String(row["id"]));
     const coupons = attachD1CouponLedgerAggregates(
-      couponsResult.results ?? [],
+      selectedCoupons,
       couponLedgerRows,
     );
-    const legs = legsResult.results ?? [];
     const linkedPredictionIds = legs.map((leg) => String(leg["prediction_id"] ?? "")).filter(Boolean);
 
     // The coupon-leg lookup and current-match prediction lookup share the
@@ -254,6 +270,7 @@ export default defineHandler(async (event) => {
       legs,
       results,
     });
+    data.history_truncated = couponHistoryTruncated;
     data.proposals = proposalRows as never;
     data.proposal_legs = proposalLegRows.results as never;
 
