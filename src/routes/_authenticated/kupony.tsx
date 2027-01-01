@@ -873,7 +873,7 @@ function Kupony() {
               const isCouponSettled = isSettledCouponStatus(coupon.status);
               const isPaperCoupon = String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
               const ledgerFinancials = getCouponLedgerFinancials(coupon);
-              const displayedGrossReturn = isPaperCoupon && isCouponSettled
+              const displayedGrossReturn = isPaperCoupon
                 ? null
                 : isCouponSettled
                   ? ledgerFinancials.complete ? ledgerFinancials.payout : null
