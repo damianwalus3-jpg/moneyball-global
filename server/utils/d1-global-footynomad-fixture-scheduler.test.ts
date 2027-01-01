@@ -113,6 +113,9 @@ describe("scheduled GLOBAL FootyNomad seven-day fixture persistence", () => {
     const oddsDb = {
       prepare(sql: string) {
         oddsSql.push(sql);
+        if (sql.includes("SELECT id FROM app_users WHERE id=?")) {
+          return d1Statement([], { id: "owner-a" });
+        }
         return d1Statement();
       },
       async batch(statements: D1Statement[]) {
