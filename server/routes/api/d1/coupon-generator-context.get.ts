@@ -51,7 +51,7 @@ async function readAtStage<T>(
   }
 }
 
-async function readPredictions(
+async function readMatchPredictions(
   db: D1DatabaseBinding,
   ownerId: string,
   matchIds: string[],
@@ -185,12 +185,13 @@ export default defineHandler(async (event) => {
       }
     }
 
-    // Query only pending predictions for fixtures in this two-day candidate window.
-    // Each store uses its owner/match index; the two prediction shards are independent.
+    // Read the complete prediction rows for target fixtures so coupon market benchmarks
+    // and ranking see the exact same inputs as the former full page endpoint.
+    // Candidate/status gates still run unchanged in the browser generator.
     const [mainPredictions, shardAPredictions, shardBPredictions] = await Promise.all([
-      readPredictions(db, user.id, matchIds, "load_pending_predictions_main", setStage),
-      readPredictions(predictionsA, user.id, matchIds, "load_pending_predictions_shard_a", setStage),
-      readPredictions(predictionsB, user.id, matchIds, "load_pending_predictions_shard_b", setStage),
+      readPredictions(db, user.id, matchIds, "load_match_predictions_main", setStage),
+      readPredictions(predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage),
+      readPredictions(predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage),
     ]);
 
     const page = buildD1CouponPageData({
