@@ -70,8 +70,10 @@ const STAKE=5, MODEL="MONEYBALL D1 POISSON 1.0", SIX_HOURS=API_FOOTBALL_ODDS_MAX
 // Selected on the development block and confirmed on chronological validation + untouched holdout.
 const PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS=730;
 const EUROPEAN_ELO_SHADOW_BLEND_WEIGHT=0.3;
-const EUROPEAN_ELO_SHADOW_MAX_LEAGUES_PER_SCAN=40;
-const EUROPEAN_ELO_SHADOW_MAX_FIXTURES_PER_LEAGUE=1200;
+// This Elo model is SHADOW_ONLY and never selects live coupons. Bound its
+// context aggressively so an optional diagnostic cannot dominate the main scan.
+const EUROPEAN_ELO_SHADOW_MAX_LEAGUES_PER_SCAN=8;
+const EUROPEAN_ELO_SHADOW_MAX_FIXTURES_PER_LEAGUE=500;
 function dayKey(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
 function clean(s:string){return s.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&nbsp;/g," ").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();}
 function teamKey(v:unknown){return String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\b(fc|cf|sc|ac|afc|club)\b/g," ").replace(/[^a-z0-9]+/g," ").trim().replace(/\s+/g," ");}
@@ -1558,14 +1560,15 @@ export default defineHandler(async(event)=>{
     let verifiedHistory: HistoricalMatchRow[];
     let archivedHistory: Awaited<ReturnType<typeof readD1EuropeanArchiveHistory>>;
     if(scanScope==="europe"){
-      // EUROPA shares the same D1 database with scheduled result jobs. Do not
-      // run its two largest history reads concurrently: serialize them so their
-      // combined CPU burst cannot exhaust D1's rolling 10-second resource window.
+      // EUROPA shares D1 with results-sync. Serialize the two largest history
+      // reads; if the archive read hits the resource window, continue with
+      // owner-verified history only rather than fanning out into per-target
+      // retry queries that multiply the same archive scan.
       scanStage="EUROPE_OWNER_VERIFIED_HISTORY_READ";
       verifiedHistory=await readHistory(db,user.id,scanScope);
       scanStage="EUROPE_SHARED_ARCHIVE_HISTORY_READ";
       archivedHistory=await readD1EuropeanArchiveHistory(
-        db,matches,"EUROPEAN_ARCHIVE",EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
+        db,matches,"EUROPEAN_ARCHIVE",EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,false,
       );
     }else{
       // Keep GLOBAL's existing behavior and its separate history policy.
@@ -1585,42 +1588,48 @@ export default defineHandler(async(event)=>{
     let europeanEloLeagueIdsQueried=0,europeanEloLeagueHistoryReadStatus="NOT_REQUESTED";
     let europeanEloLeagueHistoryReadError:string|null=null;
     if(scanScope==="europe"){
-      const upcomingEuropeanMatches=matches.filter(match=>isUpcomingPreMatchFixture(match.status,match.kickoff_at));
-      const leagueFrequency=new Map<number,number>();
-      for(const match of upcomingEuropeanMatches){
-        const leagueId=resolveEuropeanLiveEloLeagueId({
-          country:match.country,competition:match.competition,
-          home_team:match.home_team,away_team:match.away_team,kickoff_at:match.kickoff_at,
-        },history);
-        if(leagueId==null)continue;
-        europeanEloLeagueIdByMatch.set(match.id,leagueId);
-        leagueFrequency.set(leagueId,(leagueFrequency.get(leagueId)??0)+1);
-      }
-      const selectedLeagueIds=[...leagueFrequency.entries()]
-        .sort((a,b)=>b[1]-a[1]||a[0]-b[0])
-        .slice(0,EUROPEAN_ELO_SHADOW_MAX_LEAGUES_PER_SCAN)
-        .map(([leagueId])=>leagueId);
-      europeanEloLeagueIdsQueried=selectedLeagueIds.length;
-      for(const leagueId of selectedLeagueIds)europeanEloLeagueIdsSelectedForScan.add(leagueId);
-      if(selectedLeagueIds.length===0)europeanEloLeagueHistoryReadStatus="NO_EXACT_LEAGUE_HISTORY";
-      else{
-        const latestTargetKickoff=upcomingEuropeanMatches
-          .map(match=>Date.parse(match.kickoff_at))
-          .filter(Number.isFinite)
-          .reduce((latest,value)=>Math.max(latest,value),0);
-        try{
-          scanStage="EUROPE_ELO_SHADOW_FULL_LEAGUE_CONTEXT_READ";
-          const eloArchive=await readD1EuropeanArchiveLeagueHistory(
-            db,selectedLeagueIds,new Date(latestTargetKickoff).toISOString(),
-            EUROPEAN_ELO_SHADOW_MAX_FIXTURES_PER_LEAGUE,
-          );
-          europeanEloLeagueHistoryRows=eloArchive.rows;
-          europeanEloLeagueHistoryRowsById=groupEuropeanLiveEloHistoryByLeague(europeanEloLeagueHistoryRows);
-          europeanEloLeagueHistoryReadStatus="READY";
-        }catch(error){
-          europeanEloLeagueHistoryReadStatus="D1_READ_FAILED";
-          europeanEloLeagueHistoryReadError=(error instanceof Error?error.message:"UNKNOWN_ELO_ARCHIVE_ERROR").slice(0,180);
-          europeanEloLeagueHistoryRows=[];
+      if(archivedHistory.degraded_reason==="D1_RESOURCE_LIMIT"){
+        // Elo is an optional shadow. Do not start a second large archive read
+        // after the primary archive query has already hit the D1 resource gate.
+        europeanEloLeagueHistoryReadStatus="SKIPPED_ARCHIVE_RESOURCE_LIMIT";
+      }else{
+        const upcomingEuropeanMatches=matches.filter(match=>isUpcomingPreMatchFixture(match.status,match.kickoff_at));
+        const leagueFrequency=new Map<number,number>();
+        for(const match of upcomingEuropeanMatches){
+          const leagueId=resolveEuropeanLiveEloLeagueId({
+            country:match.country,competition:match.competition,
+            home_team:match.home_team,away_team:match.away_team,kickoff_at:match.kickoff_at,
+          },history);
+          if(leagueId==null)continue;
+          europeanEloLeagueIdByMatch.set(match.id,leagueId);
+          leagueFrequency.set(leagueId,(leagueFrequency.get(leagueId)??0)+1);
+        }
+        const selectedLeagueIds=[...leagueFrequency.entries()]
+          .sort((a,b)=>b[1]-a[1]||a[0]-b[0])
+          .slice(0,EUROPEAN_ELO_SHADOW_MAX_LEAGUES_PER_SCAN)
+          .map(([leagueId])=>leagueId);
+        europeanEloLeagueIdsQueried=selectedLeagueIds.length;
+        for(const leagueId of selectedLeagueIds)europeanEloLeagueIdsSelectedForScan.add(leagueId);
+        if(selectedLeagueIds.length===0)europeanEloLeagueHistoryReadStatus="NO_EXACT_LEAGUE_HISTORY";
+        else{
+          const latestTargetKickoff=upcomingEuropeanMatches
+            .map(match=>Date.parse(match.kickoff_at))
+            .filter(Number.isFinite)
+            .reduce((latest,value)=>Math.max(latest,value),0);
+          try{
+            scanStage="EUROPE_ELO_SHADOW_FULL_LEAGUE_CONTEXT_READ";
+            const eloArchive=await readD1EuropeanArchiveLeagueHistory(
+              db,selectedLeagueIds,new Date(latestTargetKickoff).toISOString(),
+              EUROPEAN_ELO_SHADOW_MAX_FIXTURES_PER_LEAGUE,
+            );
+            europeanEloLeagueHistoryRows=eloArchive.rows;
+            europeanEloLeagueHistoryRowsById=groupEuropeanLiveEloHistoryByLeague(europeanEloLeagueHistoryRows);
+            europeanEloLeagueHistoryReadStatus="READY";
+          }catch(error){
+            europeanEloLeagueHistoryReadStatus="D1_READ_FAILED";
+            europeanEloLeagueHistoryReadError=(error instanceof Error?error.message:"UNKNOWN_ELO_ARCHIVE_ERROR").slice(0,180);
+            europeanEloLeagueHistoryRows=[];
+          }
         }
       }
     }
@@ -1957,7 +1966,9 @@ export default defineHandler(async(event)=>{
       let europeanEloShadowPicks:ReturnType<typeof calculatePoissonPicks>=[];
       let europeanEloShadowStatus="NOT_APPLICABLE";
       if(!globalAnalysisOnly){
-        if(!hasEuropeanCouponHistory(home.matches,away.matches,coverage)){
+        if(archivedHistory.degraded_reason==="D1_RESOURCE_LIMIT"){
+          europeanEloShadowStatus="D1_ARCHIVE_RESOURCE_LIMIT";
+        }else if(!hasEuropeanCouponHistory(home.matches,away.matches,coverage)){
           europeanEloShadowStatus="BASELINE_HISTORY_GATE_BLOCKED";
         }else{
           const leagueId=europeanEloLeagueIdByMatch.get(match.id)??null;
@@ -2548,7 +2559,7 @@ export default defineHandler(async(event)=>{
           unavailable_samples:europeanEloShadowUnavailableSamples,
         },
       },
-       archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team},
+       archive_history:{countries_queried:archivedHistory.countries_queried,search_terms:archivedHistory.search_terms,fixtures_read:archivedHistory.fetched_rows,fixtures_added:mergedHistory.archive_rows_added,duplicates_ignored:mergedHistory.duplicate_archive_rows_ignored,history_matches_used:archiveHistoryMatchesUsed,history_start_date:archivedHistory.history_start_date,max_matches_per_team:archivedHistory.max_matches_per_team,degraded_reason:archivedHistory.degraded_reason??null},
        stake_per_coupon:STAKE,history_source:globalAnalysisOnly?"D1 verified owner results + shared public GLOBAL results archive (OpenFootball + CC BY 4.0) · same team + same country; league and domestic cup history combined":"D1 verified match_results + shared European season archive",
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
