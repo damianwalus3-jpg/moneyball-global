@@ -224,6 +224,7 @@ export default defineHandler(async (event) => {
         predictions: page.predictions,
         coupons: page.coupons,
         legs: page.legs,
+        results: [],
       },
     });
   } catch (error) {
