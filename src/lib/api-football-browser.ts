@@ -1373,11 +1373,11 @@ export function calculateTeamHistoryRequestBudget(availableRequests: number, mis
 /** Conservative interval for sequential calls sharing one API-Football subscription. */
 export function getApiFootballRequestIntervalMs(plan: string | null): number {
   const normalized = String(plan ?? "").trim().toLowerCase();
-  // API-Football Pro allows up to 300 requests/minute, but this key is shared
-  // with scheduled archive/result jobs. One second caps this browser workflow
-  // at 60 requests/minute and leaves much more headroom for those jobs.
+  // API-Football documents 300 requests/minute (5/second) for Pro.
+  // 500ms caps this client's sequential paid-plan requests at 120/minute,
+  // leaving headroom for the Worker archive, result sync and other app tasks.
   if (["pro", "ultra", "mega"].some((name) => normalized === name || normalized.startsWith(name + " "))) {
-    return 1_000;
+    return 500;
   }
   // Free is documented at 10/minute; unknown plans fail closed at <=8/minute.
   return 7_500;

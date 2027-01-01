@@ -543,14 +543,14 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(calculateGlobalTeamHistoryRequestBudget(74_510, null, 110, "Pro")).toBe(100);
     expect(calculateGlobalTeamHistoryRequestBudget(74_510, null, 100, "Free")).toBe(8);
     expect(calculateGlobalTeamHistoryRequestBudget(74_510, null, 100, null)).toBe(8);
-    expect(getApiFootballRequestIntervalMs("Pro")).toBe(1_000);
-    expect(getApiFootballRequestIntervalMs("Ultra")).toBe(1_000);
-    expect(getApiFootballRequestIntervalMs("Mega")).toBe(1_000);
+    expect(getApiFootballRequestIntervalMs("Pro")).toBe(500);
+    expect(getApiFootballRequestIntervalMs("Ultra")).toBe(500);
+    expect(getApiFootballRequestIntervalMs("Mega")).toBe(500);
     expect(getApiFootballRequestIntervalMs("Free")).toBe(7_500);
     expect(getApiFootballRequestIntervalMs(null)).toBe(7_500);
-    expect(getGlobalTeamHistoryRequestIntervalMs("Pro")).toBe(1_000);
-    expect(getGlobalTeamHistoryRequestIntervalMs("Ultra")).toBe(1_000);
-    expect(getGlobalTeamHistoryRequestIntervalMs("Mega")).toBe(1_000);
+    expect(getGlobalTeamHistoryRequestIntervalMs("Pro")).toBe(500);
+    expect(getGlobalTeamHistoryRequestIntervalMs("Ultra")).toBe(500);
+    expect(getGlobalTeamHistoryRequestIntervalMs("Mega")).toBe(500);
     expect(getGlobalTeamHistoryRequestIntervalMs("Free")).toBe(7_500);
     expect(getGlobalTeamHistoryRequestIntervalMs(null)).toBe(7_500);
   });
@@ -822,7 +822,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2, teams_requested: 2, teams_pending: 0,
       fixtures_received: 8, cached_teams: 0, complete: true,
-      request_budget: 2, request_interval_ms: 1_000, account_plan: "Pro",
+      request_budget: 2, request_interval_ms: 500, account_plan: "Pro",
       daily_quota_limit: 7_500, daily_quota_remaining: 7_489, minute_quota_remaining: 6,
     });
     expect(window.localStorage.getItem("moneyball.apiFootball.globalTeamHistory.v5.2810.country.brazil")).not.toBeNull();
@@ -1097,7 +1097,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
       teams_with_short_history: 1,
       history_ready: false,
       complete: true,
-      request_interval_ms: 1_000,
+      request_interval_ms: 500,
     });
     expect(result.api_football_history_stats?.short_history_samples).toEqual([
       expect.objectContaining({ team_id: String(homeId), team: "Arsenal", matches: 7 }),
