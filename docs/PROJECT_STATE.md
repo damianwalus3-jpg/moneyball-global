@@ -1,3 +1,19 @@
+## Current verified release — PR #899, EUROPA/ODDS mirror owner FK repair (2027-01-01)
+
+- Latest main merge commit: `fa64b292dbbf8bf4287139fd8a70d7b53483adbf`; PR #899 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/899.
+- User-facing defect traced to the shared scan stage `EUROPE_MIRROR_SCAN_MATCHES_TO_ODDS`: main-D1 fixtures were saved, then copied to the separate ODDS shard, whose `matches.owner_id` has an FK to that shard's own `app_users` row. The former mirror did not ensure the owner dependency and hid every native D1 error behind one generic Polish message. The screenshot's historical Cloudflare ray did not expose the original exception, so this is a source-level defect found in the failing path rather than a retroactive proof of the exact native error.
+- The common helper now validates the match batch, ensures/copies the authenticated owner from main D1 into ODDS idempotently, verifies the FK target, caches verified owner IDs per Worker isolate, uses smaller idempotent batches, retries only a classified D1 overload, and preserves a redacted native batch diagnostic. All mirror call sites were updated (EUROPA/GLOBAL manual scan, historical CSV/OddsPapi/API-Football/OddsRelay imports, FootyNomad schedule, EUROPA/GLOBAL PropLine).
+- PR CI #4946 / run `53192107768`: SUCCESS; 157/157 test files and 1,858/1,858 tests, TypeScript, app build, Cron validation and Wrangler dry-run all passed.
+- Post-merge main CI #4947 / run `53192610687`: SUCCESS; 157/157 test files and 1,858/1,858 tests, TypeScript, app build, Cron validation and Wrangler dry-run all passed.
+- Cloudflare production deploy #2162 / run `53192610717`: SUCCESS. Production Worker URL: https://moneyball-global.damianwalus3.workers.dev. Worker version ID: `aa7ad83f-a4f0-4110-ac95-56c3e744df15`.
+- Post-merge GLOBAL G4 production audit run `53192610677`: SUCCESS.
+- D1 schema migration was correctly skipped; this was a code-only fix. Vercel preview remained rate-limited by its free daily deployments quota, but Cloudflare preview and production deploy succeeded.
+- **Pending acceptance:** the user must refresh the Android app and manually run one authenticated EUROPA scan. Confirm the new scan passes the ODDS mirror stage and proceeds through history, quote lookup and prediction generation. CI/deploy do not supply the user's login session and do not prove a specific coupon was saved. Coupon save/read-back remains a separate authenticated test.
+- **Stage 3 engineering readiness remains 71.67% exact (72% rounded)** for the GLOBAL G3/G4/G6 workstream. This isolated mirror fix does not change that calculation. No authoritative weighted whole-product completion score is recorded; 71.67% must not be represented as the whole Moneyball application percentage.
+- Detailed repair and acceptance checkpoint: `docs/checkpoints/CP-D1-ODDS-MATCH-MIRROR-OWNER-FK-AND-SCAN-DIAGNOSTICS-2027-01-01.md`.
+
+---
+
 ## Current verified status — PR #866/#867/#868, Vigarchive importer deployed (2026-12-31)
 
 - Latest `main`: `0af477dfed69b832ae3c80197476e1af0df99475`.
