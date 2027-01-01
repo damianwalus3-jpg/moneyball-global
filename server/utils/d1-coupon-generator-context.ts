@@ -12,9 +12,10 @@ export const D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE = 10_000;
 export const D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE = D1_MAX_BOUND_PARAMETERS - 2;
 
 /**
- * Compact generator context: today's/tomorrow's fixtures only, pending
- * predictions attached to those fixtures, and active or target-day coupons.
- * The full Coupons page retains its separate history endpoint.
+ * Compact generator context: today's/tomorrow's fixtures only, prediction
+ * rows from model versions the EUROPA generator accepts, and active or
+ * target-day coupons. All prediction settlement statuses are retained so
+ * benchmark construction matches the previous full-page inputs.
  */
 export function buildD1CouponGeneratorMatchesQuery(
   ownerId: string,
