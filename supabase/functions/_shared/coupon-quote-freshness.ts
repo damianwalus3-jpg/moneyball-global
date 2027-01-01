@@ -84,7 +84,8 @@ export function isConfirmedPrematchProviderQuoteForKickoff(
     hasNamedBookmaker(quote.bookmaker) &&
     provider.length > 0 && !/(tipsaudit|fair.?market|fair.?odds|strikerapi)/i.test(provider) &&
     String(quote.phase ?? "").trim().toLowerCase() === "prematch" &&
-    quote.suspended === false &&
+    (quote.suspended === false || Number(quote.suspended) === 0 ||
+      String(quote.suspended ?? "").trim().toLowerCase() === "false") &&
     ["1X2", "DOUBLE_CHANCE", "GOALS"].includes(market) &&
     selection.length > 0 &&
     timestamps.every(timestamp =>
