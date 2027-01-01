@@ -2003,6 +2003,35 @@ export async function fetchD1MatchPage(date?: string, scope?: "europe"|"europe_t
  const suffix=query?"?"+query:"";
  return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches"+suffix);
 }
+
+export interface D1AssistantShareLink {
+ url: string;
+ expires_at: string;
+ expires_in_minutes: number;
+ fixtures: number;
+ predictions: number;
+ note: string;
+}
+
+/**
+ * Create a short-lived, read-only EUROPA diagnostic link for a one-time
+ * assistant review. The Worker reads the user's D1 scan and allowlists fields;
+ * the API-Football browser key and Moneyball session cookie are never exported.
+ */
+export async function createD1AssistantShareLink(date: string): Promise<D1AssistantShareLink> {
+ const result=await d1Request<D1ApiEnvelope&D1AssistantShareLink>(
+  "/api/d1/assistant-share",
+  {method:"POST",body:JSON.stringify({date,scope:"europe"})},
+ );
+ return {
+  url:String(result.url??""),
+  expires_at:String(result.expires_at??""),
+  expires_in_minutes:Number(result.expires_in_minutes??15),
+  fixtures:Number(result.fixtures??0),
+  predictions:Number(result.predictions??0),
+  note:String(result.note??""),
+ };
+}
 export interface D1ApiFootballCooldown {
  blocked: boolean;
  blocked_until: string | null;
