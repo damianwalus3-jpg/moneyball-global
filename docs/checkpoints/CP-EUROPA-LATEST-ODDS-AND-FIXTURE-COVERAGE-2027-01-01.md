@@ -17,7 +17,7 @@ For every eligible European fixture, use the most recent real, confirmed pre-mat
 - Existing quote validity requirements remain unchanged. Live, suspended, future-dated, unverified, incorrectly mapped or source-less prices are rejected.
 - `src/lib/api-football-browser.ts`: raise the EUROPA fixture-specific probe ceiling from 30 to 100. Actual request count remains bounded by the verified API-Football per-minute/daily quota, remaining page budget, pacing and reserved headroom. GLOBAL probe limits are unchanged.
 - `server/routes/api/d1/scan/run.post.ts` and `src/lib/d1-api.ts`: label the policy as `LATEST_CONFIRMED_PREMATCH_THEN_EV_GATE` for EUROPA while leaving GLOBAL as `GLOBAL_BETA_NO_ODDS`.
-- `server/utils/d1-historical-coupon-odds.test.ts`: regression coverage proves that a later Belgian alternative beats an older Bwin quote, and that an older high-EV price cannot replace the newest quote when the latest EV fails.
+- `server/utils/d1-historical-coupon-odds.test.ts`: regression coverage proves that a later bookmaker poll beats an older Bwin quote even with the same capture timestamp; identical timestamps receive no Bwin preference; and an older high-EV price cannot replace the newest quote when the latest EV fails.
 
 ## Financial and source integrity
 
