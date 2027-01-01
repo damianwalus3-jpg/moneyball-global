@@ -128,7 +128,7 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
  * newest valid observation so the caller can report the EV/odds rejection
  * without losing the underlying model candidate.
  */
-export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends ProviderOddsQuote>(
+export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends ProviderOddsQuote & { id?: string }>(
   rows: readonly T[],
   probabilityPercent: number,
   kickoffAt: string,
@@ -156,7 +156,8 @@ export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends Pro
   // Keep the existing bookmaker preference first; compareProviderQuotes
   // then prefers the newest observation within the same bookmaker tier.
   pool.sort((left, right) =>
-    compareProviderQuotes(left, right) || String(left.id).localeCompare(String(right.id))
+    compareProviderQuotes(left, right) ||
+    String(left.id ?? "").localeCompare(String(right.id ?? ""))
   );
   return pool[0] ?? null;
 }
