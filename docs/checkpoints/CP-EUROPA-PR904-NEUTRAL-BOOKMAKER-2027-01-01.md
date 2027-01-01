@@ -19,7 +19,7 @@ EUROPA must accept a real, valid pre-match quote from any supported named bookma
 The historical quote ranking is now bookmaker-neutral:
 1. `provider_polled_at DESC`
 2. `captured_at DESC`
-3. `price_timestamp DESC)
+3. `price_timestamp DESC`
 4. stable observation ID as a deterministic final tie-break only.
 
 The same timestamp ordering is used in the D1 latest-observation query and in-memory selection. The `compareProviderQuotes` provider/brand preference was removed from this selector. Regression tests cover a later Unibet poll with the same capture time and an exact timestamp tie where Bwin must not receive priority. The newest eligible quote still goes through existing probability, minimum-odds and EV +3% gates; a failed newest quote is not replaced by an older higher-EV quote. Existing mapping, source, timestamp, suspension and financial integrity checks remain intact.
