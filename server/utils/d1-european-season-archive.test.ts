@@ -74,10 +74,10 @@ describe("European archive shared API-Football cooldown", () => {
 });
 
 describe("European league season archive parsing", () => {
-  it("backfills up to 480 archive requests per day with a bounded 500 ms inter-request gap", () => {
+  it("backfills up to 768 archive requests per day with a bounded 500 ms inter-request gap", () => {
     expect(EUROPEAN_ARCHIVE_CRON).toBe("5,20,35,50 * * * *");
-    expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN).toBe(5);
-    expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN * 4 * 24).toBe(480);
+    expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN).toBe(8);
+    expect(EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN * 4 * 24).toBe(768);
   });
   it("prioritizes current and newest league seasons before older archive backlog", () => {
     expect(EUROPEAN_ARCHIVE_SEASON_IMPORT_ORDER).toBe("is_current DESC,season DESC,COALESCE(last_synced_at,''),league_id");
