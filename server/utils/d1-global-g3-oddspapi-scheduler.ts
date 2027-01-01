@@ -98,6 +98,23 @@ export function getGlobalG3ScheduledRetryAt(
   return null;
 }
 
+const GLOBAL_G3_MARKET_CATALOGUE_RETRY_DELAY_MS = 24 * 60 * 60 * 1000;
+const GLOBAL_G3_MARKET_CATALOGUE_SELECTOR_VERSION = "zero-handicap-fulltime-1x2-v1";
+
+/** A stable market-catalogue mismatch is retried at most daily to protect the provider's monthly free quota. */
+export function getGlobalG3MarketCatalogueRetryAt(
+  state: Record<string, unknown> | null,
+  now = Date.now(),
+): string | null {
+  if (!state || state["status"] !== "blocked" ||
+      state["reason"] !== "ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE" ||
+      state["market_catalogue_version"] !== GLOBAL_G3_MARKET_CATALOGUE_SELECTOR_VERSION) return null;
+  const updatedAt = Date.parse(String(state["updated_at"] ?? ""));
+  if (!Number.isFinite(updatedAt)) return null;
+  const retryAt = updatedAt + GLOBAL_G3_MARKET_CATALOGUE_RETRY_DELAY_MS;
+  return retryAt > now ? new Date(retryAt).toISOString() : null;
+}
+
 /** Persist a secret-free execution trace separately from the resumable import plan. */
 export async function saveGlobalG3SchedulerState(
   db: D1DatabaseBinding,
@@ -123,6 +140,7 @@ export async function saveGlobalG3SchedulerState(
     quotes_saved: Number(state["quotes_saved"] ?? 0),
     provider_errors: Number(state["provider_errors"] ?? 0),
     resume_at: String(state["resume_at"] ?? "").trim() || null,
+    market_catalogue_version: String(state["market_catalogue_version"] ?? "").trim().slice(0, 80) || null,
     updated_at: updatedAt,
   };
   const result = await db.prepare(
@@ -245,6 +263,16 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
         resume_at: priorState?.["resume_at"],
       };
     }
+    const marketCatalogueRetryAt = getGlobalG3MarketCatalogueRetryAt(priorState, now);
+    if (marketCatalogueRetryAt) {
+      return {
+        status: "retry_wait",
+        action: "initialize",
+        phase: "not_started",
+        reason: "ODDSPAPI_MARKET_CATALOGUE_RETRY_COOLDOWN",
+        resume_at: marketCatalogueRetryAt,
+      };
+    }
     if (shouldDeferGlobalG3ScheduledRetry(priorState, now)) {
       return {
         status: "retry_wait",
@@ -319,6 +347,9 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
         action,
         phase: step.phase ?? progress.phase ?? "unknown",
         reason: failureReason,
+        ...(failureReason === "ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE"
+          ? { market_catalogue_version: GLOBAL_G3_MARKET_CATALOGUE_SELECTOR_VERSION }
+          : {}),
       };
       await record(blocked);
       return blocked;
