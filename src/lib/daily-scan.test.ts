@@ -44,12 +44,17 @@ describe("Europe and Global Beta fixture scope", () => {
 });
 
 describe("active scan page clock", () => {
-  it("keeps the clock running on today's EUROPA page even after odds pagination completes", () => {
+  it("does not run an idle clock on the EUROPA page today or tomorrow", () => {
     expect(shouldKeepDailyScanClockActive({
       scope: "europe",
       dayMode: "today",
       oddsContinuationPending: false,
-    })).toBe(true);
+    })).toBe(false);
+    expect(shouldKeepDailyScanClockActive({
+      scope: "europe",
+      dayMode: "tomorrow",
+      oddsContinuationPending: false,
+    })).toBe(false);
   });
 
   it("keeps GLOBAL's active-page clock and any pending odds continuation", () => {
@@ -65,13 +70,7 @@ describe("active scan page clock", () => {
     })).toBe(true);
   });
 
-  it("does not run an idle clock on the EUROPA tomorrow page", () => {
-    expect(shouldKeepDailyScanClockActive({
-      scope: "europe",
-      dayMode: "tomorrow",
-      oddsContinuationPending: false,
-    })).toBe(false);
-  });
+
 });
 
 describe("daily European scan version gate", () => {
