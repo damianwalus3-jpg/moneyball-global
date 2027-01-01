@@ -38,3 +38,15 @@ No changes to P>65%, 10/10 team history, 55% evidence coverage, calibration, con
 - Exact PR CI: all unit tests, TypeScript, app and Worker builds, Cron validation, Wrangler dry-run.
 - Production Cloudflare Worker deploy.
 - Authenticated Android rerun must confirm a nonzero PAPER coupon ID and exact persisted legs on D1 read-back for the quote-free case. Do not mark the user's account fixed until coupon ID and legs are actually read back.
+
+## Final merge and production release — 2027-01-01
+
+- PR #897 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/897
+- Merge commit: `1e1b1ed8442eefb362c0ade25dd6883e08df284e`.
+- Exact-head PR CI run #4937 succeeded: 157/157 test files and 1,853/1,853 tests; TypeScript, app build, Cron validation and Wrangler dry-run all passed.
+- Post-merge main CI run #4938 succeeded with the same test and build gates.
+- Production Cloudflare deploy run #2158 succeeded.
+- Published Worker version ID: `8f5a8a5b-b86d-4f9d-bfb6-af7ef956485e`.
+- No schema migration was required; deployment skipped schema/index verification steps as designed for a code-only change.
+- The coupon page query returns all owner-scoped coupons; the UI's clean-history filter is by creation date and coupon type, not source_class. PAPER coupons in MAIN/MEGA/JACKPOT/TADZIA are rendered with `BEZ KURSU · BEZ STAWKI`, no AKO, no gross/net return, and result-only settlement. Wallet finance helpers explicitly exclude PAPER.
+- The remaining acceptance test is authenticated Android generation plus coupon ID/leg read-back. Do not claim the specific user's coupon was saved before that check.
