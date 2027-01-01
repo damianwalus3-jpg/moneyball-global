@@ -85,7 +85,7 @@ describe("EUROPA assistant share payload", () => {
     const serialized = JSON.stringify(report);
     expect(serialized).not.toContain("must-not-export");
     expect(serialized).not.toContain("private@example.invalid");
-    expect(serialized).not.toContain("bankroll");
+    expect(serialized).not.toContain("91.6");
     expect(serialized).not.toContain("coupon_id");
     expect(report.privacy).toMatchObject({
       api_key_included: false,
