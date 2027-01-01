@@ -1045,6 +1045,222 @@ describe("independent GLOBAL scan quota isolation", () => {
     await expect(loadPendingBrowserApiFootballScan(date, "europe")).resolves.toBeNull();
   });
 
+  it("imports EUROPA history in 250-row chunks and replays without repeating completed chunks", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDB());
+    const date = brusselsDateKey();
+    const historyRows = Array.from({ length: 251 }, (_, index) => ({
+      external_id: "history-fixture-" + index,
+      team_id: "team-" + (index % 12),
+      country: "England",
+      competition: "Premier League",
+      league_type: "League",
+      home_team: "Home " + index,
+      away_team: "Away " + index,
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+      home_score: 2,
+      away_score: 1,
+    }));
+    const staged: BrowserOddsInput = {
+      api_football_source: "browser",
+      api_football_date: date,
+      api_football_scan_scope: "europe",
+      api_football_fixture_source: "api-football",
+      api_football_fixtures: [],
+      api_football_fixtures_total: 0,
+      api_football_fixtures_eligible: 0,
+      api_football_filter_diagnostics: {
+        reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0,
+        stale_catalog_seasons: [], catalog_pages_fetched: 0, catalog_pages_total: 0,
+      },
+      api_football_odds: [],
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
+      api_football_odds_pages_fetched: 1,
+      api_football_odds_pages_total: 1,
+      api_football_odds_complete: true,
+      api_football_history: historyRows,
+      api_football_history_stats: {
+        teams_total: 12, teams_requested: 12, requests_made: 12, teams_pending: 0,
+        fixtures_received: 251, cached_teams: 0, teams_with_minimum_history: 12,
+        teams_with_short_history: 0, short_history_samples: [],
+        history_ready: true, complete: true,
+      },
+    };
+    await savePendingBrowserApiFootballScan(staged);
+
+    const preflight = ok({
+      ready: true,
+      authenticated: true,
+      session_status: "authenticated",
+      databases: {
+        main: { binding_present: true, query_ok: true },
+        predictions_a: { binding_present: true, query_ok: true },
+        predictions_b: { binding_present: true, query_ok: true },
+        odds: { binding_present: true, query_ok: true },
+      },
+      diagnostic_stage: "ready",
+      no_provider_calls: true,
+      no_writes: true,
+    });
+    const successfulFetch = vi.fn()
+      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
+      .mockResolvedValueOnce(ok({ scan: null }))
+      .mockResolvedValueOnce(preflight)
+      .mockResolvedValueOnce(ok({
+        fixtures_received: 250, eligible_fixtures: 244, results_saved: 244,
+        fixtures_skipped: 0, persistence_warnings: [],
+      }))
+      .mockResolvedValueOnce(ok({
+        fixtures_received: 1, eligible_fixtures: 1, results_saved: 1,
+        fixtures_skipped: 0, persistence_warnings: [],
+      }))
+      .mockResolvedValueOnce(ok({
+        scan_id: "scan-chunked-history",
+        date,
+        matches_found: 0,
+        predictions_created: 0,
+        approved: 0,
+        rejected: 0,
+        fresh_bookmaker_quotes: 0,
+        fresh_belgian_quotes: 0,
+        api_football_odds_imported: 0,
+      }));
+    vi.stubGlobal("fetch", successfulFetch);
+
+    await expect(runD1DailyScan("europe")).resolves.toMatchObject({
+      scan_id: "scan-chunked-history",
+      staged_payload_reused: true,
+    });
+    const historyCalls = successfulFetch.mock.calls.filter(call =>
+      String(call[0]) === "/api/d1/scan/history/import",
+    );
+    expect(historyCalls).toHaveLength(2);
+    expect((JSON.parse(String(historyCalls[0]?.[1] && (historyCalls[0]?.[1] as RequestInit).body)).items as unknown[])).toHaveLength(250);
+    expect((JSON.parse(String(historyCalls[1]?.[1] && (historyCalls[1]?.[1] as RequestInit).body)).items as unknown[])).toHaveLength(1);
+    const scanCall = successfulFetch.mock.calls.find(call => String(call[0]) === "/api/d1/scan/run");
+    const workerPayload = JSON.parse(String((scanCall?.[1] as RequestInit).body));
+    expect(workerPayload.api_football_history).toEqual([]);
+    expect(workerPayload.api_football_history_stats).toMatchObject({
+      server_imported_history: true,
+      server_imported_fixtures_received: 251,
+      server_imported_results_saved: 245,
+    });
+    expect(successfulFetch.mock.calls.some(call => String(call[0]).includes("api-sports.io"))).toBe(false);
+    await expect(loadPendingBrowserApiFootballScan(date, "europe")).resolves.toBeNull();
+  });
+
+  it("resumes a failed EUROPA scan from the saved history cursor without reposting completed history chunks", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDB());
+    const date = brusselsDateKey();
+    const historyRows = Array.from({ length: 251 }, (_, index) => ({
+      external_id: "history-fixture-" + index,
+      team_id: "team-" + (index % 12),
+      country: "England",
+      competition: "Premier League",
+      league_type: "League",
+      home_team: "Home " + index,
+      away_team: "Away " + index,
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+      home_score: 2,
+      away_score: 1,
+    }));
+    const staged: BrowserOddsInput = {
+      api_football_source: "browser",
+      api_football_date: date,
+      api_football_scan_scope: "europe",
+      api_football_fixture_source: "api-football",
+      api_football_fixtures: [],
+      api_football_fixtures_total: 0,
+      api_football_fixtures_eligible: 0,
+      api_football_filter_diagnostics: {
+        reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0,
+        stale_catalog_seasons: [], catalog_pages_fetched: 0, catalog_pages_total: 0,
+      },
+      api_football_odds: [],
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
+      api_football_odds_pages_fetched: 1,
+      api_football_odds_pages_total: 1,
+      api_football_odds_complete: true,
+      api_football_history: historyRows,
+      api_football_history_stats: {
+        teams_total: 12, teams_requested: 12, requests_made: 12, teams_pending: 0,
+        fixtures_received: 251, cached_teams: 0, teams_with_minimum_history: 12,
+        teams_with_short_history: 0, short_history_samples: [],
+        history_ready: true, complete: true,
+      },
+    };
+    await savePendingBrowserApiFootballScan(staged);
+    const preflight = () => ok({
+      ready: true,
+      authenticated: true,
+      session_status: "authenticated",
+      databases: {
+        main: { binding_present: true, query_ok: true },
+        predictions_a: { binding_present: true, query_ok: true },
+        predictions_b: { binding_present: true, query_ok: true },
+        odds: { binding_present: true, query_ok: true },
+      },
+      diagnostic_stage: "ready",
+      no_provider_calls: true,
+      no_writes: true,
+    });
+
+    const firstAttempt = vi.fn()
+      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
+      .mockResolvedValueOnce(ok({ scan: null }))
+      .mockResolvedValueOnce(preflight())
+      .mockResolvedValueOnce(ok({
+        fixtures_received: 250, eligible_fixtures: 244, results_saved: 244,
+        fixtures_skipped: 0, persistence_warnings: [],
+      }))
+      .mockResolvedValueOnce(ok({
+        fixtures_received: 1, eligible_fixtures: 1, results_saved: 1,
+        fixtures_skipped: 0, persistence_warnings: [],
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: false, error: "SCAN_FAILED", message: "simulated worker 503",
+      }), { status: 503, headers: { "content-type": "application/json" } }));
+    vi.stubGlobal("fetch", firstAttempt);
+    await expect(runD1DailyScan("europe")).rejects.toThrow("SCAN_FAILED");
+    const firstUrls = firstAttempt.mock.calls.map(call => String(call[0]));
+    expect(firstUrls.filter(url => url === "/api/d1/scan/history/import")).toHaveLength(2);
+
+    const secondAttempt = vi.fn()
+      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
+      .mockResolvedValueOnce(ok({ scan: null }))
+      .mockResolvedValueOnce(preflight())
+      .mockResolvedValueOnce(ok({
+        scan_id: "scan-replayed-after-503",
+        date,
+        matches_found: 0,
+        predictions_created: 0,
+        approved: 0,
+        rejected: 0,
+        fresh_bookmaker_quotes: 0,
+        fresh_belgian_quotes: 0,
+      }));
+    vi.stubGlobal("fetch", secondAttempt);
+    await expect(runD1DailyScan("europe")).resolves.toMatchObject({
+      scan_id: "scan-replayed-after-503",
+      staged_payload_reused: true,
+    });
+    expect(secondAttempt.mock.calls.map(call => String(call[0]))).toEqual([
+      "/api/d1/api-football/cooldown",
+      expect.stringContaining("/api/d1/scan/latest?"),
+      "/api/d1/scan/preflight",
+      "/api/d1/scan/run",
+    ]);
+    const scanCall = secondAttempt.mock.calls[3] as [string, RequestInit];
+    const replayPayload = JSON.parse(String(scanCall[1].body));
+    expect(replayPayload.api_football_history).toEqual([]);
+    expect(replayPayload.api_football_history_stats.server_imported_history).toBe(true);
+    expect(secondAttempt.mock.calls.some(call => String(call[0]).includes("api-sports.io"))).toBe(false);
+    await expect(loadPendingBrowserApiFootballScan(date, "europe")).resolves.toBeNull();
+  });
+
   it("uses only the independent server fallback when the local API quota guard is active", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
