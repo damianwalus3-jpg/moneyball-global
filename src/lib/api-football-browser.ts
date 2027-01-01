@@ -319,7 +319,32 @@ export interface BrowserOddsInput {
   api_football_predictions?: ApiFootballPredictionSnapshot[];
   api_football_prediction_stats?: ApiFootballPredictionStats;
   api_football_history?: Array<Record<string, unknown>>;
-  api_football_history_stats?: { teams_total: number; teams_requested: number; requests_made: number; teams_pending: number; fixtures_received: number; cached_teams: number; teams_with_minimum_history: number; teams_with_short_history: number; short_history_samples: Array<{ team_id: string; team: string; country: string; competition: string; matches: number; next_season: number | null }>; history_ready: boolean; complete: boolean; error?: BrowserOddsError };
+  api_football_history_stats?: {
+    teams_total: number;
+    teams_requested: number;
+    requests_made: number;
+    teams_pending: number;
+    fixtures_received: number;
+    cached_teams: number;
+    teams_with_minimum_history: number;
+    teams_with_short_history: number;
+    short_history_samples: Array<{ team_id: string; team: string; country: string; competition: string; matches: number; next_season: number | null }>;
+    history_ready: boolean;
+    complete: boolean;
+    error?: BrowserOddsError;
+    server_imported_history?: boolean;
+    server_imported_fixtures_received?: number;
+    server_imported_eligible_fixtures?: number;
+    server_imported_results_saved?: number;
+    server_imported_fixtures_skipped?: number;
+    server_imported_persistence_warnings?: Array<{
+      external_fixture_id: string;
+      stage: "MATCHES" | "RESULTS";
+      code: string;
+      statement_offset?: number;
+      detail?: string;
+    }>;
+  };
   api_football_bookmakers_catalog: Array<{ id: number; name: string }>;
   api_football_bookmakers_catalog_total: number;
   api_football_bookmakers_catalog_status: "fresh" | "cached" | "stale" | "unavailable" | "not_checked";

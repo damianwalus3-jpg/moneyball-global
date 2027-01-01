@@ -18,6 +18,8 @@ import {
   assertBrowserApiFootballScanStagingAvailable,
   clearPendingBrowserApiFootballScan,
   loadPendingBrowserApiFootballScan,
+  loadPendingBrowserApiFootballHistoryProgress,
+  advancePendingBrowserApiFootballHistoryProgress,
   savePendingBrowserApiFootballScan,
 } from "./api-football-scan-staging";
 
@@ -2000,6 +2002,87 @@ function nextBrusselsDayKey(day: string): string {
  return new Date(Date.UTC(year,month-1,date+1)).toISOString().slice(0,10);
 }
 
+const EUROPEAN_HISTORY_IMPORT_CHUNK_SIZE = 250;
+
+interface EuropeanHistoryImportChunkResponse {
+  fixtures_received: number;
+  eligible_fixtures: number;
+  results_saved: number;
+  fixtures_skipped: number;
+  persistence_warnings?: Array<{
+    external_fixture_id: string;
+    stage: "MATCHES" | "RESULTS";
+    code: string;
+    statement_offset?: number;
+    detail?: string;
+  }>;
+}
+
+/**
+ * Import already-fetched browser history in small idempotent Worker requests.
+ * The provider is contacted only by the phone. The per-date IndexedDB cursor
+ * is advanced only after a chunk is confirmed, so a 503 can replay the same
+ * chunk without another API-Football request.
+ */
+async function importStagedEuropeanHistory(
+  payload: BrowserOddsInput,
+  targetDate: string,
+): Promise<BrowserOddsInput> {
+  if (
+    payload.api_football_scan_scope !== "europe" ||
+    !payload.api_football_history_stats
+  ) return payload;
+
+  const rows = Array.isArray(payload.api_football_history)
+    ? payload.api_football_history
+    : [];
+  let progress = await loadPendingBrowserApiFootballHistoryProgress(targetDate, "europe");
+  if (progress.cursor > rows.length) {
+    throw new Error("Zapisany kursor historii EUROPA nie pasuje do pakietu danych. Nie pobieram ponownie API-Football.");
+  }
+
+  for (let offset = progress.cursor; offset < rows.length; offset += EUROPEAN_HISTORY_IMPORT_CHUNK_SIZE) {
+    const chunk = rows.slice(offset, offset + EUROPEAN_HISTORY_IMPORT_CHUNK_SIZE);
+    const response = await d1Request<D1ApiEnvelope & EuropeanHistoryImportChunkResponse>(
+      "/api/d1/scan/history/import",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          scan_date: targetDate,
+          batch_index: Math.floor(offset / EUROPEAN_HISTORY_IMPORT_CHUNK_SIZE),
+          items: chunk,
+        }),
+      },
+    );
+    progress = await advancePendingBrowserApiFootballHistoryProgress(
+      targetDate,
+      "europe",
+      {
+        cursor: offset + chunk.length,
+        fixtures_received: response.fixtures_received,
+        eligible_fixtures: response.eligible_fixtures,
+        results_saved: response.results_saved,
+        fixtures_skipped: response.fixtures_skipped,
+        persistence_warnings: response.persistence_warnings ?? [],
+      },
+    );
+  }
+
+  return {
+    ...payload,
+    api_football_history: [],
+    api_football_history_stats: {
+      ...payload.api_football_history_stats,
+      server_imported_history: true,
+      server_imported_fixtures_received: progress.fixtures_received,
+      server_imported_eligible_fixtures: progress.eligible_fixtures,
+      server_imported_results_saved: progress.results_saved,
+      server_imported_fixtures_skipped: progress.fixtures_skipped,
+      server_imported_persistence_warnings: progress.persistence_warnings,
+    },
+  };
+}
+
 export async function runD1DailyScan(
  scanScope:"europe"|"global"="europe",
  // EUROPA automatically supplements archived history when the browser key exists.
@@ -2143,8 +2226,9 @@ export async function runD1DailyScan(
  // saved on this device. This path makes zero API-Football requests and never
  // advances or rewinds the already captured odds cursor.
  if(stagedPayload){
+  const workerPayload=await importStagedEuropeanHistory(stagedPayload,targetDate);
   const result=await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{
-   method:"POST",body:JSON.stringify(stagedPayload),
+   method:"POST",body:JSON.stringify(workerPayload),
   });
   await clearPendingBrowserApiFootballScan(targetDate,providerScope);
   return {...result,staged_payload_reused:true};
@@ -2173,10 +2257,14 @@ export async function runD1DailyScan(
   );
  }
 
+ // Import large history payloads through bounded, replayable batches before
+ // starting the expensive prediction Worker. A failed batch is resumed by its
+ // IndexedDB cursor and never re-fetches API-Football.
+ const workerPayload=await importStagedEuropeanHistory(providerInput,targetDate);
  // Once staged, never roll the provider cursor back on a D1/Worker failure.
  // The next manual retry reuses this payload and does not consume quota again.
  const result=await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{
-  method:"POST",body:JSON.stringify(providerInput),
+  method:"POST",body:JSON.stringify(workerPayload),
  });
  await clearPendingBrowserApiFootballScan(targetDate,providerScope);
  return result;

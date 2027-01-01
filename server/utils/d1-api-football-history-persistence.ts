@@ -59,12 +59,21 @@ export async function persistD1ApiFootballHistoryRows(
   ).bind(ownerId).first<{ id: string }>();
   if (!owner) throw new Error("D1_HISTORY_FK_OWNER_MISSING");
 
-  const existing = await db.prepare(
-    "SELECT id,external_id FROM matches WHERE owner_id=? AND source=?",
-  ).bind(ownerId, historySource).all<Record<string, unknown>>();
-  const byExternal = new Map(
-    (existing.results ?? []).map(row => [String(row["external_id"]), String(row["id"])]),
-  );
+  // Resolve only the provider fixture IDs in this bounded chunk. A full
+  // owner/source history scan here would reread every historical API-Football
+  // match for every 250-row import chunk and amplify D1 reads on retry.
+  const requestedExternalIds = [...rows.keys()];
+  const byExternal = new Map<string, string>();
+  for (let offset = 0; offset < requestedExternalIds.length; offset += 80) {
+    const chunk = requestedExternalIds.slice(offset, offset + 80);
+    const existing = await db.prepare(
+      "SELECT id,external_id FROM matches WHERE owner_id=? AND source=? AND external_id IN (" +
+        chunk.map(() => "?").join(",") + ")",
+    ).bind(ownerId, historySource, ...chunk).all<Record<string, unknown>>();
+    for (const row of existing.results ?? []) {
+      byExternal.set(String(row["external_id"]), String(row["id"]));
+    }
+  }
 
   const now = new Date().toISOString();
   const matchStatements: D1Statement[] = [];

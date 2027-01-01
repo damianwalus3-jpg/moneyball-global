@@ -21,11 +21,11 @@ import { buildCouponOddsMovementAudit, type CouponOddsMovementAudit } from "@/li
 import { isActivePredictionVersion, isActiveCouponGenerationModelVersion, isCouponCandidateForFreshQuote, isGlobalCouponCandidateForFreshQuote, isCouponRejectionGroupSpecific, isEligibleEuropeanMatch, hasSufficientPredictionEvidence, isValidPick, buildSingleCouponBatchSeries, buildCouponBatchSeries, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, buildAutomaticCouponGenerationGroups, dailyCouponPackageRequestId, isCouponCandidateAvailable, couponCandidateMarketSelectionKey, europeanFixtureKey, europeanFixtureMarketSelectionKey } from "@/lib/domain";
 import { hasMinimumEuropeanTeamHistory } from "@/lib/european-history-policy";
 import type { Prediction } from "@/lib/types";
-import { brusselsDateKey, clearBrowserApiFootballKey, clearEuropeanHistoryContinuation, getBrowserApiFootballOddsContinuationState, hasPendingEuropeanHistoryContinuation, markEuropeanHistoryContinuation, readBrowserApiFootballKey, saveBrowserApiFootballKey, shouldRequestGlobalTeamHistory } from "@/lib/api-football-browser";
+import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey, shouldRequestGlobalTeamHistory } from "@/lib/api-football-browser";
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { getCouponEffectiveBrusselsDay } from "@/lib/coupon-date-filter";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
-import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldKeepDailyScanClockActive, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
+import { GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldKeepDailyScanClockActive, shouldRefreshEuropeanCouponEvidence, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
 import { buildEuropeanCouponProposalPlan, isEuropeanWaitingForFreshQuote } from "@/lib/coupon-proposal-policy";
 
@@ -850,8 +850,6 @@ function Mecze(){
     oddsContinuation.blockedReason==="MINUTE_LIMIT"?5_000:60_000);
   return()=>window.clearInterval(interval);
  },[oddsContinuation.pending,oddsContinuation.blockedReason,scanScope,analysisDayMode]);
- const autoEuropeScanAttemptedSlot=useRef<string|null>(null);
- const autoEuropeHistoryAttemptedSlot=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
  const autoCouponAttemptedData=useRef<Map<string,string>>(new Map());
  const autoCouponFailedEvidenceRetrySkipped=useRef<Set<string>>(new Set());
@@ -1463,17 +1461,7 @@ async function importGlobalG3ManualCsv(){
    if(result.archive_history?.degraded_reason==="D1_RESOURCE_LIMIT"){
     toast.info("Archiwum wspólne D1 było przeciążone. Skan działa na zapisanej historii zweryfikowanej; nie obniżono wymagań 10 meczów na drużynę, pokrycia 55% ani progów kuponów. Cień Elo pominięto.");
    }
-   if(!result.global_analysis_only&&!result.tomorrow_analysis_only&&result.history_sync){
-    const historyError=result.history_sync.error?.code;
-    if(result.history_sync.complete||result.history_sync.daily_quota_remaining===0||
-       historyError==="AUTHENTICATION_ERROR"||historyError==="PLAN_ACCESS"){
-     clearEuropeanHistoryContinuation(result.date);
-    }else if(result.history_sync.teams_pending>0){
-     markEuropeanHistoryContinuation(result.date);
-     setQuotaClock(Date.now());
-     autoEuropeHistoryAttemptedSlot.current=result.date+":"+Math.floor(Date.now()/(15*60_000));
-    }
-   }
+   // Incomplete history is reported to the user; it is not retried in the background.
    const oddsTier=result.selected_odds_by_bookmaker_tier;
    const oddsSummary=oddsTier
     ?" · kursy do typów: Bwin "+oddsTier.bwin+", belgijskie alternatywne "+oddsTier.belgian_alternatives+", pozostali "+oddsTier.other_fallback
@@ -1611,20 +1599,9 @@ async function importGlobalG3ManualCsv(){
   const interval=window.setInterval(()=>setQuotaClock(Date.now()),60_000);
   return()=>window.clearInterval(interval);
  },[scanScope]);
- useEffect(()=>{
-  if(scanScope!=="europe"||analysisDayMode!=="today"||!apiKeySaved||!europeHistoryEnabled||
-     !latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending||
-     !hasPendingEuropeanHistoryContinuation(today))return;
-  const attemptKey=today+":"+Math.floor(quotaClock/(15*60_000));
-  if(autoEuropeHistoryAttemptedSlot.current===attemptKey)return;
-  autoEuropeHistoryAttemptedSlot.current=attemptKey;
-  toast.info("Wznawiam historię EUROPA — poprzednio pobrano tylko część drużyn. Wykorzystuję zapisany cache, więc ponawiam wyłącznie brakujące zespoły.");
-  scan.mutate({scope:"europe",includeTeamHistory:true});
- },[
-  scanScope,analysisDayMode,apiKeySaved,europeHistoryEnabled,latestScanQuery.isSuccess,
-  latestScanQuery.isFetching,scan.isPending,scan.data?.history_sync?.complete,
-  quotaClock,today,
- ]);
+ // EUROPA history continuation is manual-only. Opening /mecze never calls API-Football.
+ // The next explicit button press reuses the saved browser cache and cursor.
+
 
  const startScan=()=>{
   // EUROPA keeps the existing API-Football quota stop. GLOBAL can switch to
@@ -1652,11 +1629,6 @@ async function importGlobalG3ManualCsv(){
     localApiKeySaved:hasLocalApiKey,
     apiFootballQuotaBlocked:Boolean(oddsContinuation.blockedReason),
    });
-   if(scanScope==="europe"&&analysisDayMode==="today"){
-    const refreshSlot=Math.floor(Date.now()/EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS);
-    const scanStatus=String(latestScanQuery.data?.europe_scan_today?.status??"").trim().toLowerCase();
-    autoEuropeScanAttemptedSlot.current=today+":"+refreshSlot+(scanStatus==="started"?":resume":":scan");
-   }
    if(independentGlobal&&oddsContinuation.blockedReason){
     toast.info("Limit API-Football jest zablokowany. GLOBAL użyje darmowego niezależnego źródła kursów PropLine; limit europejski pozostaje bez zmian.");
    }
@@ -1691,23 +1663,9 @@ async function importGlobalG3ManualCsv(){
    }
   }
  },[analysisDayMode,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,query.dataUpdatedAt,runAutomaticCouponGeneration]);
- useEffect(()=>{
-  if(analysisDayMode!=="today"||scanScope!=="europe"||!apiKeySaved||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
-  const due=shouldRunEuropeDailyScan(latestScanQuery.data,today,quotaClock);
-  if(!due)return;
-  const refreshSlot=Math.floor(quotaClock/EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS);
-  const scanStatus=String(latestScanQuery.data?.europe_scan_today?.status??"").trim().toLowerCase();
-  const attemptKey=today+":"+refreshSlot+(scanStatus==="started"?":resume":":scan");
-  if(autoEuropeScanAttemptedSlot.current===attemptKey)return;
-  autoEuropeScanAttemptedSlot.current=attemptKey;
-  const completedToday=scanStatus==="completed";
-  toast.info(completedToday
-   ?"Odświeżam aktywny skan EUROPA i kursy (limit: raz na 30 minut)."
-   :scanStatus==="started"
-    ?"Wznawiam nieukończony skan EUROPA po upływie blokady."
-    :"Automatycznie uruchamiam dzienny skan europejskich lig.");
-  scan.mutate({scope:"europe",includeTeamHistory:europeHistoryEnabled&&apiKeySaved});
- },[analysisDayMode,scanScope,apiKeySaved,europeHistoryEnabled,latestScanQuery.data,latestScanQuery.isSuccess,latestScanQuery.isFetching,scan.isPending,today,quotaClock]);
+ // No automatic EUROPA scan on page entry, refresh or timer ticks.
+ // Provider quota is spent only after the user explicitly presses the scan button.
+
  useEffect(()=>{
   if(scanScope!=="global"||!latestScanQuery.isSuccess||latestScanQuery.isFetching||scan.isPending)return;
   const independentGlobal=shouldUseIndependentGlobalOdds({
@@ -1841,7 +1799,7 @@ async function importGlobalG3ManualCsv(){
  )?rawScanResult:undefined;
  return <div>
   <PageHeader eyebrow={scanScope==="global"?"GLOBAL · terminarz poza Europą · kursy i kupony":analysisDayMode==="tomorrow"?"EUROPA JUTRO · prognozy przedmeczowe":"EUROPA · terminarz · kursy · model Poisson · Europe/Brussels"} title="Mecze i prognozy"
-   description={scanScope==="global"?"GLOBAL: ligi krajowe poziomu 1–2 oraz wybrane puchary i rozgrywki klubowe seniorów mężczyzn poza zakresem EUROPA (Europa geograficzna i kraje UEFA). Europę obsługuje wyłącznie osobny tryb EUROPA. Prognozy, kursy i rozliczenia GLOBAL są odrębne. Przy każdym rynku pokazujemy świeży kurs dla dokładnej selekcji i EV. Generator kuponów zostaje zamknięty do zaliczenia G3, G4 i G6.":analysisDayMode==="tomorrow"?"Osobna analiza europejskich lig na "+selectedScanDate+". Terminarz, prognozy i świeże kursy zapisujemy pod datą jutrzejszą; nie mieszamy ich z dzisiejszym skanem ani kuponami.":"Codziennie pobieramy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Pokazujemy każdy mecz; brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
+   description={scanScope==="global"?"GLOBAL: ligi krajowe poziomu 1–2 oraz wybrane puchary i rozgrywki klubowe seniorów mężczyzn poza zakresem EUROPA (Europa geograficzna i kraje UEFA). Europę obsługuje wyłącznie osobny tryb EUROPA. Prognozy, kursy i rozliczenia GLOBAL są odrębne. Przy każdym rynku pokazujemy świeży kurs dla dokładnej selekcji i EV. Generator kuponów zostaje zamknięty do zaliczenia G3, G4 i G6.":analysisDayMode==="tomorrow"?"Osobna analiza europejskich lig na "+selectedScanDate+". Terminarz, prognozy i świeże kursy zapisujemy pod datą jutrzejszą; nie mieszamy ich z dzisiejszym skanem ani kuponami.":"Codziennie pokazujemy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Samo wejście do zakładki nie uruchamia analizy ani zapytań API-Football — skan i uzupełnianie historii startują wyłącznie po ręcznym naciśnięciu przycisku. Brak historii lub kursu blokuje zatwierdzenie, nie widoczność. Pierwszy potwierdzony kurs zostaje zablokowany."}
    actions={<div className="flex flex-col items-end gap-1">
     <div className="flex gap-1">
      <Button size="sm" variant={scanScope==="europe"?"default":"outline"} onClick={()=>{setScanScope("europe");setAnalysisDayMode("today");setGlobalHistoryEnabled(false);}} disabled={scan.isPending}>Europa</Button>
