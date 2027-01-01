@@ -1842,7 +1842,7 @@ async function importGlobalG3ManualCsv(){
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
      <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Wspólne archiwum GLOBAL łączy wyniki tej samej drużyny w obrębie tego samego kraju, również z jej ligi i pucharów krajowych. Dla każdej drużyny pobiera do 99 ostatnich spotkań w jednym zapytaniu. Model GLOBAL wymaga co najmniej 10 wcześniejszych, zweryfikowanych wyników na każdą drużynę i pokrycia modelu co najmniej 55%; z dostępnej historii wykorzystuje maksymalnie 17 najnowszych. Rozgrywki kontynentalne pozostają ograniczone do dokładnego turnieju. Do 100 zapytań na skan, z rzeczywistym budżetem ograniczonym potwierdzonym dziennym i minutowym limitem API-Football. Tempo Pro/Ultra/Mega: maksymalnie 2 zapytania na sekundę. Cache: 12 godzin przy próbie co najmniej 10 wyników, 6 godzin przy krótszej próbce. Nie pobiera kursów ani nie tworzy kuponów.</span>
     </label>}
-    {scanScope==="europe"&&analysisDayMode==="today"&&<Button size="sm" variant="outline" onClick={()=>scanPreflight.mutate()} disabled={scanPreflight.isPending||scan.isPending}>
+    {scanScope==="europe"&&<Button block variant="outline" onClick={()=>scanPreflight.mutate()} disabled={scanPreflight.isPending||scan.isPending}>
       <Database className={scanPreflight.isPending?"animate-pulse":""}/>
       {scanPreflight.isPending?"Sprawdzam D1…":"Sprawdź D1 · bez skanu"}
      </Button>}
