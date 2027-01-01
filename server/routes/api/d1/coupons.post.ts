@@ -845,7 +845,7 @@ export default defineHandler(async (event) => {
           ok: false,
           error: "MAIN_ODDS_BELOW_MINIMUM",
           prediction_id: predictionId,
-          message: "Każdy kupon MAIN wymaga świeżego, potwierdzonego kursu co najmniej 1,40. Wybierz kolejny typ bez obniżania progu.",
+          message: "Każdy kupon MAIN wymaga potwierdzonego kursu przedmeczowego co najmniej 1,40. Wybierz kolejny typ bez obniżania progu.",
         }, 409);
       }
       if (!hasMinimumCouponExpectedValue({ ...probabilityForDecision, odds: currentQuote.odds } as never, minimumExpectedValue)) {
@@ -854,8 +854,8 @@ export default defineHandler(async (event) => {
           error: "EXPECTED_VALUE_TOO_LOW",
           prediction_id: predictionId,
           message: minimumExpectedValue >= 0.05
-            ? "Każda noga JACKPOT/TADZIA wymaga EV co najmniej +5% na świeżym kursie."
-            : "Aktualny kurs nie zapewnia minimalnej wartości oczekiwanej +3%.",
+            ? "Każda noga JACKPOT/TADZIA wymaga EV co najmniej +5% przy zapisanym, potwierdzonym kursie przedmeczowym."
+            : "Zapisany, potwierdzony kurs przedmeczowy nie zapewnia minimalnej wartości oczekiwanej +3%.",
         }, 409);
       }
       currentQuoteByPredictionId.set(predictionId, currentQuote);
@@ -901,7 +901,7 @@ export default defineHandler(async (event) => {
         return jsonResponse({
           ok: false,
           error: "JACKPOT_ODDS_TOO_LOW",
-          message: "Trzy nogi JACKPOT PRIME nie osiągają AKO 2,80 na świeżych kursach. Kupon zostaje pominięty; nie dodajemy kolejnego meczu.",
+          message: "Trzy nogi JACKPOT PRIME nie osiągają AKO 2,80 na zapisanych, potwierdzonych kursach przedmeczowych. Kupon pominięty; nie dodajemy kolejnego meczu.",
         }, 409);
       }
       if (!outcomeOnly && input.options.couponType === "JACKPOT" && odds != null && odds > 3.0) {
