@@ -79,16 +79,30 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
       .toBe("2026-12-31T12:05:00.000Z");
   });
 
-  it("retries a stable missing full-time 1X2 catalogue no more than once per day", () => {
-    const state = {
+  it("retries a stable missing full-time 1X2 catalogue no more than once per day after the new selector has been tried", () => {
+    const previousVersionState = {
       status: "blocked",
       reason: "ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE",
       updated_at: "2027-01-01T01:00:00.000Z",
+    };
+    // A block written by the old selector must not suppress the first attempt after deployment.
+    expect(getGlobalG3MarketCatalogueRetryAt(
+      previousVersionState,
+      Date.parse("2027-01-01T01:05:00.000Z"),
+    )).toBeNull();
+
+    const state = {
+      ...previousVersionState,
+      market_catalogue_version: "zero-handicap-fulltime-1x2-v1",
     };
     expect(getGlobalG3MarketCatalogueRetryAt(state, Date.parse("2027-01-02T00:59:59.999Z")))
       .toBe("2027-01-02T01:00:00.000Z");
     expect(getGlobalG3MarketCatalogueRetryAt(state, Date.parse("2027-01-02T01:00:00.000Z")))
       .toBeNull();
+    expect(getGlobalG3MarketCatalogueRetryAt({
+      ...state,
+      market_catalogue_version: "older-selector",
+    }, Date.parse("2027-01-01T01:05:00.000Z"))).toBeNull();
     expect(getGlobalG3MarketCatalogueRetryAt({
       ...state,
       reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
