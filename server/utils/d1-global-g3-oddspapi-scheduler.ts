@@ -98,9 +98,9 @@ export function getGlobalG3ScheduledRetryAt(
   return null;
 }
 
-const GLOBAL_G3_MARKET_CATALOGUE_RETRY_DELAY_MS = 10 * 60 * 1000;
+const GLOBAL_G3_MARKET_CATALOGUE_RETRY_DELAY_MS = 24 * 60 * 60 * 1000;
 
-/** A stable market-catalogue mismatch must not spend a quota request every five-minute Cron slot. */
+/** A stable market-catalogue mismatch is retried at most daily to protect the provider's monthly free quota. */
 export function getGlobalG3MarketCatalogueRetryAt(
   state: Record<string, unknown> | null,
   now = Date.now(),
