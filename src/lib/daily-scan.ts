@@ -57,6 +57,21 @@ export const EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
 export const EUROPE_DAILY_SCAN_STALE_STARTED_MS = 10 * 60 * 1000;
 
 /**
+ * Keep the page clock running whenever an active scan can become due without
+ * another user interaction. EUROPA today needs this for its 10-minute stale-run
+ * lease and 30-minute refresh; GLOBAL keeps its existing active-page cadence.
+ */
+export function shouldKeepDailyScanClockActive(input: {
+  scope: MoneyballMatchScope;
+  dayMode: "today" | "tomorrow";
+  oddsContinuationPending: boolean;
+}): boolean {
+  return input.oddsContinuationPending ||
+    input.scope === "global" ||
+    (input.scope === "europe" && input.dayMode === "today");
+}
+
+/**
  * Run the initial full EUROPA scan when today's record is absent/legacy, then
  * refresh the active browser view at the same conservative three-hour cadence
  * as GLOBAL. Stuck "started" runs can be resumed after a ten-minute lease.
