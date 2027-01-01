@@ -12,6 +12,7 @@ import {
   type D1CouponLedgerAggregate,
 } from "../../../utils/d1-coupon-page";
 import { D1_QUERY_CHUNK_SIZE } from "../../../utils/d1-query-chunk";
+import { buildD1CouponLedgerQueries } from "../../../utils/d1-coupon-ledger";
 import { buildD1CouponPredictionMatchQueries } from "../../../utils/d1-coupon-predictions";
 import { classifyD1ApiFootballCooldownReadError } from "../../../utils/d1-api-football-circuit-breaker";
 import { withD1PreflightReadRetry } from "../../../utils/d1-preflight-read-retry";
@@ -40,6 +41,26 @@ async function atStage<T>(stage: string, operation: Promise<T>): Promise<T> {
 }
 
 
+async function atStageRead<T>(stage: string, operation: () => Promise<T>): Promise<T> {
+  return atStage(stage, withD1PreflightReadRetry(operation));
+}
+
+async function readCouponLedger(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  couponIds: string[],
+): Promise<D1CouponLedgerAggregate[]> {
+  const output: D1CouponLedgerAggregate[] = [];
+  const queries = buildD1CouponLedgerQueries(ownerId, couponIds);
+  for (const query of queries) {
+    const page = await withD1PreflightReadRetry(() =>
+      db.prepare(query.sql).bind(...query.bindings).all<D1CouponLedgerAggregate>(),
+    );
+    output.push(...(page.results ?? []));
+  }
+  return output;
+}
+
 async function selectByIds(
   db: D1DatabaseBinding,
   table: "matches" | "predictions" | "match_results",
@@ -52,10 +73,10 @@ async function selectByIds(
   for (let offset = 0; offset < uniqueIds.length; offset += QUERY_CHUNK) {
     const chunk = uniqueIds.slice(offset, offset + QUERY_CHUNK);
     const placeholders = chunk.map(() => "?").join(",");
-    const result = await db.prepare(
+    const result = await withD1PreflightReadRetry(() => db.prepare(
       "SELECT * FROM " + table +
         " WHERE owner_id = ? AND " + idColumn + " IN (" + placeholders + ")",
-    ).bind(ownerId, ...chunk).all<Record<string, unknown>>();
+    ).bind(ownerId, ...chunk).all<Record<string, unknown>>());
     rows.push(...(result.results ?? []));
   }
   return rows;
@@ -69,9 +90,9 @@ async function selectPredictionsForMatches(
   const rows: Record<string, unknown>[] = [];
   const queries = buildD1CouponPredictionMatchQueries(ownerId, matchIds);
   for (const query of queries) {
-    const page = await db.prepare(query.sql)
+    const page = await withD1PreflightReadRetry(() => db.prepare(query.sql)
       .bind(...query.bindings)
-      .all<Record<string, unknown>>();
+      .all<Record<string, unknown>>());
     rows.push(...(page.results ?? []));
   }
   return rows;
@@ -106,32 +127,43 @@ export default defineHandler(async (event) => {
     }
 
     const nowIso = new Date().toISOString();
-    const [matchesResult, couponsResult, legsResult, couponLedgerResult, proposalsResult] = await Promise.all([
-      atStage("load_today_and_tomorrow_matches", db.prepare(
+
+    // These reads share the same operational D1 database. Serialize them to
+    // avoid a burst of simultaneous scans immediately after the daily scan.
+    const matchesResult = await atStageRead(
+      "load_today_and_tomorrow_matches",
+      () => db.prepare(
         "SELECT * FROM matches WHERE owner_id = ? AND " +
           "((kickoff_at >= ? AND kickoff_at < ?) OR (kickoff_at IS NULL AND kickoff_date BETWEEN ? AND ?)) " +
           "ORDER BY COALESCE(kickoff_at, kickoff_date) ASC, id ASC",
-      ).bind(user.id, from, to, day, tomorrow).all<Record<string, unknown>>()),
-      atStage("load_coupons", db.prepare(
+      ).bind(user.id, from, to, day, tomorrow).all<Record<string, unknown>>(),
+    );
+    const couponsResult = await atStageRead(
+      "load_coupons",
+      () => db.prepare(
         "SELECT * FROM coupons WHERE owner_id = ? ORDER BY created_at DESC",
-      ).bind(user.id).all<Record<string, unknown>>()),
-      atStage("load_coupon_legs", db.prepare(
+      ).bind(user.id).all<Record<string, unknown>>(),
+    );
+    const legsResult = await atStageRead(
+      "load_coupon_legs",
+      () => db.prepare(
         "SELECT * FROM coupon_legs WHERE owner_id = ? ORDER BY created_at ASC, leg_number ASC",
-      ).bind(user.id).all<Record<string, unknown>>()),
-      atStage("load_coupon_ledger", db.prepare(
-        "SELECT coupon_id, " +
-          "SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN amount ELSE 0 END) AS recorded_return, " +
-          "SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'return' THEN 1 ELSE 0 END) AS return_transaction_count, " +
-          "SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'stake' THEN amount ELSE 0 END) AS recorded_stake, " +
-          "SUM(CASE WHEN lower(COALESCE(transaction_type, '')) = 'stake' THEN 1 ELSE 0 END) AS stake_transaction_count " +
-          "FROM bankroll_transactions WHERE owner_id = ? AND coupon_id IS NOT NULL " +
-          "AND lower(COALESCE(transaction_type, '')) IN ('stake','return') GROUP BY coupon_id",
-      ).bind(user.id).all<D1CouponLedgerAggregate>()),
-      atStage("load_waiting_coupon_proposals", db.prepare(
+      ).bind(user.id).all<Record<string, unknown>>(),
+    );
+    const couponIds = (couponsResult.results ?? [])
+      .map(row => String(row["id"] ?? ""))
+      .filter(Boolean);
+    const couponLedgerRows = await atStage(
+      "load_coupon_ledger",
+      readCouponLedger(db, user.id, couponIds),
+    );
+    const proposalsResult = await atStageRead(
+      "load_waiting_coupon_proposals",
+      () => db.prepare(
         "SELECT * FROM coupon_proposals WHERE owner_id=? AND target_date IN (?,?) " +
           "AND status='WAITING_FOR_ODDS' AND expires_at>? ORDER BY target_date ASC,created_at DESC",
-      ).bind(user.id, day, tomorrow, nowIso).all<Record<string, unknown>>()),
-    ]);
+      ).bind(user.id, day, tomorrow, nowIso).all<Record<string, unknown>>(),
+    );
 
     // The coupon generator needs both today's and tomorrow's fixtures so it can
     // validate either target date. The Matches page keeps its own date-scoped read.
@@ -150,7 +182,7 @@ export default defineHandler(async (event) => {
     const todayMatchIds = todayMatches.map((row) => String(row["id"]));
     const coupons = attachD1CouponLedgerAggregates(
       couponsResult.results ?? [],
-      couponLedgerResult.results ?? [],
+      couponLedgerRows,
     );
     const legs = legsResult.results ?? [];
     const linkedPredictionIds = legs.map((leg) => String(leg["prediction_id"] ?? "")).filter(Boolean);
@@ -192,14 +224,18 @@ export default defineHandler(async (event) => {
       ...[...allPredictionRows.values()].map((row) => String(row["match_id"] ?? "")),
     ].filter(Boolean))];
 
-    const [historicalMatches, results] = await Promise.all([
-      atStage("load_historical_matches", selectByIds(db, "matches", "id", user.id, allMatchIds)),
-      atStage("load_match_results", selectByIds(db, "match_results", "match_id", user.id, allMatchIds)),
-    ]);
+    const historicalMatches = await atStage(
+      "load_historical_matches",
+      selectByIds(db, "matches", "id", user.id, allMatchIds),
+    );
+    const results = await atStage(
+      "load_match_results",
+      selectByIds(db, "match_results", "match_id", user.id, allMatchIds),
+    );
     const proposalRows = proposalsResult.results ?? [];
     const proposalIds = proposalRows.map(row => String(row["id"] ?? "")).filter(Boolean);
     const proposalLegRows = proposalIds.length
-      ? await atStage("load_waiting_coupon_proposal_legs", db.prepare(
+      ? await atStageRead("load_waiting_coupon_proposal_legs", () => db.prepare(
           "SELECT * FROM coupon_proposal_legs WHERE owner_id=? AND proposal_id IN (" +
             proposalIds.map(() => "?").join(",") + ") ORDER BY proposal_id ASC,leg_number ASC",
         ).bind(user.id, ...proposalIds).all<Record<string, unknown>>())
