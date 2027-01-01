@@ -4,7 +4,7 @@ import {
   getD1Environment,
   jsonResponse,
   sha256,
-} from "../../../../../utils/d1-auth";
+} from "../../../../utils/d1-auth";
 
 const SHARE_DATASET_PREFIX = "assistant_share_v1:";
 const PRIVATE_HEADERS = {
