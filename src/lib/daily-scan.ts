@@ -66,9 +66,10 @@ export function shouldKeepDailyScanClockActive(input: {
   dayMode: "today" | "tomorrow";
   oddsContinuationPending: boolean;
 }): boolean {
-  return input.oddsContinuationPending ||
-    input.scope === "global" ||
-    (input.scope === "europe" && input.dayMode === "today");
+  // EUROPA has no page-entry or timer-driven provider work. Its scan and
+  // history requests are exclusively user initiated; only GLOBAL keeps its
+  // existing active-page scheduling clock.
+  return input.oddsContinuationPending || input.scope === "global";
 }
 
 /**
