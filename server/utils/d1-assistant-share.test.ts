@@ -140,6 +140,6 @@ describe("EUROPA assistant share payload", () => {
     });
     expect((report["matches"] as unknown[])).toHaveLength(100);
     expect((report["predictions"] as unknown[])).toHaveLength(100);
-    expect((report["summary"] as Record<string, unknown>).truncated).toBe(true);
+    expect((report["summary"] as Record<string, unknown>)["truncated"]).toBe(true);
   });
 });
