@@ -82,7 +82,7 @@ describe("prediction quote presentation", () => {
     expect(view.decisionOdds).toBeNull();
     expect(view.evPercent).toBeNull();
     expect(view.potentialReturn).toBeNull();
-    expect(view.quoteLabel).toBe("Brak świeżego kursu");
+    expect(view.quoteLabel).toBe("Brak potwierdzonego kursu przedmeczowego");
     expect(view.badgeLabel).toBe("ANALIZA · BRAK KURSU");
     expect(view.warning).toContain("dokładnego rynku i selekcji");
   });
