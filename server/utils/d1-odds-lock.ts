@@ -211,6 +211,8 @@ export interface CurrentDecisionQuoteSnapshotOption {
   captured_at: string;
   provider_polled_at: string;
   price_timestamp: string;
+  source_quote_id?: string;
+  record_kind?: "BASELINE_CACHE" | "LIVE_OBSERVATION";
 }
 
 /** Store current scan evidence separately from the immutable first-confirmed odds lock. */
@@ -223,6 +225,8 @@ export function buildDecisionQuoteSnapshotCoverage(
 ): Record<string, unknown> {
   if (!quote) return {
     decision_quote_status: "NO_FRESH_QUOTE",
+    decision_quote_record_kind: null,
+    decision_quote_source_quote_id: null,
     decision_quote_decided_at: null,
     decision_quote_market: market,
     decision_quote_selection: selection,
@@ -239,7 +243,9 @@ export function buildDecisionQuoteSnapshotCoverage(
     decision_quote_suspended: null,
   };
   return {
-    decision_quote_status: "FRESH_CONFIRMED",
+    decision_quote_status: quote.record_kind ? "CONFIRMED_PREMATCH" : "FRESH_CONFIRMED",
+    decision_quote_record_kind: quote.record_kind ?? null,
+    decision_quote_source_quote_id: quote.source_quote_id ?? null,
     decision_quote_decided_at: decidedAt,
     decision_quote_market: market,
     decision_quote_selection: selection,
