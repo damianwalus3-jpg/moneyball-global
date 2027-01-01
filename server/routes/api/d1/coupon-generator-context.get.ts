@@ -51,7 +51,7 @@ async function readAtStage<T>(
   }
 }
 
-async function readMatchPredictions(
+async function readPredictions(
   db: D1DatabaseBinding,
   ownerId: string,
   matchIds: string[],
