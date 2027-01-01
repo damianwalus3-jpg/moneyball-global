@@ -18,6 +18,10 @@ export interface CouponCurrentOddsEvidence {
   provider: string;
   bookmaker: string;
   captured_at: string;
+  source_quote_id?: string | null;
+  observation_id?: string | null;
+  record_kind?: "BASELINE_CACHE" | "LIVE_OBSERVATION" | null;
+  quote_policy?: string | null;
 }
 
 /** Read the explicit quote snapshot saved with a coupon, not the prediction's historical quote. */
@@ -39,7 +43,19 @@ export function parseCouponCurrentOddsEvidence(notes: unknown): CouponCurrentOdd
       const capturedAt = String(row["captured_at"] ?? "").trim();
       if (!matchId || !Number.isFinite(odds) || odds <= 1 || !provider || !bookmaker ||
           !Number.isFinite(Date.parse(capturedAt))) return [];
-      return [{ match_id: matchId, odds, provider, bookmaker, captured_at: capturedAt }];
+      return [{
+        match_id: matchId,
+        odds,
+        provider,
+        bookmaker,
+        captured_at: capturedAt,
+        ...(typeof row["source_quote_id"] === "string" ? { source_quote_id: row["source_quote_id"] } : {}),
+        ...(typeof row["observation_id"] === "string" ? { observation_id: row["observation_id"] } : {}),
+        ...(row["record_kind"] === "BASELINE_CACHE" || row["record_kind"] === "LIVE_OBSERVATION"
+          ? { record_kind: row["record_kind"] }
+          : {}),
+        ...(typeof row["quote_policy"] === "string" ? { quote_policy: row["quote_policy"] } : {}),
+      }];
     });
   } catch {
     return [];
