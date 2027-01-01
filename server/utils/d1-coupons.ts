@@ -8,7 +8,8 @@ export interface MoneyballCouponCreateRequest {
     nameStartNumber: number;
     couponType: MoneyballNewCouponType;
     scanRunId?: string | null;
-    stake: number;
+    stake: 0 | 5;
+    outcomeOnly?: boolean;
     notes?: string | null;
     targetLegs: 1 | 3;
     scanScope: "europe" | "global";
@@ -129,9 +130,6 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   ) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
-  if (opts["stake"] !== 5) {
-    throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 € na kupon.");
-  }
 
   const namePrefix = typeof opts["namePrefix"] === "string" ? opts["namePrefix"].trim() : "";
   if (!namePrefix || namePrefix.length > 100) {
@@ -159,6 +157,19 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   const scanScope = scanScopeValue == null ? "europe" : scanScopeValue;
   if (scanScope !== "europe" && scanScope !== "global") {
     throw new Error("Nieprawidłowy zakres kuponu.");
+  }
+  const outcomeOnlyValue = opts["outcomeOnly"];
+  if (outcomeOnlyValue != null && typeof outcomeOnlyValue !== "boolean") {
+    throw new Error("Nieprawidłowy tryb kuponu statystycznego.");
+  }
+  const outcomeOnly = outcomeOnlyValue === true;
+  if (outcomeOnly && scanScope !== "europe") {
+    throw new Error("Kupony statystyczne bez stawki są dostępne wyłącznie w zakresie EUROPA.");
+  }
+  if (outcomeOnly ? opts["stake"] !== 0 : opts["stake"] !== 5) {
+    throw new Error(outcomeOnly
+      ? "Kupon statystyczny nie może mieć stawki finansowej."
+      : "Stała stawka MONEYBALL wynosi dokładnie 5,00 € na kupon.");
   }
   const targetDateValue = opts["targetDate"];
   let targetDate: string | undefined;
@@ -236,7 +247,8 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
       nameStartNumber,
       couponType: couponType as MoneyballNewCouponType,
       scanRunId,
-      stake: 5,
+      stake: outcomeOnly ? 0 : 5,
+      ...(outcomeOnly ? { outcomeOnly: true } : {}),
       notes,
       targetLegs,
       scanScope,
