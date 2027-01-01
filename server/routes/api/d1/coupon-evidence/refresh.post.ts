@@ -33,10 +33,9 @@ import {
 } from "../../../../utils/d1-odds-lock";
 import { classifyD1ScanMarketDecision } from "../../../../utils/d1-scan-market-diagnostics";
 import {
-  bookmakerPreferenceTier,
-  compareProviderQuotes,
+  compareProviderQuoteRecency,
   isFreshConfirmedProviderQuote,
-  selectProviderQuoteForMinimumExpectedValue,
+  selectLatestFreshProviderQuote,
   type ProviderOddsQuote,
 } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import {
@@ -233,7 +232,7 @@ async function readCurrentQuotes(
       pageOffset += rows.length;
     }
   }
-  for (const quotes of output.values()) quotes.sort(compareProviderQuotes);
+  for (const quotes of output.values()) quotes.sort(compareProviderQuoteRecency);
   return output;
 }
 
@@ -358,7 +357,7 @@ function buildRetryQuoteFields(
   probability: number,
 ) {
   const selected = matchingQuotes.length
-    ? selectProviderQuoteForMinimumExpectedValue(matchingQuotes, probability, 0.03, Date.parse(now)) as ProviderOddsRow | null
+    ? selectLatestFreshProviderQuote(matchingQuotes, Date.parse(now)) as ProviderOddsRow | null
     : null;
   const orderedOptions = matchingQuotes.map(quoteOption);
   const primary = selected ? quoteOption(selected) : null;
@@ -414,9 +413,7 @@ function buildPredictionCoverage(
     odds_status: "CONFIRMED",
     odds_source: String(firstQuote.provider),
     odds_bookmaker: String(firstQuote.bookmaker),
-    odds_bookmaker_preference: bookmakerPreferenceTier(firstQuote.bookmaker) === 0
-      ? "BWIN_PRIMARY" : bookmakerPreferenceTier(firstQuote.bookmaker) === 1
-        ? "BELGIAN_ALTERNATIVE" : "OTHER_BOOKMAKER_FALLBACK",
+    odds_bookmaker_selection_policy: "LATEST_FRESH_PREMATCH_ACROSS_BOOKMAKERS",
     odds_captured_at: String(firstQuote.captured_at),
     odds_provider_polled_at: String(firstQuote.provider_polled_at),
     odds_price_timestamp: String(firstQuote.price_timestamp),
@@ -614,9 +611,7 @@ export default defineHandler(async event => {
           String(quote.mapped_selection).toUpperCase() === pick.selection.toUpperCase(),
         );
         const selectedQuote = matchingQuotes.length
-          ? selectProviderQuoteForMinimumExpectedValue(
-              matchingQuotes, Number(pick.probability), 0.03, nowMs,
-            ) as ProviderOddsRow | null
+          ? selectLatestFreshProviderQuote(matchingQuotes, nowMs) as ProviderOddsRow | null
           : null;
         const firstQuote = selectedQuote;
         const existingCoverage = parseCoverage(target?.data_coverage);
