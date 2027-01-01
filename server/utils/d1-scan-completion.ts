@@ -42,7 +42,7 @@ export function readD1ScanCompletion(
     // Partial browser history must not block recovery-triggered generation.
     // The D1 coupon writer still rejects each candidate without sufficient
     // verified history, model coverage, calibrated probability, fresh odds or EV.
-    automaticCouponGenerationReady: !analysisOnly && status === "completed" && oddsComplete,
+    automaticCouponGenerationReady: !analysisOnly && status === "completed",
   };
 }
 
