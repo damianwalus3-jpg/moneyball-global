@@ -12,7 +12,7 @@ import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provi
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { hasEuropeanCouponHistory, MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../../../../src/lib/european-history-policy";
 import { EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, readD1EuropeanArchiveLeagueHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
-import { calculateEuropeanLiveEloSnapshot, resolveEuropeanLiveEloLeagueId } from "../../../../utils/d1-european-live-elo";
+import { calculateEuropeanLiveEloSnapshot, groupEuropeanLiveEloHistoryByLeague, resolveEuropeanLiveEloLeagueId } from "../../../../utils/d1-european-live-elo";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
 import { stableGlobalPrematchQuoteSnapshotId, stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import { isGlobalG3FinalSixHourPrematchSnapshot } from "../../../../utils/d1-global-prematch-snapshot";
@@ -1581,6 +1581,7 @@ export default defineHandler(async(event)=>{
     const europeanEloLeagueIdByMatch=new Map<string,number>();
     const europeanEloLeagueIdsSelectedForScan=new Set<number>();
     let europeanEloLeagueHistoryRows:HistoricalMatchRow[]=[];
+    let europeanEloLeagueHistoryRowsById=new Map<number,HistoricalMatchRow[]>();
     let europeanEloLeagueIdsQueried=0,europeanEloLeagueHistoryReadStatus="NOT_REQUESTED";
     let europeanEloLeagueHistoryReadError:string|null=null;
     if(scanScope==="europe"){
@@ -1614,6 +1615,7 @@ export default defineHandler(async(event)=>{
             EUROPEAN_ELO_SHADOW_MAX_FIXTURES_PER_LEAGUE,
           );
           europeanEloLeagueHistoryRows=eloArchive.rows;
+          europeanEloLeagueHistoryRowsById=groupEuropeanLiveEloHistoryByLeague(europeanEloLeagueHistoryRows);
           europeanEloLeagueHistoryReadStatus="READY";
         }catch(error){
           europeanEloLeagueHistoryReadStatus="D1_READ_FAILED";
@@ -1970,7 +1972,7 @@ export default defineHandler(async(event)=>{
             europeanEloSnapshot=calculateEuropeanLiveEloSnapshot({
               country:match.country,competition:match.competition,
               home_team:match.home_team,away_team:match.away_team,kickoff_at:match.kickoff_at,
-            },leagueId,europeanEloLeagueHistoryRows);
+            },leagueId,europeanEloLeagueHistoryRowsById.get(leagueId)??[]);
             if(europeanEloSnapshot){
               europeanEloShadowPicks=calculatePoissonPicks(home,away,{
                 recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS,
