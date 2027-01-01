@@ -354,7 +354,6 @@ function buildRetryQuoteFields(
   market: string,
   selection: string,
   now: string,
-  probability: number,
 ) {
   const selected = matchingQuotes.length
     ? selectLatestFreshProviderQuote(matchingQuotes, Date.parse(now)) as ProviderOddsRow | null
@@ -616,7 +615,7 @@ export default defineHandler(async event => {
         const firstQuote = selectedQuote;
         const existingCoverage = parseCoverage(target?.data_coverage);
         const retryQuote = buildRetryQuoteFields(
-          existingCoverage, matchingQuotes, pick.market, pick.selection, now, Number(pick.probability),
+          existingCoverage, matchingQuotes, pick.market, pick.selection, now,
         );
         if (retryQuote.selected) retryQuotesAvailable++;
 
