@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { brusselsDateKey, saveBrowserApiFootballKey } from "./api-football-browser";
+import type { BrowserOddsInput } from "./api-football-browser";
+import { loadPendingBrowserApiFootballScan, savePendingBrowserApiFootballScan } from "./api-football-scan-staging";
 import {
   createD1CouponBatch,
   cleanD1JackpotHistory,
@@ -26,6 +28,74 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+function createFakeIndexedDB(): IDBFactory {
+  const records = new Map<string, unknown>();
+  let storeCreated = false;
+  const database = {
+    objectStoreNames: { contains: (name: string) => storeCreated && name === "pending-scans" },
+    createObjectStore: () => { storeCreated = true; return {}; },
+    close: () => undefined,
+    transaction: () => {
+      const transaction: {
+        oncomplete: (() => void) | null;
+        onabort: (() => void) | null;
+        onerror: (() => void) | null;
+        objectStore: () => {
+          put: (value: { id: string }) => void;
+          get: (id: string) => { result?: unknown; onsuccess: (() => void) | null; onerror: (() => void) | null };
+          delete: (id: string) => void;
+        };
+      } = {
+        oncomplete: null,
+        onabort: null,
+        onerror: null,
+        objectStore: () => ({
+          put: value => {
+            records.set(value.id, value);
+            queueMicrotask(() => transaction.oncomplete?.());
+          },
+          get: id => {
+            const request = { result: undefined as unknown, onsuccess: null as (() => void) | null, onerror: null as (() => void) | null };
+            queueMicrotask(() => {
+              request.result = records.get(id);
+              request.onsuccess?.();
+              queueMicrotask(() => transaction.oncomplete?.());
+            });
+            return request;
+          },
+          delete: id => {
+            records.delete(id);
+            queueMicrotask(() => transaction.oncomplete?.());
+          },
+        }),
+      };
+      return transaction;
+    },
+  };
+  return {
+    open: () => {
+      const request: {
+        result: typeof database;
+        onupgradeneeded: (() => void) | null;
+        onsuccess: (() => void) | null;
+        onerror: (() => void) | null;
+        onblocked: (() => void) | null;
+      } = {
+        result: database,
+        onupgradeneeded: null,
+        onsuccess: null,
+        onerror: null,
+        onblocked: null,
+      };
+      queueMicrotask(() => {
+        if (!storeCreated) request.onupgradeneeded?.();
+        request.onsuccess?.();
+      });
+      return request;
+    },
+  } as unknown as IDBFactory;
+}
 
 describe("D1 read client", () => {
   it("requests coupon page data with same-origin credentials and returns the payload", async () => {
@@ -769,6 +839,82 @@ describe("independent GLOBAL scan quota isolation", () => {
   const ok = (payload: Record<string, unknown>) => new Response(JSON.stringify({ ok: true, ...payload }), {
     status: 200,
     headers: { "Content-Type": "application/json" },
+  });
+
+  it("replays the saved Europe provider payload without requesting API-Football again", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDB());
+    const date = brusselsDateKey();
+    const staged: BrowserOddsInput = {
+      api_football_source: "browser",
+      api_football_date: date,
+      api_football_scan_scope: "europe",
+      api_football_fixture_source: "api-football",
+      api_football_fixtures: [],
+      api_football_fixtures_total: 0,
+      api_football_fixtures_eligible: 0,
+      api_football_filter_diagnostics: {
+        reasons: {},
+        samples: [],
+        catalog_seasons: [],
+        catalog_cache_hits: 0,
+        stale_catalog_seasons: [],
+        catalog_pages_fetched: 0,
+        catalog_pages_total: 0,
+      },
+      api_football_odds: [],
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
+      api_football_odds_pages_fetched: 0,
+      api_football_odds_pages_total: 0,
+      api_football_odds_complete: false,
+    };
+    await savePendingBrowserApiFootballScan(staged);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
+      .mockResolvedValueOnce(ok({ scan: null }))
+      .mockResolvedValueOnce(ok({
+        ready: true,
+        authenticated: true,
+        session_status: "authenticated",
+        databases: {
+          main: { binding_present: true, query_ok: true },
+          predictions_a: { binding_present: true, query_ok: true },
+          predictions_b: { binding_present: true, query_ok: true },
+          odds: { binding_present: true, query_ok: true },
+        },
+        diagnostic_stage: "ready",
+        no_provider_calls: true,
+        no_writes: true,
+      }))
+      .mockResolvedValueOnce(ok({
+        scan_id: "scan-replayed",
+        date,
+        matches_found: 0,
+        predictions_created: 0,
+        approved: 0,
+        rejected: 0,
+        fresh_bookmaker_quotes: 0,
+        fresh_belgian_quotes: 0,
+        api_football_odds_imported: 0,
+        api_football_status: "empty",
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan("europe")).resolves.toMatchObject({
+      scan_id: "scan-replayed",
+      staged_payload_reused: true,
+    });
+    const urls = fetchMock.mock.calls.map(call => String(call[0]));
+    expect(urls).toEqual([
+      "/api/d1/api-football/cooldown",
+      expect.stringContaining("/api/d1/scan/latest?"),
+      "/api/d1/scan/preflight",
+      "/api/d1/scan/run",
+    ]);
+    const scanInit = fetchMock.mock.calls[3]?.[1] as RequestInit;
+    expect(JSON.parse(String(scanInit.body))).toEqual(staged);
+    await expect(loadPendingBrowserApiFootballScan(date, "europe")).resolves.toBeNull();
   });
 
   it("uses only the independent server fallback when the local API quota guard is active", async () => {
