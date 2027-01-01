@@ -23,6 +23,7 @@ import {
   hasMinimumMainSingleOdds,
   hasMinimumJackpotLegProbability,
   JACKPOT_MIN_EXPECTED_VALUE,
+  isCouponCandidateForFreshQuote,
   isEligibleCouponPredictionForFreshQuote,
   isEligibleEuropeanMatch,
   isFinishedStatus,
@@ -465,7 +466,7 @@ export default defineHandler(async (event) => {
         }, 409);
       }
     }
-    const currentQuoteByPredictionId = new Map<string, AcceptedCouponQuote>();
+    const currentQuoteByPredictionId = new Map<string, AcceptedCouponQuote | null>();
     const effectiveProbabilityByPredictionId = new Map<string, number>();
     const calibrationDecisionByPredictionId = new Map<string, CouponProbabilityDecision>();
     const usedMarketSelectionKeys = new Set<string>();
@@ -474,7 +475,11 @@ export default defineHandler(async (event) => {
       const match = matchById.get(prediction.match_id);
       const globalPrediction = isGlobalCouponPrediction(prediction);
       const eligiblePrediction = globalPrediction ? { ...prediction, verdict: "WYBRANY", rejection_reason: null } : prediction;
-      if (!isEligibleCouponPredictionForFreshQuote(eligiblePrediction as never, input.options.scanScope === "global")) {
+      const outcomeOnly = input.options.outcomeOnly === true;
+      if (outcomeOnly
+        ? input.options.scanScope !== "europe" ||
+          !isCouponCandidateForFreshQuote(prediction as never, match as never, nowMs)
+        : !isEligibleCouponPredictionForFreshQuote(eligiblePrediction as never, input.options.scanScope === "global")) {
         return jsonResponse({ ok: false, error: "PREDICTION_NOT_ELIGIBLE", prediction_id: predictionId }, 409);
       }
       const kickoffMs = match?.kickoff_at ? Date.parse(match.kickoff_at) : NaN;
@@ -541,6 +546,30 @@ export default defineHandler(async (event) => {
         ...prediction,
         probability: calibrationDecision.effective_probability,
       };
+
+      if (outcomeOnly) {
+        const fixtureKey = europeanFixtureKey(match as unknown as Match);
+        const marketSelectionKey = europeanFixtureMarketSelectionKey(
+          fixtureKey,
+          prediction.market,
+          prediction.selection,
+        );
+        if (usedMarketSelectionKeys.has(marketSelectionKey)) {
+          return jsonResponse({
+            ok: false,
+            error: "DUPLICATE_MARKET_PICK",
+            match_id: prediction.match_id,
+            prediction_id: prediction.id,
+            market: prediction.market,
+            selection: prediction.selection,
+          }, 409);
+        }
+        usedMarketSelectionKeys.add(marketSelectionKey);
+        currentQuoteByPredictionId.set(predictionId, null);
+        effectiveProbabilityByPredictionId.set(predictionId, calibrationDecision.effective_probability);
+        calibrationDecisionByPredictionId.set(predictionId, calibrationDecision);
+        continue;
+      }
 
       // Reuse the exact fresh quote snapshot used by the completed scan decision.
       // Do not query the provider-odds cache again or silently switch bookmaker/price
