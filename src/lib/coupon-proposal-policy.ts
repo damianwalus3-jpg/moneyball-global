@@ -11,9 +11,8 @@ export interface EuropeanCouponProposalCandidate {
 export interface EuropeanCouponProposalGroup {
   proposalType: EuropeanCouponProposalType;
   predictionIds: string[];
+
 }
-
-
 
 /** Retain only rows rejected for a missing fresh exact-market price.
  * A fresh quote with EV below +3% is a value failure, not a missing-odds case.
