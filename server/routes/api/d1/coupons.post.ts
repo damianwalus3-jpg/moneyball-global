@@ -276,7 +276,7 @@ export default defineHandler(async (event) => {
 
     if (input.options.couponType === "TADZIA") {
       const tadziaDayKey = targetDateKey;
-      const requiredRequestId = dailyCouponPackageRequestId(tadziaDayKey, "TADZIA", 0, input.options.scanScope);
+      const requiredRequestId = dailyCouponPackageRequestId(tadziaDayKey, "TADZIA", input.options.outcomeOnly === true ? 97 : 0, input.options.scanScope);
       if (input.request_id !== requiredRequestId) {
         return jsonResponse({ ok: false, error: "TADZIA_DAILY_IDEMPOTENCY_REQUIRED" }, 409);
       }
