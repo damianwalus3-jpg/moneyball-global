@@ -476,6 +476,7 @@ describe("browser-direct API-Football scan transport", () => {
   });
 
   it("fetches fixtures and odds in the browser, then sends provider data without sending the saved key", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDB());
     const key = "test-api-football-key-123456789012345";
     window.localStorage.setItem("moneyball.apiFootball.browserKey.v1", key);
     const scanDate = brusselsDateKey();
@@ -488,6 +489,21 @@ describe("browser-direct API-Football scan transport", () => {
       }), { status: 200, headers: { "content-type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         ok: true, scan: null,
+      }), { status: 200, headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true,
+        ready: true,
+        authenticated: true,
+        session_status: "authenticated",
+        databases: {
+          main: { binding_present: true, query_ok: true },
+          predictions_a: { binding_present: true, query_ok: true },
+          predictions_b: { binding_present: true, query_ok: true },
+          odds: { binding_present: true, query_ok: true },
+        },
+        diagnostic_stage: "ready",
+        no_provider_calls: true,
+        no_writes: true,
       }), { status: 200, headers: { "content-type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         errors: [],
@@ -537,25 +553,26 @@ describe("browser-direct API-Football scan transport", () => {
 
     const result = await runD1DailyScan("europe", false);
     expect(result.scan_id).toBe("scan-1");
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
     expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest?date=" + scanDate + "&scope=europe");
-    const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[2] as [string, RequestInit];
+    expect(fetchMock.mock.calls[2]?.[0]).toBe("/api/d1/scan/preflight");
+    const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[3] as [string, RequestInit];
     expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures?date=" + scanDate);
     expect(String(fixturesUrl)).not.toContain("from=");
     expect(String(fixturesUrl)).not.toContain("to=");
     expect(new Headers(fixturesInit.headers).get("x-apisports-key")).toBe(key);
-    const [catalogUrl, catalogInit] = fetchMock.mock.calls[3] as [string, RequestInit];
+    const [catalogUrl, catalogInit] = fetchMock.mock.calls[4] as [string, RequestInit];
     expect(String(catalogUrl)).toContain("v3.football.api-sports.io/leagues?season=" + scanSeason);
     expect(new Headers(catalogInit.headers).get("x-apisports-key")).toBe(key);
-    const [accountUrl, accountInit] = fetchMock.mock.calls[4] as [string, RequestInit];
+    const [accountUrl, accountInit] = fetchMock.mock.calls[5] as [string, RequestInit];
     expect(String(accountUrl)).toBe("https://v3.football.api-sports.io/status");
     expect(new Headers(accountInit.headers).get("x-apisports-key")).toBe(key);
-    const [oddsUrl, oddsInit] = fetchMock.mock.calls[5] as [string, RequestInit];
+    const [oddsUrl, oddsInit] = fetchMock.mock.calls[6] as [string, RequestInit];
     expect(String(oddsUrl)).toContain("v3.football.api-sports.io/odds");
     expect(String(oddsUrl)).not.toContain("bookmaker=");
     expect(new Headers(oddsInit.headers).get("x-apisports-key")).toBe(key);
-    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[6] as [string, RequestInit];
+    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[7] as [string, RequestInit];
     expect(moneyballUrl).toBe("/api/d1/scan/run");
     const body = String(moneyballInit.body);
     expect(body).toContain('"api_football_source":"browser"');
@@ -945,6 +962,7 @@ describe("independent GLOBAL scan quota isolation", () => {
   });
 
   it("lets a saved GLOBAL browser key try its own network during a Worker shared-IP cooldown", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDB());
     const key = "test-api-football-key-123456789012345";
     saveBrowserApiFootballKey(key);
     const scanDate = brusselsDateKey();
