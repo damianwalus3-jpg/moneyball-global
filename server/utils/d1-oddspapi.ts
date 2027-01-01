@@ -438,10 +438,14 @@ function normalizeOddsPapiMarketType(value: unknown): string {
 
 export function isOddsPapiStandardSoccerMarket(value: Record<string, unknown>): boolean {
   const marketType = normalizeOddsPapiMarketType(value["marketType"]);
+  const rawHandicap = value["handicap"];
+  const hasNoHandicap = rawHandicap == null || String(rawHandicap).trim() === "" ||
+    (Number.isFinite(Number(rawHandicap)) && Number(rawHandicap) === 0);
   return value["sportId"] === 10 &&
     value["playerProp"] === false &&
     String(value["period"] ?? "").trim().toLowerCase() === "fulltime" &&
-    ODDSPAPI_STANDARD_SOCCER_MARKET_TYPES.has(marketType);
+    ODDSPAPI_STANDARD_SOCCER_MARKET_TYPES.has(marketType) &&
+    (marketType === "totals" || hasNoHandicap);
 }
 
 export function mapOddsPapiSelection(
@@ -543,10 +547,27 @@ export function isOddsPapiStoredQuoteMappingValid(
     : "";
   if (!expectedType || type !== expectedType) return false;
 
+  const rawHandicap = marketRecord["handicap"];
+  const hasNoHandicap = rawHandicap == null || String(rawHandicap).trim() === "" ||
+    (Number.isFinite(Number(rawHandicap)) && Number(rawHandicap) === 0);
+  const validSelection = expectedType === "1x2"
+    ? ["1", "X", "2"].includes(normalizedSelection)
+    : expectedType === "doublechance"
+      ? ["1X", "X2", "12"].includes(normalizedSelection)
+      : expectedType === "bothteamsscore"
+        ? ["BTTS_YES", "BTTS_NO"].includes(normalizedSelection)
+        : /^(OVER|UNDER)_(1\.5|2\.5|3\.5)$/.test(normalizedSelection);
+  if (!validSelection || (expectedType !== "totals" && !hasNoHandicap)) return false;
+
   const outcome = raw["outcome"];
   const outcomeName = outcome && typeof outcome === "object" && !Array.isArray(outcome)
     ? (outcome as Record<string, unknown>)["outcomeName"] : null;
-  if (typeof outcomeName !== "string" || !outcomeName.trim()) return true;
+  if (typeof outcomeName !== "string" || !outcomeName.trim()) {
+    if (expectedType !== "totals") return true;
+    const line = Number(String(rawHandicap ?? "").trim().replace(",", "."));
+    const expectedLine = Number(normalizedSelection.split("_")[1]);
+    return Number.isFinite(line) && line === expectedLine;
+  }
   const remapped = mapOddsPapiSelection(marketRecord, outcomeName);
   return remapped?.market === normalizedMarket && remapped.selection === normalizedSelection;
 }

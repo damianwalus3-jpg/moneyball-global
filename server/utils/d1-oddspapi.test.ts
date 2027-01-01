@@ -148,6 +148,12 @@ describe("OddsPapi market catalogue scope", () => {
     expect(isOddsPapiStandardSoccerMarket({
       sportId: 10, playerProp: false, period: "1st_half", marketType: "totals",
     })).toBe(false);
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 10, playerProp: false, period: "fulltime", marketType: "1x2", handicap: 1.5,
+    })).toBe(false);
+    expect(isOddsPapiStandardSoccerMarket({
+      sportId: 10, playerProp: false, period: "fulltime", marketType: "1x2", handicap: 0,
+    })).toBe(true);
   });
 });
 
@@ -626,6 +632,11 @@ describe("OddsPapi multi-bookmaker odds adapter", () => {
     }
     expect(isOddsPapiStoredQuoteMappingValid("{broken", "GOALS", "OVER_1.5")).toBe(false);
     expect(isOddsPapiStoredQuoteMappingValid(null, "GOALS", "OVER_1.5")).toBe(false);
+    const noOutcome = (handicap: number) => JSON.stringify({
+      market: { sportId: 10, playerProp: false, marketType: "totals", period: "fulltime", handicap },
+    });
+    expect(isOddsPapiStoredQuoteMappingValid(noOutcome(1.5), "GOALS", "OVER_1.5")).toBe(true);
+    expect(isOddsPapiStoredQuoteMappingValid(noOutcome(2.5), "GOALS", "OVER_1.5")).toBe(false);
   });
 
   it("fails closed when the provider omits the match period", () => {
