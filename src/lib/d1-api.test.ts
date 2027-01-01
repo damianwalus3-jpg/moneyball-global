@@ -9,6 +9,7 @@ import {
   deleteD1BankrollTransaction,
   fetchD1CouponPageData,
   fetchD1LatestScanRun,
+  fetchD1ScanPreflight,
   fetchD1ResultsPage,
   importD1TableRows,
   importD1Scan,
@@ -119,6 +120,46 @@ describe("D1 read client", () => {
     expect(JSON.parse(String(init.body))).toEqual({
       confirmation: "DELETE_JACKPOT_HISTORY_AND_RESET_PRIME",
     });
+  });
+
+  it("runs a read-only authenticated D1 scan preflight without calling API-Football", async () => {
+    const payload = {
+      ok: true,
+      ready: false,
+      authenticated: true,
+      session_status: "authenticated",
+      databases: {
+        main: { binding_present: true, query_ok: true },
+        predictions_a: { binding_present: true, query_ok: true },
+        predictions_b: { binding_present: true, query_ok: true },
+        odds: { binding_present: true, query_ok: false, error_code: "D1_OVERLOADED", detail: "D1 DB is overloaded (7429)" },
+      },
+      diagnostic_stage: "database_ping",
+      diagnostic_code: "D1_OVERLOADED",
+      checked_at: "2027-01-01T09:30:00.000Z",
+      no_provider_calls: true,
+      no_writes: true,
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1ScanPreflight()).resolves.toMatchObject({
+      ready: false,
+      authenticated: true,
+      databases: { odds: { query_ok: false, error_code: "D1_OVERLOADED" } },
+      no_provider_calls: true,
+      no_writes: true,
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/d1/scan/preflight",
+      expect.objectContaining({ credentials: "same-origin", cache: "no-store" }),
+    );
   });
 
   it("shows which D1 endpoint had a browser-level network failure", async () => {

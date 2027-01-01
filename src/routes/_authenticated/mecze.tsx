@@ -9,7 +9,7 @@ import { EmptyState, PageHeader, PageLoader, StatCard } from "@/components/app/u
 import { fmtOdds, fmtPct } from "@/lib/format";
 import { getVerifiedD1MatchResult } from "@/lib/d1-match-result";
 import { d1LatestScanRunQuery, liveD1MatchPageQuery, europeanArchiveStatusQuery } from "@/lib/queries";
-import { runD1DailyScan, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1EuropeanOddsAudit, fetchD1EuropeanCouponBacktest, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, runD1GlobalG3OddsRelayHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1GlobalG3OddsRelayHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, saveD1CouponProposals, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, refreshD1EuropeanCouponEvidence, type D1EuropeanCouponEvidenceRefreshResult, type D1ScanResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
+import { runD1DailyScan, fetchD1ScanPreflight, fetchD1CouponPageData, fetchD1CouponMarketCalibrationProfiles, fetchD1EuropeanOddsAudit, fetchD1EuropeanCouponBacktest, fetchD1GlobalModelValidation, runD1GlobalG3HistoricalOddsImport, runD1GlobalG3ApiFootballOddsHistoryImport, runD1GlobalG3OddsRelayHistoryImport, importD1GlobalG3ManualArchiveCsv, type D1GlobalG3HistoricalOddsImportResponse, type D1GlobalG3ApiFootballOddsHistoryResponse, type D1GlobalG3OddsRelayHistoryResponse, type D1G3ManualArchiveImportResponse, createD1CouponBatch, saveD1CouponProposals, fetchD1GlobalGeneratorReadiness, startD1EuropeanArchive, runD1EuropeanArchiveBacktest, refreshD1EuropeanCouponEvidence, type D1EuropeanCouponEvidenceRefreshResult, type D1ScanResult, type D1ScanPreflightResult, type D1EuropeanArchiveBacktestResult, type D1CouponSelectionMetrics } from "@/lib/d1-api";
 import { calibrateCouponLegProbability, getCouponCandidateDecisionProbability, COUPON_MARKET_CALIBRATION_POLICY, type CouponProbabilityDecision } from "@/lib/coupon-market-calibration";
 import { calculateQuoteMetrics } from "@/lib/quote-metrics";
 import { prepareVigarchiveG3Import, readVigarchiveCsvFile, type VigarchiveBookmaker, type VigarchiveImportSummary } from "@/lib/vigarchive-odds-import";
@@ -1431,7 +1431,25 @@ async function importGlobalG3ManualCsv(){
  },[runAutomaticCouponGeneration,today]);
  const saveKey=()=>{try{saveBrowserApiFootballKey(apiKeyInput);setApiKeyInput(apiKeyInput.trim());setApiKeySaved(true);toast.success("Klucz zapisany tylko w tej przeglądarce.");}catch(e){toast.error(e instanceof Error?e.message:"Nie udało się zapisać klucza.");}};
  const removeKey=()=>{clearBrowserApiFootballKey();setApiKeyInput("");setApiKeySaved(false);toast.success("Lokalny klucz został usunięty.");};
- const scan=useMutation({
+ const scanPreflight=useMutation({
+   mutationFn:fetchD1ScanPreflight,
+   onSuccess:(result:D1ScanPreflightResult)=>{
+    if(result.ready){
+     toast.success("Diagnostyka D1: sesja i wszystkie cztery bazy są gotowe. API-Football nie było wywoływane.");
+     return;
+    }
+    const failed=Object.entries(result.databases).filter(([,item])=>!item.binding_present||!item.query_ok)
+     .map(([name,item])=>name+": "+(item.error_code??"brak odpowiedzi")+(item.detail?" ("+item.detail+")":""));
+    toast.error(
+     "Diagnostyka D1: sesja "+result.session_status+
+     (result.session_error_code?" · "+result.session_error_code:"")+
+     (failed.length?" · "+failed.join("; "):"")+
+     ". Nie uruchomiono skanu i nie wywołano API-Football.",
+    );
+   },
+   onError:(error:Error)=>toast.error("Nie udało się wykonać bezpiecznej diagnostyki D1: "+error.message),
+  });
+  const scan=useMutation({
   mutationFn:(args:{scope:"europe"|"global";includeTeamHistory:boolean;forceIndependentGlobal?:boolean;targetDate?:string})=>runD1DailyScan(args.scope,args.includeTeamHistory,args.forceIndependentGlobal??false,args.targetDate),
   onSuccess:(result:D1ScanResult)=>{
    if(!result.global_analysis_only&&!result.tomorrow_analysis_only&&result.history_sync){
@@ -1824,8 +1842,33 @@ async function importGlobalG3ManualCsv(){
      <input type="checkbox" className="mt-1 accent-primary" checked={globalHistoryEnabled} onChange={event=>setGlobalHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
      <span><strong>Uzupełnij brakującą historię z API-Football</strong><br/>Wspólne archiwum GLOBAL łączy wyniki tej samej drużyny w obrębie tego samego kraju, również z jej ligi i pucharów krajowych. Dla każdej drużyny pobiera do 99 ostatnich spotkań w jednym zapytaniu. Model GLOBAL wymaga co najmniej 10 wcześniejszych, zweryfikowanych wyników na każdą drużynę i pokrycia modelu co najmniej 55%; z dostępnej historii wykorzystuje maksymalnie 17 najnowszych. Rozgrywki kontynentalne pozostają ograniczone do dokładnego turnieju. Do 100 zapytań na skan, z rzeczywistym budżetem ograniczonym potwierdzonym dziennym i minutowym limitem API-Football. Tempo Pro/Ultra/Mega: maksymalnie 2 zapytania na sekundę. Cache: 12 godzin przy próbie co najmniej 10 wyników, 6 godzin przy krótszej próbce. Nie pobiera kursów ani nie tworzy kuponów.</span>
     </label>}
-    <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&oddsContinuation.blockedReason!==null)}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(oddsContinuation.blockedReason?"Uruchom GLOBAL z PropLine":oddsContinuation.pending?"Kontynuuj kursy GLOBAL":globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):analysisDayMode==="tomorrow"?(oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj kursy na jutro":"Analizuj mecze na jutro"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":europeHistoryEnabled?"Uruchom skan + historię":"Uruchom skan"}</Button>
-    {oddsContinuation.pending&&!(scanScope==="global"&&oddsContinuation.blockedReason)&&<span className="text-[11px] text-muted-foreground">{(scanScope==="global"?"GLOBAL · ":analysisDayMode==="tomorrow"?"EUROPA JUTRO · ":"EUROPA · ")+(oddsContinuation.blockedReason==="DAILY_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API":"następna strona kursów "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal)}</span>}
+    {scanScope==="europe"&&analysisDayMode==="today"&&<Button size="sm" variant="outline" onClick={()=>scanPreflight.mutate()} disabled={scanPreflight.isPending||scan.isPending}>
+      <Database className={scanPreflight.isPending?"animate-pulse":""}/>
+      {scanPreflight.isPending?"Sprawdzam D1…":"Sprawdź D1 · bez skanu"}
+     </Button>}
+     <Button onClick={startScan} disabled={scan.isPending||(scanScope==="europe"&&oddsContinuation.blockedReason!==null)}><ScanLine className={scan.isPending?"animate-pulse":""}/>{scan.isPending?"Analizuję…":scanScope==="global"?(oddsContinuation.blockedReason?"Uruchom GLOBAL z PropLine":oddsContinuation.pending?"Kontynuuj kursy GLOBAL":globalHistoryEnabled&&apiKeySaved?"Uruchom GLOBAL + historię":"Uruchom GLOBAL"):analysisDayMode==="tomorrow"?(oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj kursy na jutro":"Analizuj mecze na jutro"):oddsContinuation.blockedReason==="DAILY_LIMIT"?"Limit dzienny — kursy wstrzymane":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"Limit minutowy — odczekaj":oddsContinuation.pending?"Kontynuuj pobieranie kursów":europeHistoryEnabled?"Uruchom skan + historię":"Uruchom skan"}</Button>
+    {scanPreflight.data&&scanScope==="europe"&&<div className="w-full rounded-lg border border-border p-2 text-left text-xs leading-5" aria-live="polite">
+      <div className="font-semibold">{scanPreflight.data.ready?"D1 gotowe":"Diagnostyka D1 · "+scanPreflight.data.diagnostic_stage}</div>
+      <div>Sesja: {scanPreflight.data.session_status}</div>
+      <div className="grid grid-cols-2 gap-x-3">
+       {([
+        ["main","Główna baza"],
+        ["predictions_a","Prognozy A"],
+        ["predictions_b","Prognozy B"],
+        ["odds","Kursy"],
+       ] as const).map(([key,label])=>{
+        const item=scanPreflight.data!.databases[key];
+        return <div key={key} className={item.binding_present&&item.query_ok?"text-emerald-500":"text-destructive"}>
+         {label}: {item.binding_present&&item.query_ok?"OK":item.error_code??"brak odpowiedzi"}
+        </div>;
+       })}
+      </div>
+      <div className="text-muted-foreground">API-Football: nie wywołano · zapisów: 0 · {scanPreflight.data.checked_at}</div>
+     </div>}
+     {scanPreflight.error&&scanScope==="europe"&&<div className="w-full rounded-lg border border-destructive/40 p-2 text-left text-xs text-destructive" role="alert">
+      Diagnostyka D1: {scanPreflight.error.message}
+     </div>}
+     {oddsContinuation.pending&&!(scanScope==="global"&&oddsContinuation.blockedReason)&&<span className="text-[11px] text-muted-foreground">{(scanScope==="global"?"GLOBAL · ":analysisDayMode==="tomorrow"?"EUROPA JUTRO · ":"EUROPA · ")+(oddsContinuation.blockedReason==="DAILY_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · limit dzienny wyczerpany":oddsContinuation.blockedReason==="MINUTE_LIMIT"?"zapisano stronę "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal+" · krótka przerwa API":"następna strona kursów "+oddsContinuation.nextPage+"/"+oddsContinuation.pagesTotal)}</span>}
    </div>}/>
   {scanScope==="europe"&&<section className="surface-card mb-4 flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4" aria-label="Wybór dnia analizy">
    <div className="min-w-0">

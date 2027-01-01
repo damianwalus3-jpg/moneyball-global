@@ -190,6 +190,38 @@ export interface D1HealthSyncRun {
   provider_errors?: string | null;
   summary?: string | null;
 }
+export interface D1ScanPreflightShardResult {
+  binding_present: boolean;
+  query_ok: boolean;
+  error_code?: string;
+  detail?: string;
+}
+
+export interface D1ScanPreflightResult {
+  ok: true;
+  ready: boolean;
+  authenticated: boolean;
+  session_status: "authenticated" | "unauthenticated" | "unavailable" | "binding_missing" | "worker_environment_unavailable";
+  session_error_code?: string | null;
+  session_detail?: string | null;
+  databases: {
+    main: D1ScanPreflightShardResult;
+    predictions_a: D1ScanPreflightShardResult;
+    predictions_b: D1ScanPreflightShardResult;
+    odds: D1ScanPreflightShardResult;
+  };
+  diagnostic_stage: string;
+  diagnostic_code?: string | null;
+  checked_at: string;
+  no_provider_calls: true;
+  no_writes: true;
+  [key: string]: unknown;
+}
+
+export async function fetchD1ScanPreflight(): Promise<D1ScanPreflightResult> {
+  return d1Request<D1ScanPreflightResult>("/api/d1/scan/preflight");
+}
+
 export interface D1HealthResponse {
   ok: boolean;
   backend: string;
