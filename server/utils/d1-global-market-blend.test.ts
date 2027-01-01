@@ -101,12 +101,12 @@ describe("GLOBAL G3 production 1X2 market blend", () => {
     expect(applyGlobalG3MarketBlend(picks(), buildMarketConsensusSnapshots(oneBook, now), kickoff, now)
       .evidence.reason).toBe("INCOMPLETE_OR_DUPLICATE_1X2_SNAPSHOTS");
 
-    const mismatchedBook = [
-      ...completeQuotes.filter(row => row.bookmaker === "Bwin"),
-      ...completeQuotes.filter(row => row.bookmaker === "Unibet" && row.mapped_selection !== "X"),
-      quote("Ladbrokes", "X", 3.25),
-    ];
-    expect(applyGlobalG3MarketBlend(picks(), buildMarketConsensusSnapshots(mismatchedBook, now), kickoff, now)
+    const mismatchedBookSet = buildMarketConsensusSnapshots(completeQuotes, now).map(snapshot =>
+      snapshot.market === "1X2" && snapshot.selection === "X"
+        ? { ...snapshot, bookmaker_keys: ["bwin", "ladbrokes"] }
+        : snapshot
+    );
+    expect(applyGlobalG3MarketBlend(picks(), mismatchedBookSet, kickoff, now)
       .evidence.reason).toBe("BOOKMAKER_SET_MISMATCH");
 
     const missingOutcome = completeQuotes.filter(row => row.mapped_selection !== "2");
