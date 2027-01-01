@@ -3053,6 +3053,7 @@ async function importGlobalG3ManualCsv(){
          selection:p["selection"],
          dataCoverage:cov,
          verdict:p["verdict"],
+         kickoffAt:match?.["kickoff_at"]??null,
         });
         const decisionOdds=quotePresentation.decisionOdds;
         const ev=quotePresentation.evPercent;
