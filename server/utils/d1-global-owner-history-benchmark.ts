@@ -2058,8 +2058,11 @@ export interface GlobalOwnerG3RecencyParameterShadowReport {
   development: GlobalOwnerG3Metrics;
   validation: GlobalOwnerG3Metrics;
   untouched_holdout: GlobalOwnerG3Metrics;
+  validation_baseline: GlobalOwnerG3Metrics;
   validation_market: GlobalOwnerG3Metrics;
+  untouched_holdout_baseline: GlobalOwnerG3Metrics;
   untouched_holdout_market: GlobalOwnerG3Metrics;
+  selected_candidate_meets_unchanged_model_and_market_rules: boolean;
   holdout_used_for_selection: false;
   validation_used_for_selection: false;
   applied_to_live_scan: false;
@@ -2250,6 +2253,32 @@ export function buildGlobalOwnerG3MarketBlendShadowReport(
   const selectedDevelopmentRows = selected?.rows ?? developmentMarketRows;
   const selectedValidationRows = apply(validationRows);
   const selectedHoldoutRows = apply(holdoutRows);
+  const validationModel = calculateMetrics(selectedValidationRows, "model");
+  const validationBaseline = calculateMetrics(validationMarketRows, "baseline");
+  const validationMarket = calculateMetrics(validationMarketRows, "market");
+  const holdoutModel = calculateMetrics(selectedHoldoutRows, "model");
+  const holdoutBaseline = calculateMetrics(holdoutMarketRows, "baseline");
+  const holdoutMarket = calculateMetrics(holdoutMarketRows, "market");
+  const withinUnchangedTolerance = (
+    candidate: GlobalOwnerG3Metrics,
+    comparator: GlobalOwnerG3Metrics,
+  ): boolean => Boolean(
+    candidate.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    candidate.sample === comparator.sample &&
+    candidate.brier_score != null && comparator.brier_score != null &&
+    candidate.log_loss != null && comparator.log_loss != null &&
+    candidate.top_label_ece != null && comparator.top_label_ece != null &&
+    candidate.brier_score <= comparator.brier_score + 0.01 &&
+    candidate.log_loss <= comparator.log_loss + 0.02 &&
+    candidate.top_label_ece <= comparator.top_label_ece + 0.03
+  );
+  const selectedCandidateMeetsRules = Boolean(
+    selected &&
+    withinUnchangedTolerance(validationModel, validationBaseline) &&
+    withinUnchangedTolerance(validationModel, validationMarket) &&
+    withinUnchangedTolerance(holdoutModel, holdoutBaseline) &&
+    withinUnchangedTolerance(holdoutModel, holdoutMarket)
+  );
   return {
     status: selected ? "COMPLETE" : "INSUFFICIENT_DEVELOPMENT_MARKET_QUOTES",
     selection_method: "MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS",
@@ -2264,10 +2293,13 @@ export function buildGlobalOwnerG3MarketBlendShadowReport(
       development_top_label_ece: candidate.metrics.top_label_ece,
     })),
     development: calculateMetrics(selectedDevelopmentRows, "model"),
-    validation: calculateMetrics(selectedValidationRows, "model"),
-    untouched_holdout: calculateMetrics(selectedHoldoutRows, "model"),
-    validation_market: calculateMetrics(validationMarketRows, "market"),
-    untouched_holdout_market: calculateMetrics(holdoutMarketRows, "market"),
+    validation: validationModel,
+    untouched_holdout: holdoutModel,
+    validation_baseline: validationBaseline,
+    validation_market: validationMarket,
+    untouched_holdout_baseline: holdoutBaseline,
+    untouched_holdout_market: holdoutMarket,
+    selected_candidate_meets_unchanged_model_and_market_rules: selectedCandidateMeetsRules,
     holdout_used_for_selection: false,
     validation_used_for_selection: false,
     applied_to_live_scan: false,
