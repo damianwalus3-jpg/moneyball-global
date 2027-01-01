@@ -1,8 +1,10 @@
 import { defineHandler } from "nitro";
-import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
+import { getD1Environment, getSessionUser, jsonResponse, validOrigin } from "../../../utils/d1-auth";
+import { readD1MarketOddsAudit } from "../../../utils/d1-market-odds-audit";
 
 export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
+  if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
   const env = getD1Environment(request);
   const db = env?.DB;
   const oddsDb = env?.ODDS;
@@ -20,21 +22,15 @@ export default defineHandler(async (event) => {
     }
     const limit = Math.max(50, Math.min(5000, Number(params.get("limit") ?? 3000) || 3000));
 
-    const result = await oddsDb.prepare(
-      "SELECT o.observation_id,o.source_quote_id,o.match_id,m.kickoff_at,m.home_team,m.away_team,m.competition," +
-        "o.provider,o.bookmaker,o.odds,o.phase,o.suspended,o.mapped_market,o.mapped_selection," +
-        "o.price_timestamp,o.provider_polled_at,o.captured_at,o.record_kind " +
-        "FROM provider_odds_observations o " +
-        "JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
-        "WHERE o.owner_id=? AND m.kickoff_date=? AND o.record_kind='LIVE_OBSERVATION' " +
-        "ORDER BY o.captured_at DESC,o.observation_id DESC LIMIT ?",
-    ).bind(user.id, date, limit).all<Record<string, unknown>>();
+    // Fixture metadata lives in the operational DB; immutable observations
+    // live in the separate ODDS DB. Do not JOIN tables across D1 bindings.
+    const observations = await readD1MarketOddsAudit(db, oddsDb, user.id, date, limit);
 
     return jsonResponse({
       ok: true,
       date,
-      observations: result.results ?? [],
-      observation_count: result.results?.length ?? 0,
+      observations,
+      observation_count: observations.length,
       source: "moneyball-provider-odds-db/provider_odds_observations",
       history_policy: "APPEND_ONLY_FROM_MIGRATION_0032",
     });
