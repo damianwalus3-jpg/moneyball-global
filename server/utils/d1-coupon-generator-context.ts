@@ -1,4 +1,4 @@
-import { D1_MAX_BOUND_PARAMETERS } from "./d1-query-chunk";
+import { D1_MAX_BOUND_PARAMETERS, D1_QUERY_CHUNK_SIZE } from "./d1-query-chunk";
 
 export interface D1BoundedQuery {
   sql: string;
