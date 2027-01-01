@@ -73,7 +73,7 @@ export function isConfirmedPrematchProviderQuoteForKickoff(
   const provider = String(quote.provider ?? "").trim();
   const market = String(quote.mapped_market ?? "").trim().toUpperCase();
   const selection = String(quote.mapped_selection ?? "").trim();
-  const timestamps = [
+  const timestamps: [number, number, number] = [
     Date.parse(String(quote.captured_at ?? "")),
     Date.parse(String(quote.provider_polled_at ?? "")),
     Date.parse(String(quote.price_timestamp ?? "")),
