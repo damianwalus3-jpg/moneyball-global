@@ -33,6 +33,7 @@ import { calculateQuoteMetrics } from "../../../../../src/lib/quote-metrics";
 import { addCalendarDaysToDayKey, GLOBAL_FIXTURE_WINDOW_DAYS } from "../../../../../src/lib/time";
 import { importD1PropLineOdds, type PropLineImportStats } from "../../../../utils/d1-propline-import";
 import { classifyD1ApiFootballCooldownReadError, getSafeD1ApiFootballCooldownErrorDetail, readD1ApiFootballCircuitBreaker } from "../../../../utils/d1-api-football-circuit-breaker";
+import { withD1PreflightReadRetry } from "../../../../utils/d1-preflight-read-retry";
 import { buildD1ScanExistingFixturesQuery } from "../../../../utils/d1-scan-fixture-query";
 import { GLOBAL_WORKER_ODDS_MAX_PAGES_PER_SCAN, groupUpcomingGlobalOddsFixtures } from "../../../../utils/d1-global-worker-odds-window";
 import { mapApiFootballOddsSelection } from "../../../../../src/lib/api-football-odds-mapping";
@@ -47,22 +48,6 @@ type QuoteRow = Record<string,unknown> & {
   suspended:number|boolean; price_timestamp:string; provider_polled_at:string; captured_at:string;
   raw_quote?:string|null; mapped_market:string; mapped_selection:string;
 };
-async function withD1PreflightReadRetry<T>(operation: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      return await operation();
-    } catch (error) {
-      if (classifyD1ApiFootballCooldownReadError(error) !== "D1_OVERLOADED" || attempt === 2) {
-        throw error;
-      }
-      // Only safe, idempotent reads are retried. Never replay a D1 write after
-      // an ambiguous failure because the first write may already have committed.
-      await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
-    }
-  }
-  throw new Error("D1_PREFLIGHT_RETRY_EXHAUSTED");
-}
-
 function d1ScanPreflightFailed(stage: string, error: unknown) {
   const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
   const diagnosticDetail = getSafeD1ApiFootballCooldownErrorDetail(error);
@@ -74,8 +59,10 @@ function d1ScanPreflightFailed(stage: string, error: unknown) {
   return jsonResponse({
     ok: false,
     error: "D1_SCAN_PREFLIGHT_FAILED",
+    message: "Baza D1 chwilowo nie odpowiedziała podczas kontroli startowej skanu. Bezpieczny odczyt został ponowiony; spróbuj ponownie za chwilę.",
     diagnostic_stage: stage,
     diagnostic_code: diagnosticCode,
+    diagnostic_hint: diagnosticDetail,
   }, 503);
 }
 
@@ -1186,6 +1173,7 @@ function formSnapshot(form:TeamFormSummary):Record<string,unknown>{
 }
 export default defineHandler(async(event)=>{
   const request=event.req as unknown as Request;
+  try {
   if(!validOrigin(request))return jsonResponse({ok:false,error:"INVALID_ORIGIN"},403);
   const env=getD1Environment(request),db=env?.DB,oddsDb=env?.ODDS;
   if(!db||!oddsDb)return jsonResponse({ok:false,error:"D1_SHARD_BINDING_UNAVAILABLE"},503);
@@ -2568,5 +2556,24 @@ export default defineHandler(async(event)=>{
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='failed',notes=? WHERE id=? AND owner_id=?")
       .bind(new Date().toISOString(),"Skan nieudany: "+message.slice(0,350),scanId,user.id).run().catch(()=>null);
     return jsonResponse({ok:false,error:"SCAN_FAILED",message},503);
+  }
+  } catch (error) {
+    const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
+    const diagnosticDetail = getSafeD1ApiFootballCooldownErrorDetail(error);
+    const requestId = request.headers.get("cf-ray") ?? request.headers.get("x-request-id");
+    console.error("[d1-scan] unhandled route failure", {
+      diagnostic_code: diagnosticCode,
+      diagnostic_detail: diagnosticDetail,
+      request_id: requestId,
+    });
+    return jsonResponse({
+      ok: false,
+      error: "D1_SCAN_UNHANDLED",
+      message: "Skan EUROPA został przerwany przez nieobsłużony błąd serwera. Żaden kupon nie został anulowany. Szczegóły diagnostyczne są dołączone do komunikatu.",
+      diagnostic_stage: "handler_unhandled",
+      diagnostic_code: diagnosticCode,
+      diagnostic_hint: diagnosticDetail,
+      request_id: requestId,
+    }, 503);
   }
 });
