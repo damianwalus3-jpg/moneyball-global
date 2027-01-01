@@ -343,6 +343,43 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "MATCH_NOT_FOUND_OR_NOT_OWNED" }, 409);
     }
     const nowMs = Date.now();
+    if (input.options.scanScope === "global") {
+      const matchById = new Map(matches.map(match => [match.id, match]));
+      const invalidBlendPrediction = [...predictionById.values()].some(prediction => {
+        const coverage = prediction.data_coverage && typeof prediction.data_coverage === "object"
+          ? prediction.data_coverage as Record<string, unknown> : {};
+        const blend = coverage["global_g3_market_blend"] && typeof coverage["global_g3_market_blend"] === "object" &&
+          !Array.isArray(coverage["global_g3_market_blend"])
+          ? coverage["global_g3_market_blend"] as Record<string, unknown> : {};
+        const match = matchById.get(prediction.match_id);
+        const captureMs = Date.parse(String(blend["captured_at"] ?? ""));
+        const kickoffMs = Date.parse(String(match?.kickoff_at ?? ""));
+        const bookmakerKeys = Array.isArray(blend["bookmaker_keys"])
+          ? [...new Set(blend["bookmaker_keys"].filter((value): value is string => typeof value === "string" && value.trim()).map(value => value.trim()))]
+          : [];
+        return !prediction.model_version.toUpperCase().includes("GLOBAL_BETA") ||
+          !prediction.model_version.toUpperCase().includes("G3_MARKET_80") ||
+          !["1X2", "DOUBLE_CHANCE"].includes(String(prediction.market ?? "").trim().toUpperCase()) ||
+          blend["status"] !== "APPLIED" ||
+          blend["applied_to_pick"] !== true ||
+          Number(blend["weight"]) !== 0.8 ||
+          Number(blend["bookmaker_count"]) < 2 ||
+          bookmakerKeys.length < 2 ||
+          !Number.isFinite(captureMs) ||
+          captureMs > nowMs ||
+          nowMs - captureMs > 6 * 60 * 60 * 1000 ||
+          !Number.isFinite(kickoffMs) ||
+          captureMs >= kickoffMs ||
+          nowMs >= kickoffMs;
+      });
+      if (invalidBlendPrediction) {
+        return jsonResponse({
+          ok: false,
+          error: "GLOBAL_G3_MARKET_BLEND_REQUIRED",
+          message: "Kupon GLOBAL wymaga prognozy G3 z aktywnym blendem 80% i świeżym, kompletnym konsensusem 1X2 co najmniej dwóch tych samych bukmacherów. Prognozy Poisson bez takiego konsensusu pozostają tylko analityczne.",
+        }, 409);
+      }
+    }
     const outcomeOnly = input.options.outcomeOnly === true;
     if (outcomeOnly && (input.options.scanScope !== "europe" || input.options.bootstrapG6 === true)) {
       return jsonResponse({ ok: false, error: "OUTCOME_ONLY_EUROPA_SCOPE_REQUIRED" }, 400);

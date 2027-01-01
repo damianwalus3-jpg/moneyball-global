@@ -6,6 +6,7 @@ import {
   summarizeGlobalOwnerArchiveFloorEligibility,
   buildGlobalOwnerG3RecencyParameterShadowReport,
   buildGlobalOwnerG3MarketBlendShadowReport,
+  buildGlobalOwnerG3ProductionMarketBlendReport,
   buildGlobalOwnerG3DixonColesTemperatureShadowReport,
   buildGlobalOwnerG3EloBlendShadowReport,
   buildGlobalOwnerG3XgBlendShadowReport,
@@ -2595,3 +2596,100 @@ describe("historical archive floor eligibility", () => {
   });
 });
 
+
+
+
+describe("GLOBAL G3 fixed production market blend gate", () => {
+  const makeRows = (
+    count: number,
+    useMarket: boolean,
+  ): ForecastRow[] => Array.from({ length: count }, (_, index) => ({
+    actual: index % 4 === 0 ? "X" : index % 2 === 0 ? "1" : "2",
+    model: [0.5, 0.3, 0.2],
+    baseline: [0.5, 0.3, 0.2],
+    market: useMarket ? [0.5, 0.3, 0.2] : null,
+  }));
+
+  it("passes only when development-selected weight exactly matches the live weight and both evaluation blocks pass", () => {
+    const development = makeRows(60, true);
+    const validation = makeRows(40, true);
+    const holdout = makeRows(40, true);
+    const report = buildGlobalOwnerG3ProductionMarketBlendReport(
+      development,
+      validation,
+      holdout,
+      0.8,
+    );
+    expect(report.status).toBe("PASS");
+    expect(report.production_market_weight).toBe(0.8);
+    expect(report.development_selected_market_weight).toBe(0.8);
+    expect(report.development_quote_sample).toBe(60);
+    expect(report.validation_passes_baseline).toBe(true);
+    expect(report.validation_passes_market).toBe(true);
+    expect(report.holdout_passes_baseline).toBe(true);
+    expect(report.holdout_passes_market).toBe(true);
+    expect(report.development_used_for_weight_selection).toBe(true);
+    expect(report.validation_used_for_selection).toBe(false);
+    expect(report.untouched_holdout_used_for_selection).toBe(false);
+    expect(report.applied_to_live_scan).toBe(true);
+    expect(report.model_version).toBe("GLOBAL_BETA_G3_MARKET_80");
+  });
+
+  it("blocks a development-selected weight that drifts from the live scanner configuration", () => {
+    const report = buildGlobalOwnerG3ProductionMarketBlendReport(
+      makeRows(60, true),
+      makeRows(40, true),
+      makeRows(40, true),
+      0.7,
+    );
+    expect(report.status).toBe("BLOCKED_DEVELOPMENT_WEIGHT_MISMATCH");
+    expect(report.development_weight_matches_live_config).toBe(false);
+  });
+
+  it("blocks missing development, validation or untouched holdout quote coverage", () => {
+    const noDevelopmentQuotes = buildGlobalOwnerG3ProductionMarketBlendReport(
+      makeRows(60, false),
+      makeRows(40, true),
+      makeRows(40, true),
+      0.8,
+    );
+    expect(noDevelopmentQuotes.status).toBe("BLOCKED_INSUFFICIENT_MARKET_SAMPLE");
+    expect(noDevelopmentQuotes.development_quote_sample).toBe(0);
+
+    const insufficientValidation = buildGlobalOwnerG3ProductionMarketBlendReport(
+      makeRows(60, true),
+      makeRows(20, true),
+      makeRows(40, true),
+      0.8,
+    );
+    expect(insufficientValidation.status).toBe("BLOCKED_INSUFFICIENT_MARKET_SAMPLE");
+
+    const insufficientHoldout = buildGlobalOwnerG3ProductionMarketBlendReport(
+      makeRows(60, true),
+      makeRows(40, true),
+      makeRows(20, true),
+      0.8,
+    );
+    expect(insufficientHoldout.status).toBe("BLOCKED_INSUFFICIENT_MARKET_SAMPLE");
+  });
+
+  it("blocks when a fixed production blend is materially worse than either baseline or market", () => {
+    const development = makeRows(60, true);
+    const validation = Array.from({ length: 40 }, () => ({
+      actual: "1" as const,
+      model: [0.0, 0.0, 1.0] as [number, number, number],
+      baseline: [0.0, 0.0, 1.0] as [number, number, number],
+      market: [1.0, 0.0, 0.0] as [number, number, number],
+    }));
+    const holdout = validation.map(row => ({ ...row }));
+    const report = buildGlobalOwnerG3ProductionMarketBlendReport(
+      development,
+      validation,
+      holdout,
+      0.8,
+    );
+    expect(report.status).toBe("BLOCKED_MODEL_OR_MARKET_METRICS");
+    expect(report.validation_passes_market).toBe(false);
+    expect(report.holdout_passes_market).toBe(false);
+  });
+});

@@ -5,6 +5,7 @@ import {
   type PoissonModelOptions,
 } from "./d1-prediction-engine";
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM } from "./d1-global-beta-analysis";
+import { GLOBAL_G3_PRODUCTION_MARKET_WEIGHT } from "./d1-global-market-blend";
 import {
   mergeEuropeanArchiveHistory,
   readD1GlobalArchiveHistoryByCompetition,
@@ -2219,6 +2220,108 @@ function blendGlobalOwnerG3MarketProbabilities(
  * after the weight is frozen. It is diagnostic only and never changes the
  * production scanner or the primary G3 gate by itself.
  */
+export function buildGlobalOwnerG3ProductionMarketBlendReport(
+  developmentRows: ForecastRow[],
+  validationRows: ForecastRow[],
+  holdoutRows: ForecastRow[],
+  developmentSelectedWeight: number | null,
+): GlobalOwnerG3ProductionMarketBlendReport {
+  const marketRows = (rows: ForecastRow[]) => rows.filter(row => row.market !== null);
+  const blendRows = (rows: ForecastRow[]) => marketRows(rows).map(row => ({
+    ...row,
+    model: blendGlobalOwnerG3MarketProbabilities(
+      row.model,
+      row.market!,
+      GLOBAL_G3_PRODUCTION_MARKET_WEIGHT,
+    ),
+  }));
+  const developmentMarketRows = marketRows(developmentRows);
+  const validationMarketRows = marketRows(validationRows);
+  const holdoutMarketRows = marketRows(holdoutRows);
+  const developmentBlendedRows = blendRows(developmentRows);
+  const validationBlendedRows = blendRows(validationRows);
+  const holdoutBlendedRows = blendRows(holdoutRows);
+  const development = calculateMetrics(developmentBlendedRows, "model");
+  const validation = calculateMetrics(validationBlendedRows, "model");
+  const validationBaseline = calculateMetrics(validationMarketRows, "baseline");
+  const validationMarket = calculateMetrics(validationMarketRows, "market");
+  const untouchedHoldout = calculateMetrics(holdoutBlendedRows, "model");
+  const untouchedHoldoutBaseline = calculateMetrics(holdoutMarketRows, "baseline");
+  const untouchedHoldoutMarket = calculateMetrics(holdoutMarketRows, "market");
+
+  const developmentWeightMatchesLiveConfig =
+    developmentSelectedWeight != null &&
+    Math.abs(developmentSelectedWeight - GLOBAL_G3_PRODUCTION_MARKET_WEIGHT) < 1e-9;
+  const validationSampleSufficient =
+    validation.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    validationBaseline.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    validationMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    validation.sample === validationBaseline.sample &&
+    validation.sample === validationMarket.sample;
+  const holdoutSampleSufficient =
+    untouchedHoldout.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    untouchedHoldoutBaseline.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    untouchedHoldoutMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    untouchedHoldout.sample === untouchedHoldoutBaseline.sample &&
+    untouchedHoldout.sample === untouchedHoldoutMarket.sample;
+
+  const notMateriallyWorse = (candidate: GlobalOwnerG3Metrics, comparator: GlobalOwnerG3Metrics): boolean =>
+    candidate.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
+    candidate.sample === comparator.sample &&
+    candidate.brier_score != null && comparator.brier_score != null &&
+    candidate.log_loss != null && comparator.log_loss != null &&
+    candidate.top_label_ece != null && comparator.top_label_ece != null &&
+    candidate.brier_score <= comparator.brier_score + 0.01 &&
+    candidate.log_loss <= comparator.log_loss + 0.02 &&
+    candidate.top_label_ece <= comparator.top_label_ece + 0.03;
+
+  const validationPassesBaseline = validationSampleSufficient &&
+    notMateriallyWorse(validation, validationBaseline);
+  const validationPassesMarket = validationSampleSufficient &&
+    notMateriallyWorse(validation, validationMarket);
+  const holdoutPassesBaseline = holdoutSampleSufficient &&
+    notMateriallyWorse(untouchedHoldout, untouchedHoldoutBaseline);
+  const holdoutPassesMarket = holdoutSampleSufficient &&
+    notMateriallyWorse(untouchedHoldout, untouchedHoldoutMarket);
+
+  let status: GlobalOwnerG3ProductionMarketBlendReport["status"] = "PASS";
+  if (developmentMarketRows.length < GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS ||
+      !validationSampleSufficient || !holdoutSampleSufficient) {
+    status = "BLOCKED_INSUFFICIENT_MARKET_SAMPLE";
+  } else if (!developmentWeightMatchesLiveConfig) {
+    status = "BLOCKED_DEVELOPMENT_WEIGHT_MISMATCH";
+  } else if (!validationPassesBaseline || !validationPassesMarket ||
+      !holdoutPassesBaseline || !holdoutPassesMarket) {
+    status = "BLOCKED_MODEL_OR_MARKET_METRICS";
+  }
+
+  return {
+    status,
+    production_market_weight: GLOBAL_G3_PRODUCTION_MARKET_WEIGHT,
+    development_selected_market_weight: developmentSelectedWeight,
+    development_quote_sample: developmentMarketRows.length,
+    development,
+    validation,
+    validation_baseline: validationBaseline,
+    validation_market: validationMarket,
+    untouched_holdout: untouchedHoldout,
+    untouched_holdout_baseline: untouchedHoldoutBaseline,
+    untouched_holdout_market: untouchedHoldoutMarket,
+    validation_passes_baseline: validationPassesBaseline,
+    validation_passes_market: validationPassesMarket,
+    holdout_passes_baseline: holdoutPassesBaseline,
+    holdout_passes_market: holdoutPassesMarket,
+    validation_sample_sufficient: validationSampleSufficient,
+    holdout_sample_sufficient: holdoutSampleSufficient,
+    development_weight_matches_live_config: developmentWeightMatchesLiveConfig,
+    development_used_for_weight_selection: true,
+    validation_used_for_selection: false,
+    untouched_holdout_used_for_selection: false,
+    applied_to_live_scan: true,
+    model_version: "GLOBAL_BETA_G3_MARKET_80",
+  };
+}
+
 export function buildGlobalOwnerG3MarketBlendShadowReport(
   developmentRows: ForecastRow[],
   validationRows: ForecastRow[],
@@ -3124,6 +3227,32 @@ export function buildGlobalOwnerG3DrawCalibrationShadowReport(
   };
 }
 
+export interface GlobalOwnerG3ProductionMarketBlendReport {
+  status: "PASS" | "BLOCKED_DEVELOPMENT_WEIGHT_MISMATCH" | "BLOCKED_INSUFFICIENT_MARKET_SAMPLE" | "BLOCKED_MODEL_OR_MARKET_METRICS";
+  production_market_weight: number;
+  development_selected_market_weight: number | null;
+  development_quote_sample: number;
+  development: GlobalOwnerG3Metrics;
+  validation: GlobalOwnerG3Metrics;
+  validation_baseline: GlobalOwnerG3Metrics;
+  validation_market: GlobalOwnerG3Metrics;
+  untouched_holdout: GlobalOwnerG3Metrics;
+  untouched_holdout_baseline: GlobalOwnerG3Metrics;
+  untouched_holdout_market: GlobalOwnerG3Metrics;
+  validation_passes_baseline: boolean;
+  validation_passes_market: boolean;
+  holdout_passes_baseline: boolean;
+  holdout_passes_market: boolean;
+  validation_sample_sufficient: boolean;
+  holdout_sample_sufficient: boolean;
+  development_weight_matches_live_config: boolean;
+  development_used_for_weight_selection: true;
+  validation_used_for_selection: false;
+  untouched_holdout_used_for_selection: false;
+  applied_to_live_scan: true;
+  model_version: "GLOBAL_BETA_G3_MARKET_80";
+}
+
 export interface GlobalOwnerG3Report {
   gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
@@ -3135,6 +3264,7 @@ export interface GlobalOwnerG3Report {
   temperature_ece_shadow: GlobalOwnerG3TemperatureShadowReport;
   recency_parameter_shadow: GlobalOwnerG3RecencyParameterShadowReport;
   market_blend_shadow: GlobalOwnerG3MarketBlendShadowReport;
+  production_market_blend: GlobalOwnerG3ProductionMarketBlendReport;
   dixon_coles_temperature_shadow: GlobalOwnerG3DixonColesTemperatureShadowReport;
   elo_blend_shadow: GlobalOwnerG3EloBlendShadowReport;
   xg_blend_shadow: GlobalOwnerG3XgBlendShadowReport;
@@ -3323,6 +3453,12 @@ export function buildGlobalOwnerG3Report(
     validation,
     holdout,
   );
+  const productionMarketBlend = buildGlobalOwnerG3ProductionMarketBlendReport(
+    development,
+    validation,
+    holdout,
+    marketBlendShadow.selected_market_weight,
+  );
   const xgBlendShadow = buildGlobalOwnerG3XgBlendShadowReport(
     chronological.development,
     chronological.validation,
@@ -3348,19 +3484,22 @@ export function buildGlobalOwnerG3Report(
   const validationBaseline = calculateMetrics(validation, "baseline");
   const holdoutModel = calculateMetrics(holdout, "model");
   const holdoutBaseline = calculateMetrics(holdout, "baseline");
-  const validationMarketRows = validation.filter(row => row.market !== null);
-  const holdoutMarketRows = holdout.filter(row => row.market !== null);
-  const validationModelOnMarketSample = calculateMetrics(validationMarketRows, "model");
-  const holdoutModelOnMarketSample = calculateMetrics(holdoutMarketRows, "model");
-  const validationMarket = calculateMetrics(validationMarketRows, "market");
-  const holdoutMarket = calculateMetrics(holdoutMarketRows, "market");
+  // G3 compares the exact fixed blend shipped in the GLOBAL scanner with
+  // both the same-sample market and the independent baseline. The weight is
+  // still selected only from development outcomes; validation and holdout
+  // are strictly evaluation-only and the selected weight must equal the
+  // production constant used by the live scanner.
+  const validationModelOnMarketSample = productionMarketBlend.validation;
+  const holdoutModelOnMarketSample = productionMarketBlend.untouched_holdout;
+  const validationMarket = productionMarketBlend.validation_market;
+  const holdoutMarket = productionMarketBlend.untouched_holdout_market;
   const marketComparisonSample = validationMarket.sample + holdoutMarket.sample;
   const marketComparisonAvailable =
     validationMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
     holdoutMarket.sample >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
   const enoughSamples = validation.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS &&
     holdout.length >= GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS;
-  const modelNotMateriallyWorse = enoughSamples && marketComparisonAvailable &&
+  const primaryModelNotMateriallyWorseThanBaseline =
     validationModel.brier_score != null && validationBaseline.brier_score != null &&
     holdoutModel.brier_score != null && holdoutBaseline.brier_score != null &&
     validationModel.log_loss != null && validationBaseline.log_loss != null &&
@@ -3372,23 +3511,10 @@ export function buildGlobalOwnerG3Report(
     validationModel.log_loss <= validationBaseline.log_loss + 0.02 &&
     holdoutModel.log_loss <= holdoutBaseline.log_loss + 0.02 &&
     validationModel.top_label_ece <= validationBaseline.top_label_ece + 0.03 &&
-    holdoutModel.top_label_ece <= holdoutBaseline.top_label_ece + 0.03 &&
-    validationModelOnMarketSample.brier_score != null && holdoutModelOnMarketSample.brier_score != null &&
-    validationModelOnMarketSample.log_loss != null && holdoutModelOnMarketSample.log_loss != null &&
-    validationModelOnMarketSample.top_label_ece != null && holdoutModelOnMarketSample.top_label_ece != null &&
-    validationMarket.brier_score != null && holdoutMarket.brier_score != null &&
-    validationMarket.log_loss != null && holdoutMarket.log_loss != null &&
-    validationMarket.top_label_ece != null && holdoutMarket.top_label_ece != null &&
-    // Market-vs-model must use exactly the same fixtures, not the broader
-    // forecast sample when some fixtures have no verified historical quote.
-    validationModelOnMarketSample.sample === validationMarket.sample &&
-    holdoutModelOnMarketSample.sample === holdoutMarket.sample &&
-    validationModelOnMarketSample.brier_score <= validationMarket.brier_score + 0.01 &&
-    holdoutModelOnMarketSample.brier_score <= holdoutMarket.brier_score + 0.01 &&
-    validationModelOnMarketSample.log_loss <= validationMarket.log_loss + 0.02 &&
-    holdoutModelOnMarketSample.log_loss <= holdoutMarket.log_loss + 0.02 &&
-    validationModelOnMarketSample.top_label_ece <= validationMarket.top_label_ece + 0.03 &&
-    holdoutModelOnMarketSample.top_label_ece <= holdoutMarket.top_label_ece + 0.03;
+    holdoutModel.top_label_ece <= holdoutBaseline.top_label_ece + 0.03;
+  const modelNotMateriallyWorse = enoughSamples && marketComparisonAvailable &&
+    primaryModelNotMateriallyWorseThanBaseline &&
+    productionMarketBlend.status === "PASS";
   const sourceRowsTruncated = options.sourceRowsTruncated === true;
   const sampleInsufficient = sourceRowsTruncated ||
     ownerHistory.length < GLOBAL_OWNER_G3_MIN_HISTORY_FIXTURES ||
@@ -3423,6 +3549,7 @@ export function buildGlobalOwnerG3Report(
     temperature_ece_shadow: temperatureEceShadow,
     recency_parameter_shadow: recencyParameterShadow,
     market_blend_shadow: marketBlendShadow,
+    production_market_blend: productionMarketBlend,
     dixon_coles_temperature_shadow: dixonColesTemperatureShadow,
     elo_blend_shadow: eloBlendShadow,
     xg_blend_shadow: xgBlendShadow,
