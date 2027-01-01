@@ -27,6 +27,8 @@ export interface CouponLegOddsSnapshotInput {
   providerPolledAt?: string | null;
   priceTimestamp?: string | null;
   sourceUrl?: string | null;
+  observationId?: string | null;
+  recordKind?: "BASELINE_CACHE" | "LIVE_OBSERVATION" | null;
   kickoffAt: string;
   phase: string;
   suspended: boolean;
@@ -39,11 +41,13 @@ export interface CouponLegOddsSnapshot {
   odds_source: string;
   odds_bookmaker: string;
   odds_quote_id: string;
+  odds_observation_id: string | null;
+  odds_record_kind: "BASELINE_CACHE" | "LIVE_OBSERVATION" | null;
   odds_captured_at: string;
   odds_provider_polled_at: string | null;
   odds_price_timestamp: string | null;
   odds_source_url: string | null;
-  odds_snapshot_policy: "GLOBAL_FIRST_CONFIRMED_IMMUTABLE" | "SAME_SCAN_DECISION_SNAPSHOT";
+  odds_snapshot_policy: "GLOBAL_FIRST_CONFIRMED_IMMUTABLE" | "SAME_SCAN_DECISION_SNAPSHOT" | "LATEST_CONFIRMED_PREMATCH_IMMUTABLE";
 }
 
 /** Copy one accepted scan quote into the coupon leg's permanent decision record.
@@ -78,8 +82,8 @@ export function buildCouponLegOddsSnapshot(input: CouponLegOddsSnapshotInput): C
       throw new Error("Ręczny kurs wymaga zapisania źródłowego adresu URL.");
     }
   } else if (
-    !Number.isFinite(polledMs) || polledMs > nowMs || polledMs >= kickoffMs ||
-    !Number.isFinite(priceMs) || priceMs > nowMs || priceMs >= kickoffMs
+    !Number.isFinite(polledMs) || polledMs > nowMs || polledMs > capturedMs || polledMs >= kickoffMs ||
+    !Number.isFinite(priceMs) || priceMs > nowMs || priceMs > capturedMs || priceMs >= kickoffMs
   ) {
     throw new Error("Kurs dostawcy nie ma kompletnych, nieprzyszłych znaczników czasu; snapshot nie został zapisany.");
   }
@@ -88,13 +92,17 @@ export function buildCouponLegOddsSnapshot(input: CouponLegOddsSnapshotInput): C
     odds_source: provider,
     odds_bookmaker: bookmaker,
     odds_quote_id: quoteId,
+    odds_observation_id: input.observationId || null,
+    odds_record_kind: input.recordKind || null,
     odds_captured_at: capturedAt,
     odds_provider_polled_at: providerPolledAt || null,
     odds_price_timestamp: priceTimestamp || null,
     odds_source_url: sourceUrl || null,
     odds_snapshot_policy: input.scanScope === "global"
       ? "GLOBAL_FIRST_CONFIRMED_IMMUTABLE"
-      : "SAME_SCAN_DECISION_SNAPSHOT",
+      : input.recordKind
+        ? "LATEST_CONFIRMED_PREMATCH_IMMUTABLE"
+        : "SAME_SCAN_DECISION_SNAPSHOT",
   };
 }
 

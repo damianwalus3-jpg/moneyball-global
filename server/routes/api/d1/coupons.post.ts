@@ -30,8 +30,14 @@ import {
 import type { Match } from "../../../../src/lib/types";
 import { addCalendarDaysToDayKey, brusselsDayKey, brusselsInputToISO, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
 import { getCouponEffectiveBrusselsDay } from "../../../../src/lib/coupon-date-filter";
-import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
-import { isFreshManualCouponQuoteForKickoff } from "../../../../supabase/functions/_shared/coupon-quote-freshness";
+import {
+  isFreshConfirmedManualQuote,
+  isFreshConfirmedProviderQuote,
+} from "../../../../supabase/functions/_shared/provider-odds-validation";
+import {
+  isConfirmedPrematchManualQuoteForKickoff,
+  isConfirmedPrematchProviderQuoteForKickoff,
+} from "../../../../supabase/functions/_shared/coupon-quote-freshness";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functions/_shared/team-normalization";
 import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
@@ -162,6 +168,9 @@ interface AcceptedCouponQuote {
   suspended: boolean;
   quoteId: string;
   decidedAt: string;
+  sourceQuoteId?: string | null;
+  recordKind?: "BASELINE_CACHE" | "LIVE_OBSERVATION" | null;
+  observationId?: string | null;
 }
 
 export default defineHandler(async (event) => {
@@ -586,19 +595,22 @@ export default defineHandler(async (event) => {
         ? prediction.data_coverage as Record<string, unknown>
         : null;
       const isManualSource = String(coverage?.["odds_source"] ?? "").trim().toLowerCase() === "manual";
-      const manualQuoteIsCurrent = isManualSource
-        && hasFreshConfirmedOdds(prediction as never, nowMs)
-        && !!coverage
-        && isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs)
-        && (input.options.scanScope !== "europe" || isFreshManualCouponQuoteForKickoff(coverage["odds_captured_at"], String(match?.kickoff_at ?? ""), nowMs));
+      const kickoffAt = String(match?.kickoff_at ?? "");
+      const manualQuoteIsConfirmed = isManualSource && !!coverage && (
+        input.options.scanScope === "europe"
+          ? isConfirmedPrematchManualQuoteForKickoff(prediction.odds, coverage, kickoffAt, nowMs)
+          : hasFreshConfirmedOdds(prediction as never, nowMs) &&
+            isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs)
+      );
       const decisionQuote = selectFreshDecisionQuoteForCoupon(
         { ...prediction, kickoff_at: input.options.scanScope === "europe" ? match?.kickoff_at ?? null : null },
         calibrationDecision.effective_probability,
         nowMs,
         minimumExpectedValue,
         input.options.couponType === "MAIN" ? 1.4 : 1,
+        input.options.scanScope === "europe",
       );
-      const currentQuote: AcceptedCouponQuote | null = manualQuoteIsCurrent && coverage
+      const currentQuote: AcceptedCouponQuote | null = manualQuoteIsConfirmed && coverage
         ? {
             odds: Number(prediction.odds),
             provider: "manual",
@@ -618,13 +630,16 @@ export default defineHandler(async (event) => {
               provider: decisionQuote.provider,
               bookmaker: decisionQuote.bookmaker,
               capturedAt: decisionQuote.capturedAt,
-              quoteId: decisionQuote.id,
+              quoteId: decisionQuote.sourceQuoteId ?? decisionQuote.id,
+              observationId: decisionQuote.recordKind ? decisionQuote.id : null,
               providerPolledAt: decisionQuote.providerPolledAt || null,
               priceTimestamp: decisionQuote.priceTimestamp || null,
               sourceUrl: null,
               phase: decisionQuote.phase,
               suspended: decisionQuote.suspended,
               decidedAt: decisionQuote.decidedAt,
+              sourceQuoteId: decisionQuote.sourceQuoteId ?? null,
+              recordKind: decisionQuote.recordKind ?? null,
             }
           : null;
       if (!currentQuote) {
@@ -635,10 +650,139 @@ export default defineHandler(async (event) => {
           message: "Brak potwierdzonego snapshotu kursu dla dokładnego rynku i selekcji w kompletnym skanie " + (input.options.scanScope === "global" ? "GLOBAL" : "EUROPA") + "; kupon nie będzie szukał ani podmieniał kursu po skanie.",
         }, 409);
       }
-      // An earlier scan may have persisted a malformed OddsPapi market label.
-      // Re-read the immutable source payload from the odds shard at coupon-save
-      // time; never rely only on a prediction's cached display snapshot.
-      if (String(currentQuote.provider).trim().toLowerCase() === "oddspapi") {
+      if (input.options.scanScope === "europe" && String(currentQuote.provider).trim().toLowerCase() !== "manual") {
+        const oddsDb = env?.ODDS;
+        if (!oddsDb) {
+          return jsonResponse({
+            ok: false,
+            error: "ODDS_NOT_CURRENT",
+            prediction_id: predictionId,
+            message: "Nie można odczytać potwierdzonego zapisu kursu z bazy obserwacji przedmeczowych.",
+          }, 409);
+        }
+
+        if (currentQuote.recordKind) {
+          // The selected price is an immutable observation, not the mutable
+          // provider_odds cache. Verify the exact observation and reject races
+          // instead of silently switching to another price during coupon save.
+          let storedHistoricalQuote: Record<string, unknown> | null = null;
+          try {
+            storedHistoricalQuote = await oddsDb.prepare(
+              "SELECT observation_id,source_quote_id,match_id,provider,bookmaker,odds,suspended,phase," +
+                "price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,record_kind " +
+                "FROM provider_odds_observations WHERE owner_id=? AND observation_id=? AND match_id=? LIMIT 1"
+            ).bind(user.id, currentQuote.observationId ?? "", prediction.match_id).first<Record<string, unknown>>();
+          } catch {
+            return jsonResponse({
+              ok: false,
+              error: "ODDS_NOT_CURRENT",
+              prediction_id: predictionId,
+              message: "Nie udało się potwierdzić ostatniej zapisanej obserwacji kursu. Kupon nie został zapisany.",
+            }, 409);
+          }
+          const kickoffAt = String(match?.kickoff_at ?? "");
+          const historicalQuote = storedHistoricalQuote ? {
+            odds: Number(storedHistoricalQuote["odds"]),
+            provider: String(storedHistoricalQuote["provider"] ?? ""),
+            bookmaker: String(storedHistoricalQuote["bookmaker"] ?? ""),
+            phase: String(storedHistoricalQuote["phase"] ?? ""),
+            suspended: storedHistoricalQuote["suspended"] === true || Number(storedHistoricalQuote["suspended"]) === 1,
+            mapped_market: String(storedHistoricalQuote["mapped_market"] ?? ""),
+            mapped_selection: String(storedHistoricalQuote["mapped_selection"] ?? ""),
+            captured_at: String(storedHistoricalQuote["captured_at"] ?? ""),
+            provider_polled_at: String(storedHistoricalQuote["provider_polled_at"] ?? ""),
+            price_timestamp: String(storedHistoricalQuote["price_timestamp"] ?? ""),
+          } : null;
+          const sameDecision = Boolean(storedHistoricalQuote && historicalQuote &&
+            String(storedHistoricalQuote["observation_id"]) === String(currentQuote.observationId ?? "") &&
+            (!currentQuote.sourceQuoteId || String(storedHistoricalQuote["source_quote_id"]) === currentQuote.sourceQuoteId) &&
+            String(storedHistoricalQuote["record_kind"]) === currentQuote.recordKind &&
+            Number(storedHistoricalQuote["odds"]) === currentQuote.odds &&
+            String(storedHistoricalQuote["provider"] ?? "") === currentQuote.provider &&
+            String(storedHistoricalQuote["bookmaker"] ?? "") === currentQuote.bookmaker &&
+            String(storedHistoricalQuote["phase"] ?? "").toLowerCase() === currentQuote.phase.toLowerCase() &&
+            String(storedHistoricalQuote["mapped_market"] ?? "").toUpperCase() === String(prediction.market ?? "").toUpperCase() &&
+            String(storedHistoricalQuote["mapped_selection"] ?? "").toUpperCase() === String(prediction.selection ?? "").toUpperCase() &&
+            String(storedHistoricalQuote["captured_at"] ?? "") === currentQuote.capturedAt &&
+            String(storedHistoricalQuote["provider_polled_at"] ?? "") === String(currentQuote.providerPolledAt ?? "") &&
+            String(storedHistoricalQuote["price_timestamp"] ?? "") === String(currentQuote.priceTimestamp ?? "") &&
+            historicalQuote.suspended === false &&
+            isConfirmedPrematchProviderQuoteForKickoff(historicalQuote, kickoffAt, nowMs));
+          const oddsPapiMappingValid = String(currentQuote.provider).trim().toLowerCase() !== "oddspapi" ||
+            (sameDecision && isOddsPapiStoredQuoteMappingValid(
+              storedHistoricalQuote?.["raw_quote"],
+              storedHistoricalQuote?.["mapped_market"],
+              storedHistoricalQuote?.["mapped_selection"],
+            ));
+          if (!sameDecision || !oddsPapiMappingValid) {
+            return jsonResponse({
+              ok: false,
+              error: "ODDS_NOT_CURRENT",
+              prediction_id: predictionId,
+              message: "Ostatnia obserwacja kursu nie zgadza się z zapisaną decyzją dla tego meczu i selekcji. Kupon nie został zapisany ani podmieniony.",
+            }, 409);
+          }
+        } else {
+          // Compatibility fallback for a genuinely fresh cache quote when the
+          // append-only observation table could not be loaded during this scan.
+          const freshCacheQuote = {
+            odds: currentQuote.odds,
+            provider: currentQuote.provider,
+            bookmaker: currentQuote.bookmaker,
+            phase: currentQuote.phase,
+            suspended: currentQuote.suspended,
+            mapped_market: String(prediction.market ?? ""),
+            mapped_selection: String(prediction.selection ?? ""),
+            captured_at: currentQuote.capturedAt,
+            provider_polled_at: currentQuote.providerPolledAt,
+            price_timestamp: currentQuote.priceTimestamp,
+          };
+          if (!isFreshConfirmedProviderQuote(freshCacheQuote, nowMs)) {
+            return jsonResponse({
+              ok: false,
+              error: "ODDS_NOT_CURRENT",
+              prediction_id: predictionId,
+              message: "Brak zweryfikowanego zapisu kursu przedmeczowego. Odśwież skan; nie użyto niepotwierdzonej ceny.",
+            }, 409);
+          }
+          if (String(currentQuote.provider).trim().toLowerCase() === "oddspapi") {
+            let storedOddsPapiQuote: {
+              raw_quote: string | null;
+              mapped_market: string | null;
+              mapped_selection: string | null;
+            } | null = null;
+            try {
+              storedOddsPapiQuote = await oddsDb.prepare(
+                "SELECT raw_quote,mapped_market,mapped_selection FROM provider_odds " +
+                  "WHERE owner_id=? AND id=? AND match_id=? AND provider='OddsPapi' LIMIT 1"
+              ).bind(user.id, currentQuote.quoteId, prediction.match_id).first();
+            } catch {
+              return jsonResponse({
+                ok: false,
+                error: "ODDS_NOT_CURRENT",
+                prediction_id: predictionId,
+                message: "Nie udało się potwierdzić źródłowego rynku OddsPapi. Kupon nie został zapisany.",
+              }, 409);
+            }
+            if (!storedOddsPapiQuote ||
+                String(storedOddsPapiQuote.mapped_market ?? "").toUpperCase() !== String(prediction.market ?? "").toUpperCase() ||
+                String(storedOddsPapiQuote.mapped_selection ?? "").toUpperCase() !== String(prediction.selection ?? "").toUpperCase() ||
+                !isOddsPapiStoredQuoteMappingValid(
+                  storedOddsPapiQuote.raw_quote,
+                  storedOddsPapiQuote.mapped_market,
+                  storedOddsPapiQuote.mapped_selection,
+                )) {
+              return jsonResponse({
+                ok: false,
+                error: "ODDS_NOT_CURRENT",
+                prediction_id: predictionId,
+                message: "Źródłowy typ rynku OddsPapi nie zgadza się z prognozą. Podejrzany kurs został odrzucony.",
+              }, 409);
+            }
+          }
+        }
+      } else if (String(currentQuote.provider).trim().toLowerCase() === "oddspapi") {
+        // GLOBAL keeps its existing immutable quote-ID and source-mapping check.
         const oddsDb = env?.ODDS;
         if (!oddsDb) {
           return jsonResponse({
@@ -680,7 +824,7 @@ export default defineHandler(async (event) => {
             ok: false,
             error: "ODDS_NOT_CURRENT",
             prediction_id: predictionId,
-            message: "Źródłowy typ rynku OddsPapi nie zgadza się z typem prognozy. Podejrzany kurs został odrzucony; uruchom ponownie skan EUROPA.",
+            message: "Źródłowy typ rynku OddsPapi nie zgadza się z typem prognozy. Podejrzany kurs został odrzucony; uruchom ponownie skan.",
           }, 409);
         }
       }
@@ -701,7 +845,7 @@ export default defineHandler(async (event) => {
           ok: false,
           error: "MAIN_ODDS_BELOW_MINIMUM",
           prediction_id: predictionId,
-          message: "Każdy kupon MAIN wymaga świeżego, potwierdzonego kursu co najmniej 1,40. Wybierz kolejny typ bez obniżania progu.",
+          message: "Każdy kupon MAIN wymaga potwierdzonego kursu przedmeczowego co najmniej 1,40. Wybierz kolejny typ bez obniżania progu.",
         }, 409);
       }
       if (!hasMinimumCouponExpectedValue({ ...probabilityForDecision, odds: currentQuote.odds } as never, minimumExpectedValue)) {
@@ -710,8 +854,8 @@ export default defineHandler(async (event) => {
           error: "EXPECTED_VALUE_TOO_LOW",
           prediction_id: predictionId,
           message: minimumExpectedValue >= 0.05
-            ? "Każda noga JACKPOT/TADZIA wymaga EV co najmniej +5% na świeżym kursie."
-            : "Aktualny kurs nie zapewnia minimalnej wartości oczekiwanej +3%.",
+            ? "Każda noga JACKPOT/TADZIA wymaga EV co najmniej +5% przy zapisanym, potwierdzonym kursie przedmeczowym."
+            : "Zapisany, potwierdzony kurs przedmeczowy nie zapewnia minimalnej wartości oczekiwanej +3%.",
         }, 409);
       }
       currentQuoteByPredictionId.set(predictionId, currentQuote);
@@ -742,6 +886,8 @@ export default defineHandler(async (event) => {
         oddsSnapshot: outcomeOnly || !quote ? null : buildCouponLegOddsSnapshot({
           ...quote,
           sourceUrl: quote.sourceUrl,
+          observationId: quote.observationId ?? null,
+          recordKind: quote.recordKind ?? null,
           kickoffAt: String(matchById.get(prediction.match_id)?.kickoff_at ?? ""),
           scanScope: input.options.scanScope,
         }),
@@ -755,7 +901,7 @@ export default defineHandler(async (event) => {
         return jsonResponse({
           ok: false,
           error: "JACKPOT_ODDS_TOO_LOW",
-          message: "Trzy nogi JACKPOT PRIME nie osiągają AKO 2,80 na świeżych kursach. Kupon zostaje pominięty; nie dodajemy kolejnego meczu.",
+          message: "Trzy nogi JACKPOT PRIME nie osiągają AKO 2,80 na zapisanych, potwierdzonych kursach przedmeczowych. Kupon pominięty; nie dodajemy kolejnego meczu.",
         }, 409);
       }
       if (!outcomeOnly && input.options.couponType === "JACKPOT" && odds != null && odds > 3.0) {
@@ -796,6 +942,9 @@ export default defineHandler(async (event) => {
         price_timestamp: oddsSnapshot!.odds_price_timestamp,
         source_url: oddsSnapshot!.odds_source_url,
         decision_quote_id: oddsSnapshot!.odds_quote_id,
+        source_quote_id: oddsSnapshot!.odds_quote_id,
+        observation_id: oddsSnapshot!.odds_observation_id,
+        record_kind: oddsSnapshot!.odds_record_kind,
         decision_at: quote!.decidedAt,
         quote_policy: oddsSnapshot!.odds_snapshot_policy,
       }));
@@ -813,7 +962,7 @@ export default defineHandler(async (event) => {
           ? "EUROPA_OUTCOME_ONLY_V1: kupon statystyczny oparty na prognozach po kalibracji; bez kursu, EV, stawki, potencjalnej wypłaty i wpisu portfela."
           : input.options.scanScope === "global"
             ? "GLOBAL_PRICE_LOCK_V1: first confirmed pre-match odds snapshot is immutable after capture; later scans do not reprice saved predictions or coupon legs."
-            : "EUROPA_PRICE_SNAPSHOT_V1: the saved coupon leg uses the exact bookmaker price selected by its scan.",
+            : "EUROPA_PRICE_SNAPSHOT_V2: the saved coupon leg uses the last confirmed pre-match bookmaker observation found by its scan; the saved price is immutable and is not guaranteed to remain available at the bookmaker.",
         input.options.bootstrapG6 === true ? "GLOBAL_G6_BOOTSTRAP_V1: one-off, single-leg virtual MAIN coupon created only after G3 PASS and live G4 PASS; ordinary GLOBAL generation remains closed until G6 PASS." : "",
         input.options.notes?.trim() ?? "",
         "COUPON_TARGET_DATE_V1:" + targetDateKey,

@@ -14,6 +14,7 @@ import { hasEuropeanCouponHistory, MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from 
 import { EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, readD1EuropeanArchiveLeagueHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
 import { calculateEuropeanLiveEloSnapshot, groupEuropeanLiveEloHistoryByLeague, resolveEuropeanLiveEloLeagueId } from "../../../../utils/d1-european-live-elo";
 import { mirrorD1MatchesToOdds } from "../../../../utils/d1-odds-match-mirror";
+import { loadLatestConfirmedPrematchQuoteObservations, selectLatestConfirmedPrematchQuoteForExpectedValue } from "../../../../utils/d1-historical-coupon-odds";
 import { stableGlobalPrematchQuoteSnapshotId, stableOddsQuoteId } from "../../../../utils/d1-odds-identity";
 import { isGlobalG3FinalSixHourPrematchSnapshot } from "../../../../utils/d1-global-prematch-snapshot";
 import { canResumePartialOddsScan } from "../../../../utils/d1-scan-cooldown";
@@ -47,6 +48,7 @@ type QuoteRow = Record<string,unknown> & {
   id:string; match_id:string; provider:string; bookmaker:string; odds:number; phase:string;
   suspended:number|boolean; price_timestamp:string; provider_polled_at:string; captured_at:string;
   raw_quote?:string|null; mapped_market:string; mapped_selection:string;
+  source_quote_id?:string; record_kind?:"BASELINE_CACHE"|"LIVE_OBSERVATION";
 };
 function d1ScanPreflightFailed(stage: string, error: unknown) {
   const diagnosticCode = classifyD1ApiFootballCooldownReadError(error);
@@ -1170,6 +1172,29 @@ async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[
   for(const list of output.values())list.sort(compareProviderQuotes);
   return output;
 }
+
+/** EUROPA uses the latest immutable, verified pre-match observation without an age cap.
+ * GLOBAL retains its separate recent-price G3/G4 policy. If the optional history
+ * table is temporarily unavailable, continue with the established recent cache
+ * path rather than failing the whole scan.
+ */
+async function loadQuotesForScan(
+  oddsDb:D1DatabaseBinding,
+  owner:string,
+  matches:readonly MatchRow[],
+  scope:"europe"|"global",
+):Promise<Map<string,QuoteRow[]>>{
+  if(scope==="global")return loadQuotes(oddsDb,owner,matches.map(match=>match.id));
+  try{
+    return await loadLatestConfirmedPrematchQuoteObservations(oddsDb,owner,matches) as Map<string,QuoteRow[]>;
+  }catch(error){
+    console.warn("[d1-scan-historical-prematch-odds-read-fallback]",{
+      reason:error instanceof Error?error.message:"UNKNOWN",
+      fallback:"RECENT_PROVIDER_ODDS_CACHE",
+    });
+    return loadQuotes(oddsDb,owner,matches.map(match=>match.id));
+  }
+}
 function formLabel(form:TeamFormSummary){return form.wins+"W-"+form.draws+"D-"+form.losses+"L, gole "+form.goals_for+":"+form.goals_against+" ("+form.matches+" meczów)";}
 function formSnapshot(form:TeamFormSummary):Record<string,unknown>{
   return Object.fromEntries(Object.entries(form).filter(([key])=>key!=="recent_matches"));
@@ -1889,7 +1914,7 @@ export default defineHandler(async(event)=>{
     // The fallback is fixture-scoped and is also triggered when a likely pick has
     // no exact market/selection price or no source clears the +3% EV requirement.
     if(scanScope==="europe")logScanStage("EUROPE_READ_PRIMARY_QUOTES");
-    let quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
+    let quotes=await loadQuotesForScan(oddsDb,user.id,matches,scanScope);
     console.log("[d1-scan-primary-quotes]",{
       scan_id:scanId,fixtures:matches.length,quotes:[...quotes.values()].reduce((sum,list)=>sum+list.length,0),
     });
@@ -1938,6 +1963,11 @@ export default defineHandler(async(event)=>{
             String(quote.mapped_selection).toUpperCase()===pick.selection.toUpperCase()
           );
           if(!matching.length)return true;
+          // EUROPA does not poll again merely because an already-confirmed
+          // historical quote misses EV. Use that exact latest observation and
+          // let the normal EV gate decide the financial coupon; Global keeps
+          // its established fresh-price discovery policy.
+          if(scanScope==="europe")return false;
           return !matching.some(quote=>
             Number.isFinite(Number(quote.odds))&&
             ((Number(pick.probability)/100)*Number(quote.odds)-1)*100+Number.EPSILON>=3
@@ -1969,7 +1999,7 @@ export default defineHandler(async(event)=>{
         propLineProviderStats = await importD1PropLineOdds(
           env.PROPLINE_API_KEY!, matchesStillNeedingPropLine, oddsDb,
         );
-        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
+        quotes = await loadQuotesForScan(oddsDb,user.id,matches,scanScope);
       }
 
       const matchesStillNeedingOddsPapi = oddsPapiKeyConfigured
@@ -1979,7 +2009,7 @@ export default defineHandler(async(event)=>{
         oddsProviderStats = await importOddsPapi(
           env.ODDSPAPI_API_KEY!, day, matchesStillNeedingOddsPapi, db, oddsDb, scanScope,
         );
-        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
+        quotes = await loadQuotesForScan(oddsDb,user.id,matches,scanScope);
       } else if (oddsPapiKeyConfigured) {
         oddsProviderStats = emptyOddsPapiStats;
       }
@@ -1994,7 +2024,7 @@ export default defineHandler(async(event)=>{
         propLineProviderStats = await importD1PropLineOdds(
           env.PROPLINE_API_KEY!, matchesStillNeedingPropLine, oddsDb, false, "europe",
         );
-        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
+        quotes = await loadQuotesForScan(oddsDb,user.id,matches,scanScope);
       }
 
       const matchesStillNeedingOddsPapi = oddsPapiKeyConfigured
@@ -2004,7 +2034,7 @@ export default defineHandler(async(event)=>{
         oddsProviderStats = await importOddsPapi(
           env.ODDSPAPI_API_KEY!, day, matchesStillNeedingOddsPapi, db, oddsDb, scanScope,
         );
-        quotes = await loadQuotes(oddsDb, user.id, matches.map(x => x.id));
+        quotes = await loadQuotesForScan(oddsDb,user.id,matches,scanScope);
       } else if (oddsPapiKeyConfigured) {
         oddsProviderStats = emptyOddsPapiStats;
       }
@@ -2178,6 +2208,7 @@ export default defineHandler(async(event)=>{
         const toDecisionQuoteSnapshotOption=(option:{
           id?:string;odds:number;provider:string;bookmaker:string;phase:string;suspended:number|boolean;
           mapped_market:string;mapped_selection:string;captured_at:string;provider_polled_at:string;price_timestamp:string;
+          source_quote_id?:string;record_kind?:"BASELINE_CACHE"|"LIVE_OBSERVATION";
         })=>({
           id:String(option.id??[option.provider,option.bookmaker,option.mapped_market,option.mapped_selection,option.odds,option.captured_at].map(value=>String(value??"")).join("|")),
           odds:Number(option.odds),
@@ -2190,11 +2221,19 @@ export default defineHandler(async(event)=>{
           captured_at:String(option.captured_at??""),
           provider_polled_at:String(option.provider_polled_at??""),
           price_timestamp:String(option.price_timestamp??""),
+          ...(option.source_quote_id?{source_quote_id:String(option.source_quote_id)}:{}),
+          ...(option.record_kind?{record_kind:option.record_kind}:{}),
         });
         let quote=pick.probability==null?null:
           (globalAnalysisOnly
             ?selectGlobalProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03)
-            :selectProviderQuoteForMinimumExpectedValue(matchingQuotes,Number(pick.probability),0.03))??null;
+            :selectLatestConfirmedPrematchQuoteForExpectedValue(
+              matchingQuotes,
+              Number(pick.probability),
+              String(match.kickoff_at??""),
+              0.03,
+              1,
+            ))??null;
         // GLOBAL keeps the first confirmed exact-market snapshot for this fixture/model/pick.
         // Subsequent scans reuse it; newly fetched prices must not silently replace the coupon price.
         const lockedDecisionId=String(existingCoverage["decision_quote_id"]??"").trim();
@@ -2315,8 +2354,8 @@ export default defineHandler(async(event)=>{
           MODEL_NOT_CALCULATED:"Brak minimum 3 zweryfikowanych wyników każdej drużyny — model nie wyliczył prognozy.",
           INSUFFICIENT_HISTORY:"Za mało zweryfikowanej historii: wymagane minimum "+MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES+" meczów każdej drużyny i pokrycie co najmniej 55%.",
           PROBABILITY_BELOW_THRESHOLD:"Prawdopodobieństwo modelu nie przekracza 65%.",
-          NO_FRESH_QUOTE:"Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
-          EV_BELOW_THRESHOLD:"Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
+          NO_FRESH_QUOTE:"Brak potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji.",
+          EV_BELOW_THRESHOLD:"Ostatni potwierdzony kurs przedmeczowy nie zapewnia wymaganego EV +3%.",
         } as const;
         const globalDisposition=globalAnalysisOnly?globalBetaAnalysisDisposition():null;
         const rejection=globalDisposition?globalDisposition.rejectionReason:rejectionReason?rejectionMessages[rejectionReason]:null;
@@ -2345,7 +2384,11 @@ export default defineHandler(async(event)=>{
           odds_locked:lockedQuote!=null,odds_lock_policy:lockedQuote?"FIRST_CONFIRMED_PREMATCH_SNAPSHOT":null,
           odds_locked_at:lockedQuote?(frozen?String(existingCoverage["odds_locked_at"]??now):now):null,
           odds_quote_id:lockedQuote?(frozen?String(existingCoverage["odds_quote_id"]??""):toDecisionQuoteSnapshotOption(quote as typeof matchingQuotes[number]).id):null,
-          decision_quote_status:quote?"FRESH_CONFIRMED":"NO_FRESH_QUOTE",
+          decision_quote_status:quote
+            ?(quote.record_kind?"CONFIRMED_PREMATCH":"FRESH_CONFIRMED")
+            :"NO_FRESH_QUOTE",
+          decision_quote_record_kind:quote?.record_kind??null,
+          decision_quote_source_quote_id:quote?.source_quote_id??null,
           decision_quote_decided_at:quote?now:null,
           decision_quote_market:quote?String(quote.mapped_market):null,
           decision_quote_selection:quote?String(quote.mapped_selection):null,
@@ -2357,6 +2400,8 @@ export default defineHandler(async(event)=>{
             mapped_market:String(option.mapped_market),mapped_selection:String(option.mapped_selection),
             captured_at:String(option.captured_at),provider_polled_at:String(option.provider_polled_at),
             price_timestamp:String(option.price_timestamp),
+            ...(option.source_quote_id?{source_quote_id:String(option.source_quote_id)}:{}),
+            ...(option.record_kind?{record_kind:option.record_kind}:{}),
           })):[],
           decision_quote_odds:quote?Number(quote.odds):null,
           decision_quote_source:quote?String(quote.provider):null,

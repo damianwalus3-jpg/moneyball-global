@@ -343,8 +343,8 @@ function rejectionMessage(reason: string | null): string | null {
     MODEL_NOT_CALCULATED: "Brak minimum 3 zweryfikowanych wyników każdej drużyny — model nie wyliczył prognozy.",
     INSUFFICIENT_HISTORY: "Za mało zweryfikowanej historii: wymagane minimum 10 meczów każdej drużyny i pokrycie co najmniej 55%.",
     PROBABILITY_BELOW_THRESHOLD: "Prawdopodobieństwo modelu nie przekracza 65%.",
-    NO_FRESH_QUOTE: "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
-    EV_BELOW_THRESHOLD: "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
+    NO_FRESH_QUOTE: "Nie znaleziono nowej aktualizacji kursu dla dokładnego rynku i selekcji; skan EUROPA może nadal użyć ostatniej potwierdzonej obserwacji sprzed rozpoczęcia meczu.",
+    EV_BELOW_THRESHOLD: "Nowa wycena nie zapewnia wymaganego EV +3%; zachowany kurs przedmeczowy nadal pozostaje dostępny do oceny kuponu.",
   };
   return messages[reason] ?? reason;
 }

@@ -1,5 +1,6 @@
 import { calculateQuoteMetrics } from "./quote-metrics";
 import { isFreshConfirmedProviderQuote } from "../../supabase/functions/_shared/provider-odds-validation";
+import { isConfirmedPrematchProviderQuoteForKickoff } from "../../supabase/functions/_shared/coupon-quote-freshness";
 
 type Coverage = Record<string, unknown>;
 
@@ -12,11 +13,13 @@ export interface PredictionQuotePresentationInput {
   market: unknown;
   selection: unknown;
   verdict?: unknown;
+  kickoffAt?: unknown;
 }
 
 export interface PredictionQuotePresentation {
   decisionQuoteStatus: string;
   freshConfirmed: boolean;
+  historicalConfirmed: boolean;
   decisionOdds: number | null;
   evPercent: number | null;
   potentialReturn: number | null;
@@ -98,10 +101,21 @@ export function buildPredictionQuotePresentation(
     lockedTimes.every(value=>Number.isFinite(value)&&value<=nowMs);
   const freshConfirmed = lockedGlobalSnapshot || (reportedQuoteStatus === "FRESH_CONFIRMED" &&
     hasDecisionQuoteId && exactMarketSelection && isFreshConfirmedProviderQuote(quoteForValidation, nowMs));
+  const historicalRecordKind = coverage["decision_quote_record_kind"] === "BASELINE_CACHE" ||
+    coverage["decision_quote_record_kind"] === "LIVE_OBSERVATION";
+  const historicalConfirmed = !globalAnalysis && reportedQuoteStatus === "CONFIRMED_PREMATCH" &&
+    historicalRecordKind && hasDecisionQuoteId && exactMarketSelection &&
+    isConfirmedPrematchProviderQuoteForKickoff(
+      quoteForValidation,
+      String(input.kickoffAt ?? ""),
+      nowMs,
+    );
   const noFreshQuote = reportedQuoteStatus === "NO_FRESH_QUOTE" ||
-    (reportedQuoteStatus === "FRESH_CONFIRMED" && !freshConfirmed);
+    (reportedQuoteStatus === "FRESH_CONFIRMED" && !freshConfirmed) ||
+    (reportedQuoteStatus === "CONFIRMED_PREMATCH" && !historicalConfirmed);
   const decisionQuoteStatus = freshConfirmed ? "FRESH_CONFIRMED"
-    : noFreshQuote ? "NO_FRESH_QUOTE" : reportedQuoteStatus;
+    : historicalConfirmed ? "CONFIRMED_PREMATCH"
+      : noFreshQuote ? "NO_FRESH_QUOTE" : reportedQuoteStatus;
   // Only a model candidate that already clears the calibrated probability
   // and verified-history gates waits for a price. Low-P or incomplete-history
   // rows remain rejected; a missing quote must not hide those other failures.
@@ -114,7 +128,7 @@ export function buildPredictionQuotePresentation(
     homeHistoryMatches >= 10 && awayHistoryMatches >= 10 && modelCoverage >= 55;
   const storedDecisionOdds = finiteNumber(coverage["decision_quote_odds"]);
   const historicalOdds = finiteNumber(input.odds);
-  const decisionOdds = freshConfirmed
+  const decisionOdds = freshConfirmed || historicalConfirmed
     ? storedDecisionOdds
     : decisionQuoteStatus
       ? null
@@ -122,33 +136,39 @@ export function buildPredictionQuotePresentation(
         ? null
         : historicalOdds;
 
-  const metrics = freshConfirmed || (!decisionQuoteStatus && !globalAnalysis)
+  const metrics = freshConfirmed || historicalConfirmed || (!decisionQuoteStatus && !globalAnalysis)
     ? calculateQuoteMetrics(input.probability, decisionOdds, stake)
     : { ev_percent: null, potential_return: null };
 
-  const quoteLabel = freshConfirmed
-    ? globalAnalysis ? (lockedGlobalSnapshot ? "Zablokowany kurs ze skanu" : "Świeży kurs do analizy") : "Świeży kurs do decyzji"
-    : noFreshQuote
-      ? "Brak świeżego kursu"
-      : globalAnalysis
-        ? "Brak potwierdzenia świeżego kursu"
-        : "Kurs zapisany (historyczny)";
+  const quoteLabel = historicalConfirmed
+    ? "Ostatni potwierdzony kurs przedmeczowy"
+    : freshConfirmed
+      ? globalAnalysis ? (lockedGlobalSnapshot ? "Zablokowany kurs ze skanu" : "Świeży kurs do analizy") : "Świeży kurs do decyzji"
+      : noFreshQuote
+        ? "Brak potwierdzonego kursu przedmeczowego"
+        : globalAnalysis
+          ? "Brak potwierdzenia świeżego kursu"
+          : "Kurs zapisany (historyczny)";
 
-  const evLabel = freshConfirmed
-    ? globalAnalysis ? "EV orientacyjne · surowe P" : "EV przy świeżym kursie · surowe P"
-    : noFreshQuote
-      ? "EV — brak świeżego kursu"
-      : globalAnalysis
-        ? "EV — brak potwierdzenia kursu"
-        : "EV historyczne przy zapisanym kursie";
+  const evLabel = historicalConfirmed
+    ? "EV przy ostatnim zapisanym kursie · surowe P"
+    : freshConfirmed
+      ? globalAnalysis ? "EV orientacyjne · surowe P" : "EV przy świeżym kursie · surowe P"
+      : noFreshQuote
+        ? "EV — brak potwierdzonego kursu"
+        : globalAnalysis
+          ? "EV — brak potwierdzenia kursu"
+          : "EV historyczne przy zapisanym kursie";
 
-  const returnLabel = freshConfirmed
-    ? "Zwrot brutto z 5 €"
-    : noFreshQuote
-      ? "Zwrot — brak świeżego kursu"
-      : globalAnalysis
+  const returnLabel = historicalConfirmed
+    ? "Zwrot brutto przy zapisanym kursie"
+    : freshConfirmed
+      ? "Zwrot brutto z 5 €"
+      : noFreshQuote
         ? "Zwrot — brak potwierdzonego kursu"
-        : "Zwrot brutto przy zapisanym kursie";
+        : globalAnalysis
+          ? "Zwrot — brak potwierdzonego kursu"
+          : "Zwrot brutto przy zapisanym kursie";
 
   const verdict = String(input.verdict ?? "").toUpperCase();
   const badgeLabel = globalAnalysis
@@ -166,15 +186,23 @@ export function buildPredictionQuotePresentation(
   const bookmaker = String(coverage["decision_quote_bookmaker"] ?? "").trim();
   const provider = String(coverage["decision_quote_source"] ?? "").trim();
   const capturedAt = String(coverage["decision_quote_captured_at"] ?? "").trim();
-  const quoteDetail = freshConfirmed
-    ? [bookmaker, provider, capturedAt, lockedGlobalSnapshot ? "snapshot bez odświeżania do rozpoczęcia meczu" : ""].filter(Boolean).join(" · ")
+  const quoteDetail = freshConfirmed || historicalConfirmed
+    ? [
+        bookmaker,
+        provider,
+        capturedAt,
+        lockedGlobalSnapshot ? "snapshot bez odświeżania do rozpoczęcia meczu" : "",
+        historicalConfirmed ? "ostatnia potwierdzona obserwacja przedmeczowa" : "",
+      ].filter(Boolean).join(" · ")
     : null;
 
-  const warning = noFreshQuote
-    ? waitingForOdds
-      ? "Kandydat został zachowany. Spełnia już progi skalibrowanego P i historii, ale czeka na świeży kurs dla dokładnego rynku i selekcji. Przy następnym pełnym skanie kursy zostaną sprawdzone ponownie. Do tego czasu typ nie może wejść do kuponu; kurs historyczny nie jest używany."
-      : "Brak aktualnego potwierdzonego kursu dla dokładnego rynku i selekcji. Zachowany pierwszy kurs jest wyłącznie dowodem historycznym i nie może zatwierdzić nowego typu."
-    : null;
+  const warning = historicalConfirmed
+    ? "Do decyzji kuponowej używany jest ostatni potwierdzony kurs przedmeczowy zapisany dla dokładnego rynku i selekcji. To historyczna cena z podaną datą — bukmacher mógł ją później zmienić lub wycofać."
+    : noFreshQuote
+      ? waitingForOdds
+        ? "Kandydat został zachowany. Brakuje potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji. Moneyball sprawdzi zapisane obserwacje kursów; nie będzie wymagał nowego odświeżenia, jeżeli istnieje wiarygodny kurs sprzed rozpoczęcia meczu. Jeśli takiej obserwacji nie ma, typ nie może wejść do kuponu."
+        : "Brak potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji. Nie zapisano wiarygodnej obserwacji, którą można wykorzystać do kuponu."
+      : null;
 
   const researchNote = globalAnalysis
     ? "Prognoza GLOBAL pozostaje badawcza. Pokazany kurs dotyczy dokładnego rynku i selekcji, a EV jest liczone z surowego P modelu — nie jest to zatwierdzony typ ani EV po kalibracji. Zapisy kuponów GLOBAL pozostają zablokowane do zaliczenia bramek G3, G4 i G6."
@@ -183,6 +211,7 @@ export function buildPredictionQuotePresentation(
   return {
     decisionQuoteStatus,
     freshConfirmed,
+    historicalConfirmed,
     decisionOdds,
     evPercent: metrics.ev_percent,
     potentialReturn: metrics.potential_return,

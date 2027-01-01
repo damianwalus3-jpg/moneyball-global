@@ -82,7 +82,7 @@ describe("prediction quote presentation", () => {
     expect(view.decisionOdds).toBeNull();
     expect(view.evPercent).toBeNull();
     expect(view.potentialReturn).toBeNull();
-    expect(view.quoteLabel).toBe("Brak świeżego kursu");
+    expect(view.quoteLabel).toBe("Brak potwierdzonego kursu przedmeczowego");
     expect(view.badgeLabel).toBe("ANALIZA · BRAK KURSU");
     expect(view.warning).toContain("dokładnego rynku i selekcji");
   });
@@ -179,6 +179,83 @@ describe("prediction quote presentation", () => {
     expect(view.quoteLabel).toBe("Świeży kurs do decyzji");
     expect(view.badgeLabel).toBe("ZATWIERDZONY");
     expect(view.badgeVariant).toBe("success");
+  });
+
+  it("uses the last confirmed pre-match observation for EUROPA instead of waiting for a fresh poll", () => {
+    const view = buildPredictionQuotePresentation({
+      globalAnalysis: false,
+      probability: 80,
+      couponProbability: 75,
+      odds: 1.75,
+      market: "1X2",
+      selection: "1",
+      verdict: "WYBRANY",
+      kickoffAt: "2026-12-24T12:00:00.000Z",
+      dataCoverage: {
+        decision_quote_status: "CONFIRMED_PREMATCH",
+        decision_quote_record_kind: "LIVE_OBSERVATION",
+        decision_quote_market: "1X2",
+        decision_quote_selection: "1",
+        decision_quote_id: "history-observation-1",
+        decision_quote_source_quote_id: "provider-source-1",
+        decision_quote_odds: 1.75,
+        decision_quote_bookmaker: "Bwin Belgium",
+        decision_quote_source: "API-Football",
+        decision_quote_phase: "prematch",
+        decision_quote_suspended: false,
+        decision_quote_captured_at: "2026-12-23T09:00:00.000Z",
+        decision_quote_provider_polled_at: "2026-12-23T08:58:00.000Z",
+        decision_quote_price_timestamp: "2026-12-23T08:59:00.000Z",
+        decision_quote_decided_at: "2026-12-23T09:01:00.000Z",
+      },
+    }, 5, now);
+
+    expect(view.freshConfirmed).toBe(false);
+    expect(view.historicalConfirmed).toBe(true);
+    expect(view.waitingForOdds).toBe(false);
+    expect(view.decisionQuoteStatus).toBe("CONFIRMED_PREMATCH");
+    expect(view.decisionOdds).toBe(1.75);
+    expect(view.evPercent).toBeCloseTo(40, 8);
+    expect(view.potentialReturn).toBe(8.75);
+    expect(view.quoteLabel).toBe("Ostatni potwierdzony kurs przedmeczowy");
+    expect(view.badgeLabel).toBe("ZATWIERDZONY");
+    expect(view.quoteDetail).toContain("ostatnia potwierdzona obserwacja przedmeczowa");
+    expect(view.warning).toContain("bukmacher mógł ją później zmienić");
+  });
+
+  it("does not accept an invalid or post-kickoff historical observation as EUROPA evidence", () => {
+    const view = buildPredictionQuotePresentation({
+      globalAnalysis: false,
+      probability: 80,
+      couponProbability: 75,
+      odds: 1.75,
+      market: "1X2",
+      selection: "1",
+      verdict: "ODRZUCONY",
+      kickoffAt: "2026-12-23T12:00:00.000Z",
+      dataCoverage: {
+        decision_quote_status: "CONFIRMED_PREMATCH",
+        decision_quote_record_kind: "LIVE_OBSERVATION",
+        decision_quote_market: "1X2",
+        decision_quote_selection: "1",
+        decision_quote_id: "history-observation-1",
+        decision_quote_odds: 1.75,
+        decision_quote_bookmaker: "Bwin Belgium",
+        decision_quote_source: "API-Football",
+        decision_quote_phase: "prematch",
+        decision_quote_suspended: false,
+        decision_quote_captured_at: "2026-12-23T09:00:00.000Z",
+        decision_quote_provider_polled_at: "2026-12-23T08:58:00.000Z",
+        decision_quote_price_timestamp: "2026-12-23T08:59:00.000Z",
+        decision_quote_decided_at: "2026-12-23T09:01:00.000Z",
+      },
+    }, 5, now);
+
+    expect(view.historicalConfirmed).toBe(false);
+    expect(view.decisionOdds).toBeNull();
+    expect(view.evPercent).toBeNull();
+    expect(view.waitingForOdds).toBe(false);
+    expect(view.badgeLabel).toBe("ODRZUCONY");
   });
 
   it("keeps a qualified European candidate visible while waiting for an exact fresh quote", () => {

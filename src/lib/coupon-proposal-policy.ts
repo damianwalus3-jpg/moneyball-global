@@ -14,6 +14,7 @@ export interface EuropeanCouponProposalGroup {
 const EUROPEAN_MISSING_QUOTE_REASONS = new Set([
   "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
   "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+  "Brak potwierdzonego kursu przedmeczowego dla tego rynku i selekcji.",
 ]);
 
 /** Retain only rows rejected for a missing fresh exact-market price.

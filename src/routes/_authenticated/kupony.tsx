@@ -763,7 +763,9 @@ function Kupony() {
                             <span className="eyebrow">ZDARZENIE {index + 1}</span>
                             {locked && (
                               <Badge variant="success">
-                                {currentQuote ? "KURS PRZY ZAPISIE" : "KURS HISTORYCZNY"}
+                                {currentQuote?.quote_policy === "LATEST_CONFIRMED_PREMATCH_IMMUTABLE"
+                                  ? "OSTATNI KURS PRZED MECZEM"
+                                  : currentQuote ? "KURS PRZY ZAPISIE" : "KURS HISTORYCZNY"}
                               </Badge>
                             )}
                           </div>
@@ -808,16 +810,26 @@ function Kupony() {
                               {isPaperCoupon
                                 ? "Rozliczenie po wyniku meczu"
                                 : currentQuote
-                                  ? currentQuote.bookmaker + " · " + currentQuote.provider
+                                  ? (currentQuote.quote_policy === "LATEST_CONFIRMED_PREMATCH_IMMUTABLE"
+                                    ? "Ostatni zapisany kurs przedmeczowy · " : "") +
+                                    currentQuote.bookmaker + " · " + currentQuote.provider
                                   : "Źródło kursu nie zostało zapisane"}
                             </span>
                           </div>
                           {!isPaperCoupon && currentQuote && (
                             <div className="mt-1 text-xs text-muted-foreground">
-                              Kurs przy zapisie: {fmtOdds(currentQuote.odds)} · pobrano{" "}
+                              {currentQuote.quote_policy === "LATEST_CONFIRMED_PREMATCH_IMMUTABLE"
+                                ? "Ostatni potwierdzony kurs przedmeczowy: "
+                                : "Kurs zapisany przy tworzeniu kuponu: "}
+                              {fmtOdds(currentQuote.odds)} · zarejestrowano{" "}
                               {new Date(currentQuote.captured_at).toLocaleString("pl-BE", {
                                 timeZone: "Europe/Brussels",
                               })}.
+                              {currentQuote.quote_policy === "LATEST_CONFIRMED_PREMATCH_IMMUTABLE" && (
+                                <span className="block mt-1 text-warning">
+                                  To historyczna obserwacja sprzed rozpoczęcia meczu; bukmacher mógł później zmienić lub wycofać tę cenę.
+                                </span>
+                              )}
                             </div>
                           )}
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs">
