@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterCouponsByBrusselsDay, getBrusselsTomorrowKey, getCouponEffectiveBrusselsDay, getBrusselsYesterdayKey, getTodayEuropeanAutomaticCoupons, normalizeCouponNavigationSearch } from "./coupon-date-filter";
+import { filterCouponsByBrusselsDay, getBrusselsTomorrowKey, getCouponEffectiveBrusselsDay, getBrusselsYesterdayKey, getTodayEuropeanAutomaticCoupons, isHiddenCancelledEuropeanAutomaticCoupon, normalizeCouponNavigationSearch } from "./coupon-date-filter";
 
 describe("coupon Brussels date filter", () => {
   const now = new Date("2026-12-18T05:30:00.000Z"); // 06:30 in Belgium.
@@ -94,5 +94,24 @@ describe("today's automatic EUROPA coupon cancellation selection", () => {
   it("does not include target-day coupons whose effective Brussels day is tomorrow", () => {
     expect(getTodayEuropeanAutomaticCoupons(coupons, new Date("2027-01-01T22:30:00.000Z")).map((coupon) => coupon.id))
       .toEqual(["today-main", "today-mega"]);
+  });
+
+  it("hides cancelled automatic EUROPA coupons but preserves manual and GLOBAL history", () => {
+    expect(isHiddenCancelledEuropeanAutomaticCoupon({
+      name: "MONEYBALL AUTO MEGA #2", status: "cancelled",
+      created_at: "2027-01-01T01:42:49.000Z", notes: null,
+    })).toBe(true);
+    expect(isHiddenCancelledEuropeanAutomaticCoupon({
+      name: "MONEYBALL AUTO GLOBAL MAIN #1", status: "cancelled",
+      created_at: "2027-01-01T01:42:49.000Z", notes: "GLOBAL_COUPON_SCOPE_V1",
+    })).toBe(false);
+    expect(isHiddenCancelledEuropeanAutomaticCoupon({
+      name: "My manual coupon", status: "cancelled",
+      created_at: "2027-01-01T01:42:49.000Z", notes: null,
+    })).toBe(false);
+    expect(isHiddenCancelledEuropeanAutomaticCoupon({
+      name: "MONEYBALL AUTO MAIN #1", status: "pending",
+      created_at: "2027-01-01T01:42:49.000Z", notes: null,
+    })).toBe(false);
   });
 });
