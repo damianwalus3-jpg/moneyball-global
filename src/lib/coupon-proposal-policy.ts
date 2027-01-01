@@ -1,3 +1,5 @@
+import { EUROPEAN_MISSING_QUOTE_REJECTION_REASONS } from "./domain";
+
 export type EuropeanCouponProposalType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
 export interface EuropeanCouponProposalCandidate {
@@ -11,12 +13,6 @@ export interface EuropeanCouponProposalGroup {
   predictionIds: string[];
 }
 
-const EUROPEAN_MISSING_QUOTE_REASONS = new Set([
-  "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
-  "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
-  "Brak potwierdzonego kursu przedmeczowego dla tego rynku i selekcji.",
-]);
-
 /** Retain only rows rejected for a missing fresh exact-market price.
  * A fresh quote with EV below +3% is a value failure, not a missing-odds case.
  */
@@ -25,7 +21,7 @@ export function isEuropeanWaitingForFreshQuote(candidate: {
   rejection_reason?: unknown;
 }): boolean {
   return candidate.verdict === "ODRZUCONY" &&
-    EUROPEAN_MISSING_QUOTE_REASONS.has(String(candidate.rejection_reason ?? ""));
+    EUROPEAN_MISSING_QUOTE_REJECTION_REASONS.has(String(candidate.rejection_reason ?? ""));
 }
 
 function bestDistinctCandidates(

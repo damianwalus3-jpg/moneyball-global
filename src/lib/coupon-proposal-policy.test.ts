@@ -9,6 +9,10 @@ describe("EUROPA quote-free coupon proposal planner", () => {
     })).toBe(true);
     expect(isEuropeanWaitingForFreshQuote({
       verdict: "ODRZUCONY",
+      rejection_reason: "Brak potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji.",
+    })).toBe(true);
+    expect(isEuropeanWaitingForFreshQuote({
+      verdict: "ODRZUCONY",
       rejection_reason: "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
     })).toBe(true);
     expect(isEuropeanWaitingForFreshQuote({

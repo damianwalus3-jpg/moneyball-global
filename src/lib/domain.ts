@@ -527,10 +527,15 @@ export function isCouponCandidate(prediction: Prediction, match: Match | undefin
 
 /** Candidate gate for the automatic generator: permit only provisional price/EV rejections,
  * because the authoritative coupon endpoint obtains a fresh quote and recalculates EV. */
-export const RETRYABLE_COUPON_PRICE_REJECTION_REASONS = new Set([
+export const EUROPEAN_MISSING_QUOTE_REJECTION_REASONS = new Set([
   "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
   "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
   "Brak potwierdzonego kursu przedmeczowego dla tego rynku i selekcji.",
+  "Brak potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji.",
+]);
+
+export const RETRYABLE_COUPON_PRICE_REJECTION_REASONS = new Set([
+  ...EUROPEAN_MISSING_QUOTE_REJECTION_REASONS,
   "EV modelu jest niższe niż wymagane +3%.",
   "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
 ]);
