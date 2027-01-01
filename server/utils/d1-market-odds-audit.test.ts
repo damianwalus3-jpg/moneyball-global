@@ -110,10 +110,13 @@ describe("D1 EUROPA market odds audit across separate databases", () => {
   });
 
   it("sorts observations across chunks and applies the overall result limit", async () => {
-    const operational = mockDatabase([[match("match-1"), match("match-2")]]);
+    const manyMatches = Array.from({ length: D1_MARKET_ODDS_AUDIT_MAX_MATCH_IDS_PER_QUERY + 1 }, (_, index) =>
+      match("match-" + (index + 1)),
+    );
+    const operational = mockDatabase([manyMatches]);
     const odds = mockDatabase([
       [observation("older", "match-1", "2027-01-01T14:00:00.000Z")],
-      [observation("newer", "match-2", "2027-01-01T17:00:00.000Z")],
+      [observation("newer", "match-100", "2027-01-01T17:00:00.000Z")],
     ]);
     const result = await readD1MarketOddsAudit(
       operational.db, odds.db, "owner-1", "2027-01-01", 50,
