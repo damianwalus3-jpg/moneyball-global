@@ -70,9 +70,10 @@ const STAKE=5, MODEL="MONEYBALL D1 POISSON 1.0", SIX_HOURS=API_FOOTBALL_ODDS_MAX
 // Selected on the development block and confirmed on chronological validation + untouched holdout.
 const PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS=730;
 const EUROPEAN_ELO_SHADOW_BLEND_WEIGHT=0.3;
-// This Elo model is SHADOW_ONLY and never selects live coupons. Bound its
-// context aggressively so an optional diagnostic cannot dominate the main scan.
-const EUROPEAN_ELO_SHADOW_MAX_LEAGUES_PER_SCAN=8;
+// This Elo model is SHADOW_ONLY and never selects live coupons. Its archive
+// context read is disabled on the live Worker scan until production D1/CPU
+// headroom is stable; chronological Elo diagnostics run through offline jobs.
+const EUROPEAN_ELO_SHADOW_MAX_LEAGUES_PER_SCAN=0;
 const EUROPEAN_ELO_SHADOW_MAX_FIXTURES_PER_LEAGUE=500;
 function dayKey(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Brussels",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
 function clean(s:string){return s.replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&nbsp;/g," ").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim();}
@@ -1592,6 +1593,10 @@ export default defineHandler(async(event)=>{
         // Elo is an optional shadow. Do not start a second large archive read
         // after the primary archive query has already hit the D1 resource gate.
         europeanEloLeagueHistoryReadStatus="SKIPPED_ARCHIVE_RESOURCE_LIMIT";
+      }else if(EUROPEAN_ELO_SHADOW_MAX_LEAGUES_PER_SCAN===0){
+        // The live Poisson decisions remain unchanged. Defer this diagnostic
+        // until an offline run so it cannot consume production Worker CPU.
+        europeanEloLeagueHistoryReadStatus="SKIPPED_RESOURCE_BUDGET";
       }else{
         const upcomingEuropeanMatches=matches.filter(match=>isUpcomingPreMatchFixture(match.status,match.kickoff_at));
         const leagueFrequency=new Map<number,number>();
@@ -1968,6 +1973,8 @@ export default defineHandler(async(event)=>{
       if(!globalAnalysisOnly){
         if(archivedHistory.degraded_reason==="D1_RESOURCE_LIMIT"){
           europeanEloShadowStatus="D1_ARCHIVE_RESOURCE_LIMIT";
+        }else if(europeanEloLeagueHistoryReadStatus==="SKIPPED_RESOURCE_BUDGET"){
+          europeanEloShadowStatus="SKIPPED_RESOURCE_BUDGET";
         }else if(!hasEuropeanCouponHistory(home.matches,away.matches,coverage)){
           europeanEloShadowStatus="BASELINE_HISTORY_GATE_BLOCKED";
         }else{
