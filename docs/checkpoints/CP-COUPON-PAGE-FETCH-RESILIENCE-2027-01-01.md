@@ -66,3 +66,15 @@ Two Android screenshots at approximately 18:46 Europe/Brussels show:
 - Exact-head PR CI passed: 156/156 test files, 1,846/1,846 tests; Supabase Edge Function type-check, app TypeScript, app build, Cron validation and Wrangler dry-run all passed.
 - The independent Vercel preview check still reports its free-tier build-rate limit. It does not replace the Cloudflare production deploy.
 - Cloudflare deployment and production migration 0037 still require post-merge confirmation. Authenticated Android coupon-page read-back remains pending.
+
+## Final production release — 2027-01-01
+
+- PR #894 is merged into `main` via `12899c07d05233067e77780f3d7e8537aa076a21`.
+- The deployment workflow initially published the Worker and applied migration 0037 successfully. Its final readiness parser still expected 36 migrations and therefore rejected the health payload, even though the production response showed all four D1 databases ready at 37/37 with no missing tables.
+- Fixed the deploy workflow's hard-coded health expectation from 36/36 to 37/37 in commit `75f7c4dd3d4595d8c42980108233695fdbdb9ed5`.
+- Latest main CI run #4930 / ID `53178494745`: SUCCESS — 157/157 test files, 1,850/1,850 tests, Edge Function type-check, app TypeScript, app build, Cron validation and Wrangler dry-run all passed.
+- Latest Cloudflare deployment run #2153 / ID `53178494707`: SUCCESS.
+- Published Worker version: `8e78c17c-45d2-4532-bba2-38adbf6ea44b`.
+- Production D1 health payload observed during the first post-migration deployment: `schema_ready=true`; main, predictions_a, predictions_b and odds each `ready=true`, `migrations_applied=37`, `migrations_required=37`, `missing_tables=[]`.
+- The final code-only deployment skipped repeating the D1 migration and health-gate steps by design; the 37/37 health payload above was returned by the immediately preceding deployment after migration 0037 was applied successfully. The follow-up deployment only corrected the hard-coded workflow expectation and republished the already-tested application.
+- Authenticated Android coupon-page acceptance remains outstanding. This session cannot see the user's private Moneyball browser session. A coupon is not claimed until the user-specific `/api/d1/coupon-page-data` GET succeeds, generator counts appear, and a saved coupon ID plus exact legs are read back.
