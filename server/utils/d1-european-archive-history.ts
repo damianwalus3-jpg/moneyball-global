@@ -20,6 +20,7 @@ export interface EuropeanArchiveHistoryRead {
   fetched_rows: number;
   history_start_date: string;
   max_matches_per_team: number;
+  degraded_reason?: "D1_RESOURCE_LIMIT";
 }
 
 export interface EuropeanArchiveHistoryMerge {
@@ -798,6 +799,7 @@ export async function readD1EuropeanArchiveHistory(
   targets: EuropeanArchiveHistoryTarget[],
   sourceType: SharedArchiveSourceType = "EUROPEAN_ARCHIVE",
   maxMatchesPerTeam = DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM,
+  allowResourceLimitFallback = true,
 ): Promise<EuropeanArchiveHistoryRead> {
   const plan = buildEuropeanArchiveHistorySearchPlan(targets);
   const historyStartDate = sourceType === "GLOBAL_ARCHIVE"
@@ -852,9 +854,20 @@ export async function readD1EuropeanArchiveHistory(
     // GLOBAL uses the same fallback with its own separate history start date and
     // reads both GLOBAL-only supplemental result archives.
     const failureCode = archiveHistoryReadFailureCode(error);
+    // The per-target fallback is intentionally reserved for bind-variable
+    // limits. Repeating a country/league scan once per target after a D1
+    // resource-window rejection amplified load in production (especially on
+    // broad European matchdays). EUROPA's live scan may continue using only
+    // owner-verified history and must report that archive history was skipped.
+    if (failureCode === "D1_RESOURCE_LIMIT" &&
+        sourceType === "EUROPEAN_ARCHIVE" &&
+        !allowResourceLimitFallback) {
+      return { ...empty, degraded_reason: "D1_RESOURCE_LIMIT" };
+    }
     const canUseBoundedFallback =
       (sourceType === "EUROPEAN_ARCHIVE" || sourceType === "GLOBAL_ARCHIVE") &&
-      (failureCode === "D1_RESOURCE_LIMIT" || failureCode === "D1_BIND_VARIABLE_LIMIT");
+      (failureCode === "D1_BIND_VARIABLE_LIMIT" ||
+        (failureCode === "D1_RESOURCE_LIMIT" && allowResourceLimitFallback));
     if (!canUseBoundedFallback) throw error;
     const fallbackTargets: EuropeanArchiveHistoryTargetWithFixtureId[] = targets.map((target, index) => ({
       ...target,

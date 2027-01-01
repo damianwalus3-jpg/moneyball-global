@@ -1457,6 +1457,12 @@ async function importGlobalG3ManualCsv(){
   const scan=useMutation({
   mutationFn:(args:{scope:"europe"|"global";includeTeamHistory:boolean;forceIndependentGlobal?:boolean;targetDate?:string})=>runD1DailyScan(args.scope,args.includeTeamHistory,args.forceIndependentGlobal??false,args.targetDate),
   onSuccess:(result:D1ScanResult)=>{
+   if(result.staged_payload_reused){
+    toast.success("Wznowiono zapisany skan z pamięci telefonu. Nie pobierano ponownie stron API-Football.");
+   }
+   if(result.archive_history?.degraded_reason==="D1_RESOURCE_LIMIT"){
+    toast.info("Archiwum wspólne D1 było przeciążone. Skan działa na zapisanej historii zweryfikowanej; nie obniżono wymagań 10 meczów na drużynę, pokrycia 55% ani progów kuponów. Cień Elo pominięto.");
+   }
    if(!result.global_analysis_only&&!result.tomorrow_analysis_only&&result.history_sync){
     const historyError=result.history_sync.error?.code;
     if(result.history_sync.complete||result.history_sync.daily_quota_remaining===0||
@@ -1590,7 +1596,12 @@ async function importGlobalG3ManualCsv(){
     if(pendingReasons.length)toast.info("Kupony odroczone do zakończenia pobierania danych: "+pendingReasons.join("; ")+". Dokończ pobieranie, a generator uruchomi się po pełnym skanie.");
    }
   },
-  onError:(e:Error)=>toast.error(e.message),
+  onError:(e:Error)=>{
+   const message=e.message;
+   if(message.includes("endpoint=/api/d1/scan/run")&&/\b503\b/.test(message)){
+    toast.error(message+" Przygotowane dane skanu pozostają zapisane na tym telefonie. Nie klikaj ponownie wielokrotnie — kolejna ręczna próba użyje tej kopii bez ponownego pobierania API-Football.");
+   }else toast.error(message);
+  },
  });
  useEffect(()=>{
   if(scanScope!=="europe")return;

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { brusselsDateKey, saveBrowserApiFootballKey } from "./api-football-browser";
+import type { BrowserOddsInput } from "./api-football-browser";
+import { loadPendingBrowserApiFootballScan, savePendingBrowserApiFootballScan } from "./api-football-scan-staging";
 import {
   createD1CouponBatch,
   cleanD1JackpotHistory,
@@ -26,6 +28,74 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+function createFakeIndexedDB(): IDBFactory {
+  const records = new Map<string, unknown>();
+  let storeCreated = false;
+  const database = {
+    objectStoreNames: { contains: (name: string) => storeCreated && name === "pending-scans" },
+    createObjectStore: () => { storeCreated = true; return {}; },
+    close: () => undefined,
+    transaction: () => {
+      const transaction: {
+        oncomplete: (() => void) | null;
+        onabort: (() => void) | null;
+        onerror: (() => void) | null;
+        objectStore: () => {
+          put: (value: { id: string }) => void;
+          get: (id: string) => { result?: unknown; onsuccess: (() => void) | null; onerror: (() => void) | null };
+          delete: (id: string) => void;
+        };
+      } = {
+        oncomplete: null,
+        onabort: null,
+        onerror: null,
+        objectStore: () => ({
+          put: value => {
+            records.set(value.id, value);
+            queueMicrotask(() => transaction.oncomplete?.());
+          },
+          get: id => {
+            const request = { result: undefined as unknown, onsuccess: null as (() => void) | null, onerror: null as (() => void) | null };
+            queueMicrotask(() => {
+              request.result = records.get(id);
+              request.onsuccess?.();
+              queueMicrotask(() => transaction.oncomplete?.());
+            });
+            return request;
+          },
+          delete: id => {
+            records.delete(id);
+            queueMicrotask(() => transaction.oncomplete?.());
+          },
+        }),
+      };
+      return transaction;
+    },
+  };
+  return {
+    open: () => {
+      const request: {
+        result: typeof database;
+        onupgradeneeded: (() => void) | null;
+        onsuccess: (() => void) | null;
+        onerror: (() => void) | null;
+        onblocked: (() => void) | null;
+      } = {
+        result: database,
+        onupgradeneeded: null,
+        onsuccess: null,
+        onerror: null,
+        onblocked: null,
+      };
+      queueMicrotask(() => {
+        if (!storeCreated) request.onupgradeneeded?.();
+        request.onsuccess?.();
+      });
+      return request;
+    },
+  } as unknown as IDBFactory;
+}
 
 describe("D1 read client", () => {
   it("requests coupon page data with same-origin credentials and returns the payload", async () => {
@@ -406,6 +476,7 @@ describe("browser-direct API-Football scan transport", () => {
   });
 
   it("fetches fixtures and odds in the browser, then sends provider data without sending the saved key", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDB());
     const key = "test-api-football-key-123456789012345";
     window.localStorage.setItem("moneyball.apiFootball.browserKey.v1", key);
     const scanDate = brusselsDateKey();
@@ -418,6 +489,21 @@ describe("browser-direct API-Football scan transport", () => {
       }), { status: 200, headers: { "content-type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         ok: true, scan: null,
+      }), { status: 200, headers: { "content-type": "application/json" } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true,
+        ready: true,
+        authenticated: true,
+        session_status: "authenticated",
+        databases: {
+          main: { binding_present: true, query_ok: true },
+          predictions_a: { binding_present: true, query_ok: true },
+          predictions_b: { binding_present: true, query_ok: true },
+          odds: { binding_present: true, query_ok: true },
+        },
+        diagnostic_stage: "ready",
+        no_provider_calls: true,
+        no_writes: true,
       }), { status: 200, headers: { "content-type": "application/json" } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({
         errors: [],
@@ -467,25 +553,26 @@ describe("browser-direct API-Football scan transport", () => {
 
     const result = await runD1DailyScan("europe", false);
     expect(result.scan_id).toBe("scan-1");
-    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(fetchMock).toHaveBeenCalledTimes(8);
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/api-football/cooldown");
     expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/scan/latest?date=" + scanDate + "&scope=europe");
-    const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[2] as [string, RequestInit];
+    expect(fetchMock.mock.calls[2]?.[0]).toBe("/api/d1/scan/preflight");
+    const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[3] as [string, RequestInit];
     expect(String(fixturesUrl)).toContain("v3.football.api-sports.io/fixtures?date=" + scanDate);
     expect(String(fixturesUrl)).not.toContain("from=");
     expect(String(fixturesUrl)).not.toContain("to=");
     expect(new Headers(fixturesInit.headers).get("x-apisports-key")).toBe(key);
-    const [catalogUrl, catalogInit] = fetchMock.mock.calls[3] as [string, RequestInit];
+    const [catalogUrl, catalogInit] = fetchMock.mock.calls[4] as [string, RequestInit];
     expect(String(catalogUrl)).toContain("v3.football.api-sports.io/leagues?season=" + scanSeason);
     expect(new Headers(catalogInit.headers).get("x-apisports-key")).toBe(key);
-    const [accountUrl, accountInit] = fetchMock.mock.calls[4] as [string, RequestInit];
+    const [accountUrl, accountInit] = fetchMock.mock.calls[5] as [string, RequestInit];
     expect(String(accountUrl)).toBe("https://v3.football.api-sports.io/status");
     expect(new Headers(accountInit.headers).get("x-apisports-key")).toBe(key);
-    const [oddsUrl, oddsInit] = fetchMock.mock.calls[5] as [string, RequestInit];
+    const [oddsUrl, oddsInit] = fetchMock.mock.calls[6] as [string, RequestInit];
     expect(String(oddsUrl)).toContain("v3.football.api-sports.io/odds");
     expect(String(oddsUrl)).not.toContain("bookmaker=");
     expect(new Headers(oddsInit.headers).get("x-apisports-key")).toBe(key);
-    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[6] as [string, RequestInit];
+    const [moneyballUrl, moneyballInit] = fetchMock.mock.calls[7] as [string, RequestInit];
     expect(moneyballUrl).toBe("/api/d1/scan/run");
     const body = String(moneyballInit.body);
     expect(body).toContain('"api_football_source":"browser"');
@@ -771,6 +858,82 @@ describe("independent GLOBAL scan quota isolation", () => {
     headers: { "Content-Type": "application/json" },
   });
 
+  it("replays the saved Europe provider payload without requesting API-Football again", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDB());
+    const date = brusselsDateKey();
+    const staged: BrowserOddsInput = {
+      api_football_source: "browser",
+      api_football_date: date,
+      api_football_scan_scope: "europe",
+      api_football_fixture_source: "api-football",
+      api_football_fixtures: [],
+      api_football_fixtures_total: 0,
+      api_football_fixtures_eligible: 0,
+      api_football_filter_diagnostics: {
+        reasons: {},
+        samples: [],
+        catalog_seasons: [],
+        catalog_cache_hits: 0,
+        stale_catalog_seasons: [],
+        catalog_pages_fetched: 0,
+        catalog_pages_total: 0,
+      },
+      api_football_odds: [],
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
+      api_football_odds_pages_fetched: 0,
+      api_football_odds_pages_total: 0,
+      api_football_odds_complete: false,
+    };
+    await savePendingBrowserApiFootballScan(staged);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
+      .mockResolvedValueOnce(ok({ scan: null }))
+      .mockResolvedValueOnce(ok({
+        ready: true,
+        authenticated: true,
+        session_status: "authenticated",
+        databases: {
+          main: { binding_present: true, query_ok: true },
+          predictions_a: { binding_present: true, query_ok: true },
+          predictions_b: { binding_present: true, query_ok: true },
+          odds: { binding_present: true, query_ok: true },
+        },
+        diagnostic_stage: "ready",
+        no_provider_calls: true,
+        no_writes: true,
+      }))
+      .mockResolvedValueOnce(ok({
+        scan_id: "scan-replayed",
+        date,
+        matches_found: 0,
+        predictions_created: 0,
+        approved: 0,
+        rejected: 0,
+        fresh_bookmaker_quotes: 0,
+        fresh_belgian_quotes: 0,
+        api_football_odds_imported: 0,
+        api_football_status: "empty",
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan("europe")).resolves.toMatchObject({
+      scan_id: "scan-replayed",
+      staged_payload_reused: true,
+    });
+    const urls = fetchMock.mock.calls.map(call => String(call[0]));
+    expect(urls).toEqual([
+      "/api/d1/api-football/cooldown",
+      expect.stringContaining("/api/d1/scan/latest?"),
+      "/api/d1/scan/preflight",
+      "/api/d1/scan/run",
+    ]);
+    const scanInit = fetchMock.mock.calls[3]?.[1] as RequestInit;
+    expect(JSON.parse(String(scanInit.body))).toEqual(staged);
+    await expect(loadPendingBrowserApiFootballScan(date, "europe")).resolves.toBeNull();
+  });
+
   it("uses only the independent server fallback when the local API quota guard is active", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
@@ -799,6 +962,7 @@ describe("independent GLOBAL scan quota isolation", () => {
   });
 
   it("lets a saved GLOBAL browser key try its own network during a Worker shared-IP cooldown", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDB());
     const key = "test-api-football-key-123456789012345";
     saveBrowserApiFootballKey(key);
     const scanDate = brusselsDateKey();
@@ -979,6 +1143,66 @@ describe("independent GLOBAL scan quota isolation", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const [, scanInit] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(JSON.parse(String(scanInit.body)).api_football_fixture_error.code).toBe("RATE_LIMIT");
+  });
+
+  it("stops EUROPA before provider requests when D1 preflight reports resource pressure", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
+      .mockResolvedValueOnce(ok({ scan: null }))
+      .mockResolvedValueOnce(ok({
+        ready: false,
+        authenticated: true,
+        session_status: "authenticated",
+        databases: {
+          main: { binding_present: true, query_ok: true },
+          predictions_a: { binding_present: true, query_ok: true },
+          predictions_b: { binding_present: true, query_ok: true },
+          odds: { binding_present: true, query_ok: false, error_code: "D1_OVERLOADED" },
+        },
+        diagnostic_stage: "database_ping",
+        diagnostic_code: "D1_OVERLOADED",
+        no_provider_calls: true,
+        no_writes: true,
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan("europe")).rejects.toThrow(
+      "Nie wysłano żadnych zapytań API-Football",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(call => String(call[0]))).toEqual([
+      "/api/d1/api-football/cooldown",
+      expect.stringContaining("/api/d1/scan/latest?"),
+      "/api/d1/scan/preflight",
+    ]);
+  });
+
+  it("requires local scan staging before fetching API-Football pages", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
+      .mockResolvedValueOnce(ok({ scan: null }))
+      .mockResolvedValueOnce(ok({
+        ready: true,
+        authenticated: true,
+        session_status: "authenticated",
+        databases: {
+          main: { binding_present: true, query_ok: true },
+          predictions_a: { binding_present: true, query_ok: true },
+          predictions_b: { binding_present: true, query_ok: true },
+          odds: { binding_present: true, query_ok: true },
+        },
+        diagnostic_stage: "ready",
+        no_provider_calls: true,
+        no_writes: true,
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan("europe")).rejects.toThrow("IndexedDB");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(call => String(call[0]))).not.toContain(
+      expect.stringContaining("api-sports.io"),
+    );
   });
 
   it("continues to stop EUROPA when the shared provider cooldown is active", async () => {

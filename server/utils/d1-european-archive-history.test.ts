@@ -739,6 +739,44 @@ describe("shared European archive history integration", () => {
     expect(batchCalls).toBe(2);
     expect(history.get(301)).toEqual([]);
   });
+  it("does not fan out into per-target reads when the live EUROPA archive hits the D1 resource window", async () => {
+    let fallbackBatchCalls = 0;
+    const db = {
+      prepare(sql: string) {
+        return {
+          sql,
+          bind(..._values: unknown[]) {
+            return {
+              async all<T>() {
+                throw new Error("D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window");
+                return { results: [] as T[], success: true };
+              },
+            };
+          },
+        };
+      },
+      async batch(_input: Array<{ sql: string; values: unknown[] }>) {
+        fallbackBatchCalls += 1;
+        return [];
+      },
+    } as unknown as D1DatabaseBinding;
+
+    const result = await readD1EuropeanArchiveHistory(db, [{
+      country: "England",
+      home_team: "Arsenal",
+      away_team: "Chelsea",
+      competition: "Premier League",
+      kickoff_at: "2026-12-10T20:00:00.000Z",
+    }], "EUROPEAN_ARCHIVE", 80, false);
+
+    expect(fallbackBatchCalls).toBe(0);
+    expect(result.rows).toEqual([]);
+    expect(result.fetched_rows).toBe(0);
+    expect(result.degraded_reason).toBe("D1_RESOURCE_LIMIT");
+    expect(result.history_start_date).toBe("2025-01-01");
+    expect(result.max_matches_per_team).toBe(80);
+  });
+
   it("falls back to small indexed per-target reads when the broad EUROPE archive query hits the D1 10-second resource window", async () => {
     const submitted: Array<{ sql: string; values: unknown[] }> = [];
     let fallbackBatchCalls = 0;
