@@ -1,5 +1,9 @@
 import { JACKPOT_MIN_LEG_PROBABILITY } from "./domain";
-import { isFreshCouponQuoteForKickoff } from "../../supabase/functions/_shared/coupon-quote-freshness";
+import {
+  isConfirmedPrematchProviderQuoteForKickoff,
+  isFreshCouponQuoteForKickoff,
+  selectConfirmedPrematchProviderQuoteForExpectedValue,
+} from "../../supabase/functions/_shared/coupon-quote-freshness";
 import {
   compareProviderQuotes,
   isFreshConfirmedProviderQuote,
@@ -18,6 +22,8 @@ export interface CouponDecisionQuote {
   phase: string;
   suspended: boolean;
   decidedAt: string;
+  sourceQuoteId?: string;
+  recordKind?: "BASELINE_CACHE" | "LIVE_OBSERVATION";
 }
 
 export interface CouponDecisionQuotePrediction {
@@ -31,8 +37,12 @@ function isFreshDecisionQuoteForPrediction(
   quote: ProviderOddsQuote,
   prediction: CouponDecisionQuotePrediction,
   nowMs: number,
+  allowHistoricalPreMatch = false,
 ): boolean {
   const kickoffAt = String(prediction.kickoff_at ?? "").trim();
+  if (allowHistoricalPreMatch && kickoffAt) {
+    return isConfirmedPrematchProviderQuoteForKickoff(quote, kickoffAt, nowMs);
+  }
   return kickoffAt
     ? isFreshCouponQuoteForKickoff(quote, kickoffAt, nowMs)
     : isFreshConfirmedProviderQuote(quote, nowMs);
@@ -51,7 +61,7 @@ function readDecisionCoverage(value: CouponDecisionQuotePrediction["data_coverag
   }
 }
 
-function toDecisionQuoteOption(value: unknown, market: string, selection: string): (ProviderOddsQuote & { id: string }) | null {
+function toDecisionQuoteOption(value: unknown, market: string, selection: string): (ProviderOddsQuote & { id: string; source_quote_id?: string; record_kind?: "BASELINE_CACHE" | "LIVE_OBSERVATION" }) | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const row = value as Record<string, unknown>;
   const id = String(row["id"] ?? "").trim();
@@ -70,6 +80,10 @@ function toDecisionQuoteOption(value: unknown, market: string, selection: string
     captured_at: row["captured_at"],
     provider_polled_at: row["provider_polled_at"],
     price_timestamp: row["price_timestamp"],
+    ...(typeof row["source_quote_id"] === "string" ? { source_quote_id: row["source_quote_id"] } : {}),
+    ...(row["record_kind"] === "BASELINE_CACHE" || row["record_kind"] === "LIVE_OBSERVATION"
+      ? { record_kind: row["record_kind"] }
+      : {}),
   };
 }
 
@@ -87,6 +101,7 @@ export function selectFreshDecisionQuoteForCoupon(
   nowMs = Date.now(),
   minimumExpectedValue = 0.03,
   minimumOdds = 1,
+  allowHistoricalPreMatch = false,
 ): CouponDecisionQuote | null {
   const coverage = readDecisionCoverage(prediction.data_coverage);
   if (!coverage) return null;
@@ -96,6 +111,7 @@ export function selectFreshDecisionQuoteForCoupon(
   if (!market || !selection) return null;
   const isGlobalLockedSnapshot = coverage["global_analysis_only"] === true ||
     String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true";
+  const useHistoricalPrematch = allowHistoricalPreMatch && !isGlobalLockedSnapshot;
 
   const toResult = (
     selected: ProviderOddsQuote & { id: string },
@@ -111,6 +127,13 @@ export function selectFreshDecisionQuoteForCoupon(
     phase: String(selected.phase ?? ""),
     suspended: selected.suspended === true,
     decidedAt,
+    ...(typeof (selected as Record<string, unknown>)["source_quote_id"] === "string"
+      ? { sourceQuoteId: String((selected as Record<string, unknown>)["source_quote_id"]) }
+      : {}),
+    ...((selected as Record<string, unknown>)["record_kind"] === "BASELINE_CACHE" ||
+        (selected as Record<string, unknown>)["record_kind"] === "LIVE_OBSERVATION"
+      ? { recordKind: (selected as Record<string, unknown>)["record_kind"] as "BASELINE_CACHE" | "LIVE_OBSERVATION" }
+      : {}),
   });
 
   // EUROPA can receive a new independently verified D1 price snapshot after
@@ -125,7 +148,8 @@ export function selectFreshDecisionQuoteForCoupon(
       String(coverage["coupon_retry_quote_source"] ?? "") === "D1_PROVIDER_ODDS_REFRESH_V1") {
     const checkedAt = String(coverage["coupon_retry_quote_checked_at"] ?? "").trim();
     const checkedMs = Date.parse(checkedAt);
-    if (Number.isFinite(checkedMs) && checkedMs <= nowMs && nowMs - checkedMs <= 6 * 60 * 60 * 1000) {
+    if (Number.isFinite(checkedMs) && checkedMs <= nowMs &&
+        (useHistoricalPrematch || nowMs - checkedMs <= 6 * 60 * 60 * 1000)) {
       const retryOptions = Array.isArray(coverage["coupon_retry_quote_options"])
         ? coverage["coupon_retry_quote_options"] as unknown[]
         : [];
@@ -145,15 +169,20 @@ export function selectFreshDecisionQuoteForCoupon(
       const candidates = retryOptions
         .map((option) => toDecisionQuoteOption(option, market, selection))
         .filter((option): option is ProviderOddsQuote & { id: string } =>
-          option !== null && isFreshDecisionQuoteForPrediction(option, prediction, nowMs));
-      if (retryPrimary && isFreshDecisionQuoteForPrediction(retryPrimary, prediction, nowMs) &&
+          option !== null && isFreshDecisionQuoteForPrediction(option, prediction, nowMs, useHistoricalPrematch));
+      if (retryPrimary && isFreshDecisionQuoteForPrediction(retryPrimary, prediction, nowMs, useHistoricalPrematch) &&
           !candidates.some((option) => option.id === retryPrimary.id)) {
         candidates.push(retryPrimary);
       }
       if (candidates.length) {
-        const selected = selectFreshCouponQuoteForExpectedValue(
-          candidates, probabilityPercent, nowMs, minimumExpectedValue, minimumOdds,
-        );
+        const kickoffAt = String(prediction.kickoff_at ?? "").trim();
+        const selected = useHistoricalPrematch && kickoffAt
+          ? selectConfirmedPrematchProviderQuoteForExpectedValue(
+              candidates, probabilityPercent, kickoffAt, minimumExpectedValue, minimumOdds, nowMs,
+            )
+          : selectFreshCouponQuoteForExpectedValue(
+              candidates, probabilityPercent, nowMs, minimumExpectedValue, minimumOdds,
+            );
         if (selected) return toResult(selected, checkedAt);
       }
     }
@@ -162,7 +191,9 @@ export function selectFreshDecisionQuoteForCoupon(
   // The original completed-scan snapshot remains the only source for GLOBAL.
   // EUROPA falls back to it only when no valid, recent incremental D1 snapshot
   // is present. Never let a later quote rewrite the immutable first-quote lock.
-  if (String(coverage["decision_quote_status"] ?? "").toUpperCase() !== "FRESH_CONFIRMED" ||
+  const decisionQuoteStatus = String(coverage["decision_quote_status"] ?? "").toUpperCase();
+  if (!(decisionQuoteStatus === "FRESH_CONFIRMED" ||
+        (useHistoricalPrematch && decisionQuoteStatus === "CONFIRMED_PREMATCH")) ||
       String(coverage["decision_quote_market"] ?? "").trim().toUpperCase() !== market ||
       String(coverage["decision_quote_selection"] ?? "").trim().toUpperCase() !== selection) {
     return null;
@@ -175,7 +206,7 @@ export function selectFreshDecisionQuoteForCoupon(
   const decidedAt = String(coverage["decision_quote_decided_at"] ?? "").trim();
   const decidedMs = Date.parse(decidedAt);
   if (!Number.isFinite(decidedMs) || decidedMs > nowMs ||
-      (!isGlobalLockedSnapshot && nowMs - decidedMs > 6 * 60 * 60 * 1000)) {
+      (!useHistoricalPrematch && !isGlobalLockedSnapshot && nowMs - decidedMs > 6 * 60 * 60 * 1000)) {
     return null;
   }
 
@@ -192,6 +223,8 @@ export function selectFreshDecisionQuoteForCoupon(
         captured_at: capturedAt,
         provider_polled_at: coverage["decision_quote_provider_polled_at"],
         price_timestamp: coverage["decision_quote_price_timestamp"],
+        source_quote_id: coverage["decision_quote_source_quote_id"],
+        record_kind: coverage["decision_quote_record_kind"],
       }, market, selection)
     : null;
   const validGlobalLockedPrimary = isGlobalLockedSnapshot && primary &&
@@ -205,7 +238,7 @@ export function selectFreshDecisionQuoteForCoupon(
       .every(value => Number.isFinite(Date.parse(String(value ?? ""))) && Date.parse(String(value ?? "")) <= nowMs)
     ? primary : null;
   const freshPrimary = validGlobalLockedPrimary ??
-    (primary && isFreshDecisionQuoteForPrediction(primary, prediction, nowMs) ? primary : null);
+    (primary && isFreshDecisionQuoteForPrediction(primary, prediction, nowMs, useHistoricalPrematch) ? primary : null);
 
   const rawOptions = Array.isArray(coverage["decision_quote_options"])
     ? coverage["decision_quote_options"] as unknown[]
@@ -219,7 +252,7 @@ export function selectFreshDecisionQuoteForCoupon(
           !/(tipsaudit|fair.?market|strikerapi)/i.test(String(option.provider ?? "")) &&
           [option.captured_at, option.provider_polled_at, option.price_timestamp]
             .every(value => Number.isFinite(Date.parse(String(value ?? ""))) && Date.parse(String(value ?? "")) <= nowMs)
-        : isFreshDecisionQuoteForPrediction(option, prediction, nowMs)));
+        : isFreshDecisionQuoteForPrediction(option, prediction, nowMs, useHistoricalPrematch)));
   let candidates: Array<ProviderOddsQuote & { id: string }>;
   if (isGlobalLockedSnapshot) {
     if (!validGlobalLockedPrimary) return null;
@@ -242,13 +275,17 @@ export function selectFreshDecisionQuoteForCoupon(
             !Number.isFinite(ev) || ev + Number.EPSILON < minimumExpectedValue) return null;
         return locked;
       })()
-    : selectFreshCouponQuoteForExpectedValue(
-        candidates,
-        probabilityPercent,
-        nowMs,
-        minimumExpectedValue,
-        minimumOdds,
-      );
+    : useHistoricalPrematch
+      ? selectConfirmedPrematchProviderQuoteForExpectedValue(
+          candidates, probabilityPercent, String(prediction.kickoff_at ?? ""), minimumExpectedValue, minimumOdds, nowMs,
+        )
+      : selectFreshCouponQuoteForExpectedValue(
+          candidates,
+          probabilityPercent,
+          nowMs,
+          minimumExpectedValue,
+          minimumOdds,
+        );
   if (!selected) return null;
   return toResult(selected, decidedAt);
 }
@@ -331,6 +368,7 @@ export function assessFreshCouponDecisionCandidate(
   probabilityPercent: number,
   couponType: CouponDecisionGroup,
   nowMs = Date.now(),
+  allowHistoricalPreMatch = false,
 ): FreshCouponDecisionAssessment {
   const minimumExpectedValue = couponType === "JACKPOT" || couponType === "TADZIA" ? 0.05 : 0.03;
   const minimumOdds = couponType === "MAIN" ? 1.4 : 1;
@@ -351,7 +389,7 @@ export function assessFreshCouponDecisionCandidate(
   // gate. A 0% diagnostic floor returns the best fresh quote even when no price
   // is +EV; final eligibility still uses the unchanged +3%/+5% policy below.
   const anyFreshQuote = selectFreshDecisionQuoteForCoupon(
-    prediction, probability, nowMs, 0, 1,
+    prediction, probability, nowMs, 0, 1, allowHistoricalPreMatch,
   );
   if (!anyFreshQuote) {
     return {
@@ -360,7 +398,7 @@ export function assessFreshCouponDecisionCandidate(
     };
   }
   const quoteAtMinimumOdds = selectFreshDecisionQuoteForCoupon(
-    prediction, probability, nowMs, 0, minimumOdds,
+    prediction, probability, nowMs, 0, minimumOdds, allowHistoricalPreMatch,
   );
   if (couponType === "MAIN" && (!quoteAtMinimumOdds || Number(quoteAtMinimumOdds.odds) + Number.EPSILON < minimumOdds)) {
     const odds = Number(anyFreshQuote.odds);
@@ -371,7 +409,7 @@ export function assessFreshCouponDecisionCandidate(
     };
   }
   const quote = selectFreshDecisionQuoteForCoupon(
-    prediction, probability, nowMs, minimumExpectedValue, minimumOdds,
+    prediction, probability, nowMs, minimumExpectedValue, minimumOdds, allowHistoricalPreMatch,
   );
   if (!quote) {
     const odds = Number(quoteAtMinimumOdds?.odds ?? anyFreshQuote.odds);
