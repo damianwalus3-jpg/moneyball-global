@@ -87,7 +87,7 @@ describe("EUROPA assistant share payload", () => {
     expect(serialized).not.toContain("private@example.invalid");
     expect(serialized).not.toContain("91.6");
     expect(serialized).not.toContain("coupon_id");
-    expect(report.privacy).toMatchObject({
+    expect(report["privacy"]).toMatchObject({
       api_key_included: false,
       session_cookie_included: false,
       account_identity_included: false,
@@ -96,7 +96,7 @@ describe("EUROPA assistant share payload", () => {
       read_only: true,
       expires_after_minutes: 15,
     });
-    expect(report.summary).toMatchObject({
+    expect(report["summary"]).toMatchObject({
       fixtures_in_report: 1,
       predictions_in_report: 1,
       predictions_with_decision_quote: 1,
@@ -107,19 +107,19 @@ describe("EUROPA assistant share payload", () => {
       initial_locked_quote_records_by_bookmaker: {},
       truncated: false,
     });
-    const prediction = (report.predictions as Array<Record<string, unknown>>)[0]!;
+    const prediction = (report["predictions"] as Array<Record<string, unknown>>)[0]!;
     expect(prediction).toMatchObject({
       match_id: "match-1",
       market: "1X2",
       selection: "1",
       rejection_reason: "EXPECTED_VALUE_TOO_LOW",
     });
-    const coverage = prediction.data_coverage as Record<string, unknown>;
+    const coverage = prediction["data_coverage"] as Record<string, unknown>;
     expect(coverage).toMatchObject({
       decision_quote_bookmaker: "Unibet",
       decision_quote_provider_polled_at: "2027-01-01T21:49:50.000Z",
     });
-    const options = coverage.decision_quote_options as Array<Record<string, unknown>>;
+    const options = coverage["decision_quote_options"] as Array<Record<string, unknown>>;
     expect(options[0]).toMatchObject({
       id: "obs-unibet-1",
       bookmaker: "Unibet",
@@ -138,8 +138,8 @@ describe("EUROPA assistant share payload", () => {
       matches: Array.from({ length: 101 }, (_, index) => ({ id: "m-" + index })),
       predictions: Array.from({ length: 101 }, (_, index) => ({ id: "p-" + index })),
     });
-    expect((report.matches as unknown[])).toHaveLength(100);
-    expect((report.predictions as unknown[])).toHaveLength(100);
-    expect((report.summary as Record<string, unknown>).truncated).toBe(true);
+    expect((report["matches"] as unknown[])).toHaveLength(100);
+    expect((report["predictions"] as unknown[])).toHaveLength(100);
+    expect((report["summary"] as Record<string, unknown>).truncated).toBe(true);
   });
 });
