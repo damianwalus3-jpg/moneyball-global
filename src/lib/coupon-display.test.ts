@@ -159,6 +159,31 @@ describe("coupon current-odds evidence", () => {
     }]);
   });
 
+  it("preserves historical quote policy and observation provenance for transparent coupon display", () => {
+    const notes = "MONEYBALL | CURRENT_ODDS_SNAPSHOT_V1:" + JSON.stringify([{
+      match_id: "match-historical",
+      odds: 1.84,
+      provider: "API-Football",
+      bookmaker: "Bwin Belgium",
+      captured_at: "2026-12-29T03:55:00.000Z",
+      source_quote_id: "provider-source-quote",
+      observation_id: "history-observation",
+      record_kind: "LIVE_OBSERVATION",
+      quote_policy: "LATEST_CONFIRMED_PREMATCH_IMMUTABLE",
+    }]);
+    expect(parseCouponCurrentOddsEvidence(notes)).toEqual([{
+      match_id: "match-historical",
+      odds: 1.84,
+      provider: "API-Football",
+      bookmaker: "Bwin Belgium",
+      captured_at: "2026-12-29T03:55:00.000Z",
+      source_quote_id: "provider-source-quote",
+      observation_id: "history-observation",
+      record_kind: "LIVE_OBSERVATION",
+      quote_policy: "LATEST_CONFIRMED_PREMATCH_IMMUTABLE",
+    }]);
+  });
+
   it("ignores legacy notes and malformed or incomplete evidence", () => {
     expect(parseCouponCurrentOddsEvidence("old coupon notes")).toEqual([]);
     expect(parseCouponCurrentOddsEvidence("CURRENT_ODDS_SNAPSHOT_V1:not-json")).toEqual([]);
