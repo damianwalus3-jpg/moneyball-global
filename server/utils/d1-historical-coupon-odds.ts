@@ -122,11 +122,12 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
 
 
 /**
- * Select from each bookmaker's latest confirmed pre-match observation for the
- * exact market/selection. EV and MAIN odds floors are unchanged. Recency wins
- * between quotes that clear the financial gates; if none clear, return the
- * newest valid observation so the caller can report the EV/odds rejection
- * without losing the underlying model candidate.
+ * Select the newest confirmed, unsuspended pre-match observation for the
+ * exact fixture/market/selection, across every bookmaker. The EV and minimum
+ * odds checks are deliberately applied AFTER selection: an older, better
+ * looking price must never replace a newer real quote just to pass a gate.
+ * This keeps the displayed/decision price honest; coupon eligibility remains
+ * controlled by the unchanged probability, odds and EV policy downstream.
  */
 export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends ProviderOddsQuote & { id?: string }>(
   rows: readonly T[],
@@ -144,20 +145,14 @@ export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends Pro
       minimumExpectedValue < 0 || !Number.isFinite(minimumOdds) || minimumOdds < 1) {
     return null;
   }
-  const aboveOddsFloor = valid.filter((row) => Number(row.odds) + Number.EPSILON >= minimumOdds);
-  const aboveEvFloor = aboveOddsFloor.filter((row) =>
-    (probabilityPercent / 100) * Number(row.odds) - 1 + Number.EPSILON >= minimumExpectedValue,
-  );
-  const pool = aboveEvFloor.length
-    ? aboveEvFloor
-    : aboveOddsFloor.length
-      ? aboveOddsFloor
-      : valid;
-  // Keep the existing bookmaker preference first; compareProviderQuotes
-  // then prefers the newest observation within the same bookmaker tier.
-  pool.sort((left, right) =>
+  const capturedAtMs = (row: T) => {
+    const value = Date.parse(String(row.captured_at ?? ""));
+    return Number.isFinite(value) ? value : 0;
+  };
+  valid.sort((left, right) =>
+    capturedAtMs(right) - capturedAtMs(left) ||
     compareProviderQuotes(left, right) ||
     String(left.id ?? "").localeCompare(String(right.id ?? ""))
   );
-  return pool[0] ?? null;
+  return valid[0] ?? null;
 }
