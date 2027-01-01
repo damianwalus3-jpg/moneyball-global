@@ -99,6 +99,7 @@ export function getGlobalG3ScheduledRetryAt(
 }
 
 const GLOBAL_G3_MARKET_CATALOGUE_RETRY_DELAY_MS = 24 * 60 * 60 * 1000;
+const GLOBAL_G3_MARKET_CATALOGUE_SELECTOR_VERSION = "zero-handicap-fulltime-1x2-v1";
 
 /** A stable market-catalogue mismatch is retried at most daily to protect the provider's monthly free quota. */
 export function getGlobalG3MarketCatalogueRetryAt(
@@ -106,7 +107,8 @@ export function getGlobalG3MarketCatalogueRetryAt(
   now = Date.now(),
 ): string | null {
   if (!state || state["status"] !== "blocked" ||
-      state["reason"] !== "ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE") return null;
+      state["reason"] !== "ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE" ||
+      state["market_catalogue_version"] !== GLOBAL_G3_MARKET_CATALOGUE_SELECTOR_VERSION) return null;
   const updatedAt = Date.parse(String(state["updated_at"] ?? ""));
   if (!Number.isFinite(updatedAt)) return null;
   const retryAt = updatedAt + GLOBAL_G3_MARKET_CATALOGUE_RETRY_DELAY_MS;
@@ -138,6 +140,7 @@ export async function saveGlobalG3SchedulerState(
     quotes_saved: Number(state["quotes_saved"] ?? 0),
     provider_errors: Number(state["provider_errors"] ?? 0),
     resume_at: String(state["resume_at"] ?? "").trim() || null,
+    market_catalogue_version: String(state["market_catalogue_version"] ?? "").trim().slice(0, 80) || null,
     updated_at: updatedAt,
   };
   const result = await db.prepare(
@@ -344,6 +347,9 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
         action,
         phase: step.phase ?? progress.phase ?? "unknown",
         reason: failureReason,
+        ...(failureReason === "ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE"
+          ? { market_catalogue_version: GLOBAL_G3_MARKET_CATALOGUE_SELECTOR_VERSION }
+          : {}),
       };
       await record(blocked);
       return blocked;
