@@ -71,8 +71,7 @@ export function selectOddsPapiFullTime1X2Market(value: unknown): OddsPapiHistori
     Number(item["sportId"]) === 10 &&
     item["playerProp"] === false &&
     String(item["period"] ?? "").trim().toLowerCase() === "fulltime" &&
-    (String(item["marketType"] ?? "").trim().toLowerCase() === "1x2" ||
-      /full.?time result|match winner/i.test(String(item["marketName"] ?? ""))),
+    String(item["marketType"] ?? "").trim().toLowerCase() === "1x2",
   );
   if (matches.length !== 1) return null;
   const market = matches[0]!;
