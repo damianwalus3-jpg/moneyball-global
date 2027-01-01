@@ -834,7 +834,6 @@ async function d1Request<T extends D1ApiEnvelope>(
     );
   }
 
-  const endpoint = path.split("?")[0] ?? path;
   const cfRay = response.headers.get("cf-ray") ?? response.headers.get("x-request-id") ?? "";
   const contentType = (response.headers.get("content-type") ?? "unknown").slice(0, 100);
   let responseText = "";
