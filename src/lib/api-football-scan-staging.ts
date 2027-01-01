@@ -97,7 +97,16 @@ export async function loadPendingBrowserApiFootballScan(
     if (age >= 0 && age <= STAGING_TTL_MS) return memoryRecord.payload;
     inMemoryFallback.delete(id);
   }
-  const database = await openDatabase();
+  let database: IDBDatabase;
+  try {
+    database = await openDatabase();
+  } catch (error) {
+    // Defer the unsupported-browser error until the preflight/scan guard. That
+    // still prevents provider calls, but allows a free read-only D1 diagnostic
+    // to explain the blocker first.
+    if (error instanceof Error && error.message.includes("PAMIĘĆ_WZNOWIENIA_NIEDOSTĘPNA")) return null;
+    throw error;
+  }
   try {
     return await new Promise<BrowserOddsInput | null>((resolve, reject) => {
       const transaction = database.transaction(STORE_NAME, "readwrite");
