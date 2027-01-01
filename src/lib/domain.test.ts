@@ -1360,7 +1360,7 @@ describe("EUROPA retryable prematch price rejection parity", () => {
   it("allows the exact historic-prematch missing-quote reason in the server writer", () => {
     const candidate = prediction("historic-prematch", "historic-match", 82, {
       verdict: "ODRZUCONY",
-      rejection_reason: "Brak potwierdzonego kursu przedmeczowego dla tego rynku i selekcji.",
+      rejection_reason: "Brak potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji.",
       data_coverage: {
         fixture_scope: "europe",
         model_source_type: "D1_VERIFIED_HISTORY_POISSON",
@@ -1377,7 +1377,7 @@ describe("EUROPA retryable prematch price rejection parity", () => {
     const now = Date.parse("2027-01-01T10:00:00.000Z");
     const candidate = prediction("historic-prematch-client", "historic-match-client", 82, {
       verdict: "ODRZUCONY",
-      rejection_reason: "Brak potwierdzonego kursu przedmeczowego dla tego rynku i selekcji.",
+      rejection_reason: "Brak potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji.",
       data_coverage: {
         fixture_scope: "europe",
         model_source_type: "D1_VERIFIED_HISTORY_POISSON",
