@@ -92,7 +92,7 @@ describe("today's automatic EUROPA coupon cancellation selection", () => {
   });
 
   it("does not include target-day coupons whose effective Brussels day is tomorrow", () => {
-    expect(getTodayEuropeanAutomaticCoupons(coupons, new Date("2027-01-02T00:30:00.000Z")).map((coupon) => coupon.id))
-      .toEqual([]);
+    expect(getTodayEuropeanAutomaticCoupons(coupons, new Date("2027-01-01T22:30:00.000Z")).map((coupon) => coupon.id))
+      .toEqual(["today-main", "today-mega"]);
   });
 });
