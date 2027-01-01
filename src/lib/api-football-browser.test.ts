@@ -50,6 +50,18 @@ function fixture(
   };
 }
 
+/**
+ * History-enrichment tests need a genuinely upcoming NS fixture relative to
+ * the real test clock. The production history importer intentionally skips
+ * finished/live matches even if the request payload is labelled as today's.
+ */
+function futureFixture(...args: Parameters<typeof fixture>): Record<string, unknown> {
+  const value = fixture(...args);
+  const fixtureRow = value["fixture"] as Record<string, unknown>;
+  fixtureRow["date"] = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  return value;
+}
+
 function leagueEntry(
   id: number,
   name: string,
@@ -600,13 +612,13 @@ describe("browser-direct API-Football full daily scan transport", () => {
       .mockResolvedValueOnce(response({
         errors: [],
         response: [
-          fixture(10, "England", "Premier League", "Arsenal", "Chelsea"),
-          fixture(11, "Poland", "III Liga", "Team C", "Team D"),
-          fixture(12, "England", "FA Cup", "Team E", "Team F"),
-          fixture(13, "USA", "Major League Soccer", "Team G", "Team H"),
-          fixture(14, "Sweden", "Damallsvenskan", "Team I", "Team J"),
-          fixture(15, "Poland", "Senior Football Competition", "Team K", "Team L"),
-          fixture(16, "Serbia", "Prva Liga", "Loznica", "Metalac GM"),
+          futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea"),
+          futureFixture(11, "Poland", "III Liga", "Team C", "Team D"),
+          futureFixture(12, "England", "FA Cup", "Team E", "Team F"),
+          futureFixture(13, "USA", "Major League Soccer", "Team G", "Team H"),
+          futureFixture(14, "Sweden", "Damallsvenskan", "Team I", "Team J"),
+          futureFixture(15, "Poland", "Senior Football Competition", "Team K", "Team L"),
+          futureFixture(16, "Serbia", "Prva Liga", "Loznica", "Metalac GM"),
         ],
         results: 7,
         paging: { current: 1, total: 1 },
@@ -1074,7 +1086,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        errors: [], response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -1109,7 +1121,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     saveBrowserApiFootballKey(KEY);
     const homeId = 2010;
     const awayId = 3010;
-    const target = fixture(10, "England", "Premier League", "Arsenal", "Chelsea");
+    const target = futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea");
     delete (target["league"] as Record<string, unknown>)["season"];
 
     const homeRecent = teamHistoryMatch(
@@ -1212,7 +1224,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        errors: [], response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -1301,7 +1313,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     ];
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        errors: [], response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -1388,7 +1400,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const firstFetch = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        errors: [], response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -1443,7 +1455,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     ];
     const resumeFetch = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        errors: [], response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(100, 100))
@@ -1487,7 +1499,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
         errors: [],
-        response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
