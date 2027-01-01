@@ -271,6 +271,54 @@ describe("EUROPA confirmed historical pre-match decision snapshots", () => {
     expect(belowEv.reason).toBe("EXPECTED_VALUE_TOO_LOW");
   });
 
+  it("uses the newest bookmaker in incremental EUROPA refresh options, not the older Bwin price", () => {
+    const candidate = scopeHistoricalPrediction(1.75);
+    const olderBwin = {
+      ...quote("retry-bwin-old", 1.75),
+      bookmaker: "Bwin Belgium",
+      captured_at: "2026-12-29T09:50:00.000Z",
+      provider_polled_at: "2026-12-29T09:49:00.000Z",
+      price_timestamp: "2026-12-29T09:48:00.000Z",
+    };
+    const newerUnibet = {
+      ...quote("retry-unibet-new", 1.30),
+      bookmaker: "Unibet",
+      captured_at: "2026-12-29T09:55:00.000Z",
+      provider_polled_at: "2026-12-29T09:54:00.000Z",
+      price_timestamp: "2026-12-29T09:53:00.000Z",
+    };
+    Object.assign(candidate.data_coverage, {
+      decision_quote_status: "NO_FRESH_QUOTE",
+      decision_quote_id: null,
+      coupon_retry_quote_status: "FRESH_CONFIRMED",
+      coupon_retry_quote_market: "1X2",
+      coupon_retry_quote_selection: "1",
+      coupon_retry_quote_checked_at: "2026-12-29T09:59:00.000Z",
+      coupon_retry_quote_id: olderBwin.id,
+      coupon_retry_quote_odds: olderBwin.odds,
+      coupon_retry_quote_source: "D1_PROVIDER_ODDS_REFRESH_V1",
+      coupon_retry_quote_provider: "API-Football",
+      coupon_retry_quote_bookmaker: olderBwin.bookmaker,
+      coupon_retry_quote_captured_at: olderBwin.captured_at,
+      coupon_retry_quote_provider_polled_at: olderBwin.provider_polled_at,
+      coupon_retry_quote_price_timestamp: olderBwin.price_timestamp,
+      coupon_retry_quote_phase: "prematch",
+      coupon_retry_quote_suspended: false,
+      coupon_retry_quote_options: [olderBwin, newerUnibet],
+    });
+    const result = assessCouponDecisionCandidateForScope(
+      candidate, 70, "MEGA", historicalNow, "europe",
+    );
+    expect(result.eligible).toBe(false);
+    expect(result.reason).toBe("EXPECTED_VALUE_TOO_LOW");
+    expect(result.quote).toMatchObject({
+      id: "retry-unibet-new",
+      bookmaker: "Unibet",
+      odds: 1.30,
+    });
+    expect(result.ev_percent).toBeCloseTo(-9, 8);
+  });
+
   it("uses the newest EUROPA bookmaker quote even when an older Bwin price has higher EV", () => {
     const olderBwin = {
       ...quote("history-bwin-old", 1.75),
