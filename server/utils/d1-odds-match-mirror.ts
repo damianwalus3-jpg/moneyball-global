@@ -41,6 +41,18 @@ const VERIFIED_ODDS_OWNERS = new WeakMap<D1DatabaseBinding, Set<string>>();
 const pause = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
+/** Prefer the deepest D1 batch error over wrapper prefixes so the UI gets the real cause. */
+function safeOddsMirrorErrorDetail(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const nativeErrors = [...raw.matchAll(/(?:^|;\\s*)error=([^;]+)/gi)];
+  const deepest = nativeErrors.at(-1)?.[1]?.trim();
+  if (deepest) {
+    return getSafeD1ApiFootballCooldownErrorDetail(new Error(deepest)) ||
+      getSafeD1ApiFootballCooldownErrorDetail(error);
+  }
+  return getSafeD1ApiFootballCooldownErrorDetail(error);
+}
+
 /**
  * Retry only explicit D1 overloads. All operations passed here are reads or
  * idempotent INSERT OR IGNORE / ON CONFLICT upserts; never wrap financial writes.
@@ -58,7 +70,7 @@ async function withOddsMirrorOverloadRetry<T>(
         classifyD1ApiFootballCooldownReadError(error) !== "D1_OVERLOADED" ||
         attempt >= delays.length
       ) {
-        const detail = getSafeD1ApiFootballCooldownErrorDetail(error) || "UNKNOWN_D1_ERROR";
+        const detail = safeOddsMirrorErrorDetail(error) || "UNKNOWN_D1_ERROR";
         throw new Error(
           "D1_ODDS_MIRROR_OPERATION_FAILED; operation=" + operationName +
           "; attempts=" + (attempt + 1) + "; diagnostic=" +
