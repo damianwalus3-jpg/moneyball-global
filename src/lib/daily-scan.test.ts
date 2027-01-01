@@ -232,53 +232,49 @@ describe("European coupon evidence refresh", () => {
 });
 
 describe("automatic coupon generation readiness", () => {
-  it("waits for more odds pages when no fresh stored quotes are available", () => {
-    expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: false })).toBe(false);
-    expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: false, freshBookmakerQuotes: 0 })).toBe(false);
+  it("attempts coupon generation from a completed scan even when new odds pagination is partial", () => {
+    expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: false })).toBe(true);
+    expect(canGenerateAutomaticCouponsAfterScan({
+      oddsComplete: false,
+      freshBookmakerQuotes: 0,
+    })).toBe(true);
     expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: true })).toBe(true);
   });
 
-  it("allows a safe generator attempt from existing fresh quotes when new odds pagination fails", () => {
+  it("does not use a count of newly fetched quotes as a prerequisite for stored historical quotes", () => {
     expect(canGenerateAutomaticCouponsAfterScan({
       oddsComplete: false,
-      freshBookmakerQuotes: 84,
-      historyComplete: true,
+      freshBookmakerQuotes: -1,
+    })).toBe(true);
+    expect(canGenerateAutomaticCouponsAfterScan({
+      oddsComplete: false,
+      freshBookmakerQuotes: 1.5,
     })).toBe(true);
   });
 
-  it("still blocks when explicitly requested team history is incomplete", () => {
+  it("still blocks when explicitly required team history is incomplete", () => {
     expect(canGenerateAutomaticCouponsAfterScan({
       oddsComplete: false,
       freshBookmakerQuotes: 84,
       historyComplete: false,
     })).toBe(false);
-    expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: true, historyComplete: false })).toBe(false);
-    expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: true, historyComplete: true })).toBe(true);
-  });
-
-  it("does not treat invalid or negative quote counts as fresh evidence", () => {
-    expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: false, freshBookmakerQuotes: -1 })).toBe(false);
-    expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: false, freshBookmakerQuotes: 1.5 })).toBe(false);
-  });
-
-  it("does not block GLOBAL quote preflight when optional browser history is incomplete", () => {
     expect(canGenerateAutomaticCouponsAfterScan({
       oddsComplete: true,
       historyComplete: false,
-      historyRequired: false,
-    })).toBe(true);
+    })).toBe(false);
     expect(canGenerateAutomaticCouponsAfterScan({
-      oddsComplete: false,
-      freshBookmakerQuotes: 84,
-      historyComplete: false,
-      historyRequired: false,
+      oddsComplete: true,
+      historyComplete: true,
     })).toBe(true);
+  });
+
+  it("allows an optional incomplete history import because each candidate is checked independently", () => {
     expect(canGenerateAutomaticCouponsAfterScan({
       oddsComplete: false,
       freshBookmakerQuotes: 0,
       historyComplete: false,
       historyRequired: false,
-    })).toBe(false);
+    })).toBe(true);
   });
 
   it("keeps compatible behavior for scan sources without pagination/history fields", () => {
