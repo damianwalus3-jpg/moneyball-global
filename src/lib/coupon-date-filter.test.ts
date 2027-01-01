@@ -72,3 +72,27 @@ describe("coupon navigation search", () => {
     expect(normalizeCouponNavigationSearch({ couponType: " mega ", couponDate: "today" })).toEqual({ couponType: "MEGA", couponDate: "today" });
   });
 });
+
+
+describe("today's automatic EUROPA coupon cancellation selection", () => {
+  const now = new Date("2027-01-01T01:45:00.000Z"); // 02:45 in Belgium.
+  const coupons = [
+    { id: "today-main", name: "MONEYBALL AUTO MAIN #1", status: "in_play", created_at: "2027-01-01T01:42:46.000Z", notes: null },
+    { id: "today-mega", name: "MONEYBALL AUTO MEGA #1", status: "pending", created_at: "2027-01-01T01:40:00.000Z", notes: "AUTO_V1" },
+    { id: "settled", name: "MONEYBALL AUTO MAIN #2", status: "won", created_at: "2027-01-01T01:40:00.000Z", notes: null },
+    { id: "yesterday", name: "MONEYBALL AUTO MAIN #3", status: "pending", created_at: "2026-12-31T22:30:00.000Z", notes: null },
+    { id: "tomorrow", name: "MONEYBALL AUTO MAIN #4", status: "pending", created_at: "2027-01-01T01:40:00.000Z", notes: "COUPON_TARGET_DATE_V1:2027-01-02" },
+    { id: "global", name: "MONEYBALL AUTO GLOBAL MAIN #1", status: "pending", created_at: "2027-01-01T01:40:00.000Z", notes: "GLOBAL_COUPON_SCOPE_V1" },
+    { id: "manual", name: "My manual coupon", status: "pending", created_at: "2027-01-01T01:40:00.000Z", notes: null },
+  ];
+
+  it("selects only today's active automatic EUROPA coupons", () => {
+    expect(getTodayEuropeanAutomaticCoupons(coupons, now).map((coupon) => coupon.id))
+      .toEqual(["today-main", "today-mega"]);
+  });
+
+  it("does not include target-day coupons whose effective Brussels day is tomorrow", () => {
+    expect(getTodayEuropeanAutomaticCoupons(coupons, new Date("2027-01-01T22:30:00.000Z")).map((coupon) => coupon.id))
+      .toEqual([]);
+  });
+});

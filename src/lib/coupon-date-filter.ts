@@ -72,3 +72,32 @@ export function normalizeCouponNavigationSearch(value: Record<string, unknown>):
       : "today",
   };
 }
+
+
+export interface AutomaticCouponCancellationCandidate {
+  name?: string | null;
+  status?: string | null;
+  created_at: string;
+  notes?: string | null;
+}
+
+/**
+ * Select only today's active automatic EUROPA coupons. Never include settled,
+ * manual, future-dated, or explicitly GLOBAL coupons in the bulk cancel action.
+ */
+export function getTodayEuropeanAutomaticCoupons<T extends AutomaticCouponCancellationCandidate>(
+  coupons: T[],
+  now: Date = new Date(),
+): T[] {
+  const today = brusselsDayKey(now);
+  return coupons.filter((coupon) => {
+    const name = String(coupon.name ?? "").trim().toUpperCase();
+    const status = String(coupon.status ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+    const notes = String(coupon.notes ?? "");
+    return name.startsWith("MONEYBALL AUTO ") &&
+      !name.includes("GLOBAL") &&
+      !notes.includes("GLOBAL_COUPON_SCOPE_V1") &&
+      ["pending", "open", "in_play"].includes(status) &&
+      getCouponEffectiveBrusselsDay(coupon) === today;
+  });
+}
