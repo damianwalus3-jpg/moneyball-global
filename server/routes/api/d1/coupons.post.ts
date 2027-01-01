@@ -671,7 +671,7 @@ export default defineHandler(async (event) => {
               "SELECT observation_id,source_quote_id,match_id,provider,bookmaker,odds,suspended,phase," +
                 "price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,record_kind " +
                 "FROM provider_odds_observations WHERE owner_id=? AND observation_id=? AND match_id=? LIMIT 1"
-            ).bind(user.id, currentQuote.quoteId, prediction.match_id).first<Record<string, unknown>>();
+            ).bind(user.id, currentQuote.observationId ?? "", prediction.match_id).first<Record<string, unknown>>();
           } catch {
             return jsonResponse({
               ok: false,
@@ -694,7 +694,7 @@ export default defineHandler(async (event) => {
             price_timestamp: String(storedHistoricalQuote["price_timestamp"] ?? ""),
           } : null;
           const sameDecision = Boolean(storedHistoricalQuote && historicalQuote &&
-            String(storedHistoricalQuote["observation_id"]) === currentQuote.quoteId &&
+            String(storedHistoricalQuote["observation_id"]) === String(currentQuote.observationId ?? "") &&
             (!currentQuote.sourceQuoteId || String(storedHistoricalQuote["source_quote_id"]) === currentQuote.sourceQuoteId) &&
             String(storedHistoricalQuote["record_kind"]) === currentQuote.recordKind &&
             Number(storedHistoricalQuote["odds"]) === currentQuote.odds &&
