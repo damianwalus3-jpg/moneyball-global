@@ -802,7 +802,7 @@ function Kupony() {
                           )}
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
                             {isPaperCoupon
-                              ? <span className="text-muted-foreground">Typ statystyczny · bez kursu</span>
+                              ? <span className="text-muted-foreground">Typ bez kursu</span>
                               : <span>Kurs kuponu <strong>{fmtOdds(price)}</strong></span>}
                             <span className="text-muted-foreground">
                               {isPaperCoupon
