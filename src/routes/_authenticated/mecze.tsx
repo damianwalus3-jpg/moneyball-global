@@ -189,7 +189,7 @@ type StoredAutomaticCouponReport = AutomaticCouponReport & {
  source_fingerprint?: string;
  error?: string;
 };
-type CouponPageSnapshot = Awaited<ReturnType<typeof fetchD1CouponGeneratorContext>> | Awaited<ReturnType<typeof fetchD1CouponPageData>>;
+type CouponPageSnapshot = Awaited<ReturnType<typeof fetchD1CouponPageData>>;
 
 async function fetchAutomaticCouponContext(
  targetDate:string,
