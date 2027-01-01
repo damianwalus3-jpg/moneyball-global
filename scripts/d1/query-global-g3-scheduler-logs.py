@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read only sanitized G3 scheduled-import Worker log summaries via Cloudflare Observability."""
+"""Read-only sanitized G3 scheduled-import Worker log summaries via Cloudflare Observability."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from pathlib import Path
 
 MARKER = "[moneyball-global-g3-oddspapi-scheduled]"
 API_BASE = "https://api.cloudflare.com/client/v4"
+REQUIRED_READ_PERMISSION = "Workers Observability Read"
 
 
 def sanitize_reason(value: object) -> str:
@@ -23,6 +24,28 @@ def sanitize_reason(value: object) -> str:
     text = re.sub(r"(?i)(authorization[:=]\s*)[^,;]+", r"\1[REDACTED]", text)
     text = re.sub(r"https?://\S+", "[URL]", text)
     return text
+
+
+def diagnostic_report_path() -> Path:
+    return Path(os.environ.get(
+        "G3_DIAGNOSTIC_REPORT",
+        "artifacts/global-g3-scheduler-diagnostic.json",
+    ))
+
+
+def write_report(output: dict[str, object]) -> Path:
+    path = diagnostic_report_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(output, indent=2), encoding="utf-8")
+    return path
+
+
+def append_step_summary(message: str) -> None:
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+    if not summary_path:
+        return
+    with Path(summary_path).open("a", encoding="utf-8") as summary:
+        summary.write(message.rstrip() + "\n")
 
 
 def safe_progress(message: object) -> dict[str, object] | None:
@@ -51,6 +74,45 @@ def safe_progress(message: object) -> dict[str, object] | None:
         item = value[key]
         result[key] = sanitize_reason(item) if key in ("status", "action", "phase", "reason") else item
     return result
+
+
+def write_permission_denied_report() -> Path:
+    output: dict[str, object] = {
+        "ok": False,
+        "status": "PERMISSION_DENIED",
+        "diagnostic_available": False,
+        "query_executed": False,
+        "http_status": 403,
+        "window": "last_7_days",
+        "matched_scheduler_events": None,
+        "events": [],
+        "required_permission": REQUIRED_READ_PERMISSION,
+        "note": (
+            "Cloudflare denied the telemetry query. No scheduler events were read; "
+            "G3 scheduler health is unknown and must not be inferred from this report."
+        ),
+    }
+    path = write_report(output)
+    append_step_summary(
+        "### ⚠️ G3 Worker log diagnostic: Cloudflare permission denied\n\n"
+        "The telemetry query was **not executed** (HTTP 403). This report contains no "
+        "scheduler events, so G3 scheduler health remains **unknown**. Grant the existing "
+        f"Cloudflare Actions token the read-only permission **{REQUIRED_READ_PERMISSION}** "
+        "for this account, then rerun the diagnostic. Do not grant write access or put a "
+        "token value in chat or source control. The diagnostic remains failed until access "
+        "is corrected."
+    )
+    print(
+        "G3_SCHEDULER_DIAGNOSTIC_UNAVAILABLE "
+        + json.dumps({
+            "status": "PERMISSION_DENIED",
+            "http_status": 403,
+            "query_executed": False,
+            "report": str(path),
+        }),
+        file=sys.stderr,
+    )
+    return path
 
 
 def main() -> int:
@@ -96,6 +158,12 @@ def main() -> int:
         with urllib.request.urlopen(request, timeout=60) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
+        if error.code == 403:
+            write_permission_denied_report()
+            raise RuntimeError(
+                "Cloudflare Observability HTTP 403; grant the existing Actions token "
+                f"the {REQUIRED_READ_PERMISSION} read-only permission."
+            ) from None
         raise RuntimeError(f"Cloudflare Observability HTTP {error.code}") from None
 
     if payload.get("success") is not True:
@@ -128,17 +196,22 @@ def main() -> int:
         })
 
     rows.sort(key=lambda item: int(item.get("timestamp_ms") or 0))
-    output = {
+    output: dict[str, object] = {
         "ok": True,
+        "status": "COMPLETE",
+        "diagnostic_available": True,
+        "query_executed": True,
         "window": "last_7_days",
         "query_count": event_block.get("count", len(rows)),
         "matched_scheduler_events": len(rows),
         "events": rows,
         "note": "Only sanitized scheduler progress fields are retained; credentials, owner IDs and fixture-level data are excluded.",
     }
-    path = Path(os.environ.get("G3_DIAGNOSTIC_REPORT", "artifacts/global-g3-scheduler-diagnostic.json"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(output, indent=2), encoding="utf-8")
+    path = write_report(output)
+    append_step_summary(
+        "### G3 Worker log diagnostic: complete\n\n"
+        f"Read-only telemetry query completed. Sanitized scheduler events matched: **{len(rows)}**."
+    )
     print("G3_SCHEDULER_DIAGNOSTIC " + json.dumps({
         "ok": True,
         "matched_scheduler_events": len(rows),
