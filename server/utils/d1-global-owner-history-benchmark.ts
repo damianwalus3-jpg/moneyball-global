@@ -2168,7 +2168,7 @@ export function buildGlobalOwnerG3RecencyParameterShadowReport(
   };
 }
 
-const GLOBAL_OWNER_G3_MARKET_BLEND_WEIGHTS = [0.1, 0.2, 0.3, 0.4, 0.5] as const;
+const GLOBAL_OWNER_G3_MARKET_BLEND_WEIGHTS = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8] as const;
 
 export interface GlobalOwnerG3MarketBlendShadowReport {
   status: "COMPLETE" | "INSUFFICIENT_DEVELOPMENT_MARKET_QUOTES";
