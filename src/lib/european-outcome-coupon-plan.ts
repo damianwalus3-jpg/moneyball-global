@@ -1,9 +1,7 @@
-export type EuropeanOutcomeCouponType = "MAIN" | "JACKPOT" | "MEGA" | "TADZIA";
-
 export interface EuropeanOutcomeCouponCandidate {
   id: string;
   match_id: string;
-  fixture_key?: string | null;
+  fixture_key?: string;
   probability: number | null;
 }
 
@@ -14,10 +12,10 @@ export interface EuropeanOutcomeCouponTargets {
   tadzia: number;
 }
 
-export interface EuropeanOutcomeCouponGroup {
-  type: EuropeanOutcomeCouponType;
+export interface EuropeanOutcomeCouponGroup<T extends EuropeanOutcomeCouponCandidate = EuropeanOutcomeCouponCandidate> {
+  type: "MAIN" | "JACKPOT" | "MEGA" | "TADZIA";
   targetLegs: 1 | 3;
-  batches: EuropeanOutcomeCouponCandidate[][];
+  batches: T[][];
 }
 
 function fixtureKey(candidate: EuropeanOutcomeCouponCandidate): string {
@@ -26,16 +24,17 @@ function fixtureKey(candidate: EuropeanOutcomeCouponCandidate): string {
 
 /**
  * Build the quote-free EUROPA fallback using the same four coupon types shown
- * in the app. It preserves calibrated probability and fixture uniqueness.
+ * in the app. It preserves the full source prediction object and its calibrated
+ * probability, as well as fixture uniqueness.
  *
  * This planner never invents odds or EV. The resulting PAPER records are only
  * settled against verified match results and never touch the bankroll.
  */
-export function buildEuropeanOutcomeCouponPlan(input: {
-  candidates: readonly EuropeanOutcomeCouponCandidate[];
+export function buildEuropeanOutcomeCouponPlan<T extends EuropeanOutcomeCouponCandidate>(input: {
+  candidates: readonly T[];
   targets: EuropeanOutcomeCouponTargets;
   reservedFixtureKeys?: ReadonlySet<string>;
-}): EuropeanOutcomeCouponGroup[] {
+}): EuropeanOutcomeCouponGroup<T>[] {
   const reserved = new Set(input.reservedFixtureKeys ?? []);
   const sorted = [...input.candidates]
     .filter((candidate) => {
@@ -51,9 +50,9 @@ export function buildEuropeanOutcomeCouponPlan(input: {
 
   const take = (
     count: number,
-    predicate: (candidate: EuropeanOutcomeCouponCandidate) => boolean = () => true,
-  ): EuropeanOutcomeCouponCandidate[] => {
-    const selected: EuropeanOutcomeCouponCandidate[] = [];
+    predicate: (candidate: T) => boolean = () => true,
+  ): T[] => {
+    const selected: T[] = [];
     for (const candidate of sorted) {
       if (selected.length >= count) break;
       const key = fixtureKey(candidate);
@@ -64,7 +63,7 @@ export function buildEuropeanOutcomeCouponPlan(input: {
     return selected;
   };
 
-  const groups: EuropeanOutcomeCouponGroup[] = [];
+  const groups: EuropeanOutcomeCouponGroup<T>[] = [];
 
   const mainBatches = take(Math.max(0, Math.floor(input.targets.main)))
     .map((candidate) => [candidate]);
@@ -85,7 +84,7 @@ export function buildEuropeanOutcomeCouponPlan(input: {
     }
   }
 
-  const megaBatches: EuropeanOutcomeCouponCandidate[][] = [];
+  const megaBatches: T[][] = [];
   const megaCount = Math.max(0, Math.floor(input.targets.mega));
   for (let index = 0; index < megaCount; index += 1) {
     const batch = take(3);
