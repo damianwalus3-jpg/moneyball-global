@@ -112,6 +112,10 @@ export function selectFreshDecisionQuoteForCoupon(
   const isGlobalLockedSnapshot = coverage["global_analysis_only"] === true ||
     String(coverage["global_analysis_only"] ?? "").toLowerCase() === "true";
   const useHistoricalPrematch = allowHistoricalPreMatch && !isGlobalLockedSnapshot;
+  const hasHistoricalDecisionRecord = useHistoricalPrematch && (
+    coverage["decision_quote_record_kind"] === "BASELINE_CACHE" ||
+    coverage["decision_quote_record_kind"] === "LIVE_OBSERVATION"
+  );
 
   const toResult = (
     selected: ProviderOddsQuote & { id: string },
@@ -196,7 +200,7 @@ export function selectFreshDecisionQuoteForCoupon(
   // is present. Never let a later quote rewrite the immutable first-quote lock.
   const decisionQuoteStatus = String(coverage["decision_quote_status"] ?? "").toUpperCase();
   if (!(decisionQuoteStatus === "FRESH_CONFIRMED" ||
-        (useHistoricalPrematch && decisionQuoteStatus === "CONFIRMED_PREMATCH")) ||
+        (hasHistoricalDecisionRecord && decisionQuoteStatus === "CONFIRMED_PREMATCH")) ||
       String(coverage["decision_quote_market"] ?? "").trim().toUpperCase() !== market ||
       String(coverage["decision_quote_selection"] ?? "").trim().toUpperCase() !== selection) {
     return null;
@@ -209,7 +213,7 @@ export function selectFreshDecisionQuoteForCoupon(
   const decidedAt = String(coverage["decision_quote_decided_at"] ?? "").trim();
   const decidedMs = Date.parse(decidedAt);
   if (!Number.isFinite(decidedMs) || decidedMs > nowMs ||
-      (!useHistoricalPrematch && !isGlobalLockedSnapshot && nowMs - decidedMs > 6 * 60 * 60 * 1000)) {
+      (!hasHistoricalDecisionRecord && !isGlobalLockedSnapshot && nowMs - decidedMs > 6 * 60 * 60 * 1000)) {
     return null;
   }
 
@@ -241,7 +245,8 @@ export function selectFreshDecisionQuoteForCoupon(
       .every(value => Number.isFinite(Date.parse(String(value ?? ""))) && Date.parse(String(value ?? "")) <= nowMs)
     ? primary : null;
   const freshPrimary = validGlobalLockedPrimary ??
-    (primary && isFreshDecisionQuoteForPrediction(primary, prediction, nowMs, useHistoricalPrematch) ? primary : null);
+    (primary && isFreshDecisionQuoteForPrediction(primary, prediction, nowMs,
+      useHistoricalPrematch && Boolean(primary.record_kind)) ? primary : null);
 
   const rawOptions = Array.isArray(coverage["decision_quote_options"])
     ? coverage["decision_quote_options"] as unknown[]
@@ -255,7 +260,8 @@ export function selectFreshDecisionQuoteForCoupon(
           !/(tipsaudit|fair.?market|strikerapi)/i.test(String(option.provider ?? "")) &&
           [option.captured_at, option.provider_polled_at, option.price_timestamp]
             .every(value => Number.isFinite(Date.parse(String(value ?? ""))) && Date.parse(String(value ?? "")) <= nowMs)
-        : isFreshDecisionQuoteForPrediction(option, prediction, nowMs, useHistoricalPrematch)));
+        : isFreshDecisionQuoteForPrediction(option, prediction, nowMs,
+          useHistoricalPrematch && Boolean(option.record_kind))));
   let candidates: Array<ProviderOddsQuote & { id: string }>;
   if (isGlobalLockedSnapshot) {
     if (!validGlobalLockedPrimary) return null;
