@@ -128,13 +128,9 @@ export function selectConfirmedPrematchProviderQuoteForExpectedValue<T extends P
     : aboveOddsFloor.length
       ? aboveOddsFloor
       : valid;
-  pool.sort((left, right) => {
-    const leftAt = Date.parse(String(left.captured_at ?? ""));
-    const rightAt = Date.parse(String(right.captured_at ?? ""));
-    const leftMs = Number.isFinite(leftAt) ? leftAt : 0;
-    const rightMs = Number.isFinite(rightAt) ? rightAt : 0;
-    return rightMs - leftMs || compareProviderQuotes(left, right);
-  });
+  // Preserve the established bookmaker priority (Bwin, Belgian alternatives,
+  // then other sources); within a priority tier prefer the latest observation.
+  pool.sort(compareProviderQuotes);
   return pool[0] ?? null;
 }
 
