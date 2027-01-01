@@ -825,7 +825,7 @@ async function d1Request<T extends D1ApiEnvelope>(
     ].filter(Boolean).join(" ");
     const endpoint = path.split("?")[0] ?? path;
     const statusDetail = responseStatusMessage ? " " + responseStatusMessage : "";
-    const fallback = "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ")." + statusDetail + " [endpoint=" + endpoint + "].";
+    const fallback = "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ")" + (statusDetail ? " " + responseStatusMessage : "") + " [endpoint=" + endpoint + "].";
     throw new Error((message || known[error] || fallback) + (diagnostic ? " [" + diagnostic + "]" : ""));
   }
 
