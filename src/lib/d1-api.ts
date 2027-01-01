@@ -1438,9 +1438,8 @@ export interface D1CouponGeneratorContext {
 
 export async function fetchD1CouponGeneratorContext(
   date: string,
-  scope: "europe" | "global",
 ): Promise<D1CouponGeneratorContext> {
-  const params = new URLSearchParams({ date, scope });
+  const params = new URLSearchParams({ date });
   const result = await d1Request<D1ApiEnvelope & { data: D1CouponGeneratorContext }>(
     "/api/d1/coupon-generator-context?" + params.toString(),
   );
