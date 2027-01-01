@@ -2007,6 +2007,9 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(original.untouched_holdout.sample).toBe(40);
     expect(original.validation_market.sample).toBe(40);
     expect(original.untouched_holdout_market.sample).toBe(40);
+    expect(original.validation_baseline.sample).toBe(40);
+    expect(original.untouched_holdout_baseline.sample).toBe(40);
+    expect(typeof original.selected_candidate_meets_unchanged_model_and_market_rules).toBe("boolean");
     expect(original.holdout_used_for_selection).toBe(false);
     expect(original.validation_used_for_selection).toBe(false);
     expect(original.applied_to_live_scan).toBe(false);
@@ -2024,6 +2027,35 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     expect(report.development_quote_sample).toBe(0);
     expect(report.selected_market_weight).toBeNull();
     expect(report.development_selection_metrics).toBeNull();
+    expect(report.selected_candidate_meets_unchanged_model_and_market_rules).toBe(false);
+    expect(report.validation_baseline.sample).toBe(0);
+    expect(report.untouched_holdout_baseline.sample).toBe(0);
+    expect(report.applied_to_live_scan).toBe(false);
+  });
+
+  it("accepts a market blend only when the unchanged baseline and market tolerances pass on both future splits", () => {
+    const makeRows = (count: number): ForecastRow[] => Array.from({ length: count }, (_, index) => {
+      const actual = index < count * 0.6 ? "1" : index < count * 0.85 ? "X" : "2";
+      const probabilities: [number, number, number] = [0.6, 0.25, 0.15];
+      return {
+        actual,
+        model: probabilities,
+        baseline: probabilities,
+        market: probabilities,
+      };
+    });
+    const report = buildGlobalOwnerG3MarketBlendShadowReport(
+      makeRows(60),
+      makeRows(40),
+      makeRows(40),
+    );
+    expect(report.selected_candidate_meets_unchanged_model_and_market_rules).toBe(true);
+    expect(report.validation.sample).toBe(40);
+    expect(report.validation_baseline.sample).toBe(40);
+    expect(report.validation_market.sample).toBe(40);
+    expect(report.untouched_holdout.sample).toBe(40);
+    expect(report.untouched_holdout_baseline.sample).toBe(40);
+    expect(report.untouched_holdout_market.sample).toBe(40);
     expect(report.applied_to_live_scan).toBe(false);
   });
 
