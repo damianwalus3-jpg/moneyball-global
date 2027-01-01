@@ -12,7 +12,11 @@ const MAX_ODDS_PAGES = 100;
 // The account's confirmed per-minute/daily quota and the hard 100-page ceiling
 // still bound requests; an interrupted or quota-limited scan keeps its cursor.
 const MAX_ODDS_PAGES_PER_SCAN = MAX_ODDS_PAGES;
-const MAX_TEAM_HISTORY_REQUESTS_PER_SCAN = 200;
+const MAX_TEAM_HISTORY_REQUESTS_PER_SCAN = 60;
+// Keep optional EUROPA history enrichment from blocking the primary mobile scan.
+// A partial batch is persisted per team and continued on the next explicit scan.
+const EUROPEAN_HISTORY_ENRICHMENT_TIME_BUDGET_MS = 45_000;
+const EUROPEAN_HISTORY_PROVIDER_REQUEST_TIMEOUT_MS = 12_000;
 // Sequential API requests are paced by the plan returned from /status.
 const MAX_FIXTURES = 5000;
 const LEAGUE_CATALOG_CACHE_PREFIX = "moneyball.apiFootball.leagueCatalog.v3.";
@@ -492,7 +496,7 @@ const API_FOOTBALL_TRANSIENT_RETRY_DELAY_MS = 350;
  * timeout/fetch failure or an HTTP 5xx gateway response. Never retry quota,
  * authentication, plan-access or provider-declared business errors.
  */
-async function requestProviderPayload(key: string, path: string): Promise<ProviderPayload> {
+async function requestProviderPayload(key: string, path: string, timeoutMs = 25_000): Promise<ProviderPayload> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     let response: Response;
     try {
@@ -502,7 +506,7 @@ async function requestProviderPayload(key: string, path: string): Promise<Provid
         credentials: "omit",
         cache: "no-store",
         headers: { "x-apisports-key": key },
-        signal: AbortSignal.timeout(25_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
     } catch (error) {
       const retryableNetworkFailure = error instanceof TypeError ||
@@ -1397,6 +1401,11 @@ export function calculateTeamHistoryRequestBudget(availableRequests: number, mis
  * 5 requests/second), keeping mobile-browser requests bounded.
  */
 /** Conservative interval for sequential calls sharing one API-Football subscription. */
+export function hasEuropeanHistoryEnrichmentTimeBudget(startedAtMs: number, nowMs = Date.now()): boolean {
+  return Number.isFinite(startedAtMs) && Number.isFinite(nowMs) &&
+    nowMs >= startedAtMs && nowMs - startedAtMs < EUROPEAN_HISTORY_ENRICHMENT_TIME_BUDGET_MS;
+}
+
 export function getApiFootballRequestIntervalMs(plan: string | null): number {
   const normalized = String(plan ?? "").trim().toLowerCase();
   // API-Football documents 300 requests/minute (5/second) for Pro.
@@ -1814,9 +1823,23 @@ async function fetchRecentTeamHistory(
 
   let pendingTeams = 0;
   let stopAfterProviderError = false;
+  let stopAfterTimeBudget = false;
+  const historyBatchStartedAt = Date.now();
+  const waitForHistoryRequestSlot = async (): Promise<boolean> => {
+    if (scanScope === "europe" && !hasEuropeanHistoryEnrichmentTimeBudget(historyBatchStartedAt)) {
+      stopAfterTimeBudget = true;
+      return false;
+    }
+    if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+    if (scanScope === "europe" && !hasEuropeanHistoryEnrichmentTimeBudget(historyBatchStartedAt)) {
+      stopAfterTimeBudget = true;
+      return false;
+    }
+    return true;
+  };
   for (let index = 0; index < missing.length; index += 1) {
     const work = missing[index]!;
-    if (stopAfterProviderError || requested >= budget) {
+    if (stopAfterProviderError || stopAfterTimeBudget || requested >= budget) {
       if (scanScope === "europe" && work.rows.size >= 10) {
         teamsWithMinimumHistory++;
         for (const row of work.rows.values()) rows.set(String(row["external_id"]), row);
@@ -1837,8 +1860,7 @@ async function fetchRecentTeamHistory(
       }
     };
     try {
-      if (work.needsRecent) {
-        if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+      if (work.needsRecent && await waitForHistoryRequestSlot()) {
         noteTeamRequest();
         requested++;
         requestsUsed++;
@@ -1853,7 +1875,11 @@ async function fetchRecentTeamHistory(
           : "/fixtures?team=" + encodeURIComponent(String(lookup.teamId)) +
             "&last=" + EUROPE_TEAM_HISTORY_MATCHES_PER_TEAM +
             "&timezone=" + encodeURIComponent("Europe/Brussels");
-        const body = await requestProviderPayload(key, recentPath);
+        const body = await requestProviderPayload(
+          key,
+          recentPath,
+          scanScope === "europe" ? EUROPEAN_HISTORY_PROVIDER_REQUEST_TIMEOUT_MS : undefined,
+        );
         const accepted = parseHistoryResponse(body.response as unknown[], lookup, null);
         received += (body.response as unknown[]).length;
         for (const row of accepted) work.rows.set(String(row["external_id"]), row);
@@ -1863,19 +1889,19 @@ async function fetchRecentTeamHistory(
           : null;
       }
 
-      if (scanScope === "europe" && work.needsSeasonDiscovery && work.rows.size < 10) {
+      if (scanScope === "europe" && !stopAfterTimeBudget && work.needsSeasonDiscovery && work.rows.size < 10) {
         const cachedSeasons = readCachedEuropeanTeamSeasons(lookup.teamId);
         if (cachedSeasons) {
           work.nextSeason = getEuropeanTeamHistoryFallbackStartSeason(cachedSeasons);
           work.needsSeasonDiscovery = false;
-        } else if (requested < budget) {
-          if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+        } else if (requested < budget && await waitForHistoryRequestSlot()) {
           noteTeamRequest();
           requested++;
           requestsUsed++;
           const seasonsBody = await requestProviderPayload(
             key,
             "/teams/seasons?team=" + encodeURIComponent(String(lookup.teamId)),
+            EUROPEAN_HISTORY_PROVIDER_REQUEST_TIMEOUT_MS,
           );
           const availableSeasons = Array.isArray(seasonsBody.response)
             ? seasonsBody.response.map(value => Number(value))
@@ -1892,9 +1918,9 @@ async function fetchRecentTeamHistory(
         while (work.rows.size < 10 && work.nextSeason != null &&
             work.nextSeason >= 2024 &&
             fallbacks < MAX_EUROPEAN_HISTORY_SEASON_FALLBACKS &&
-            requested < budget) {
+            requested < budget && !stopAfterTimeBudget) {
           const season = work.nextSeason;
-          if (requested > 0) await new Promise<void>((resolve) => setTimeout(resolve, requestIntervalMs));
+          if (!(await waitForHistoryRequestSlot())) break;
           noteTeamRequest();
           requested++;
           requestsUsed++;
@@ -1902,7 +1928,7 @@ async function fetchRecentTeamHistory(
             "&season=" + encodeURIComponent(String(season)) +
             "&from=2025-01-01" +
             "&timezone=" + encodeURIComponent("Europe/Brussels");
-          const body = await requestProviderPayload(key, seasonPath);
+          const body = await requestProviderPayload(key, seasonPath, EUROPEAN_HISTORY_PROVIDER_REQUEST_TIMEOUT_MS);
           const accepted = parseHistoryResponse(body.response as unknown[], lookup, season);
           received += (body.response as unknown[]).length;
           for (const row of accepted) work.rows.set(String(row["external_id"]), row);
