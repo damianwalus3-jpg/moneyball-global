@@ -96,7 +96,6 @@ export function isConfirmedPrematchProviderQuoteForKickoff(
 }
 
 /**
-/**
  * Select from the last confirmed pre-match observation per bookmaker for this
  * exact fixture. No age cutoff is applied; every observation must still predate
  * kickoff and have valid, non-future timestamps. Existing probability, EV and
@@ -134,6 +133,7 @@ export function selectConfirmedPrematchProviderQuoteForExpectedValue<T extends P
   return pool[0] ?? null;
 }
 
+/**
  * Manual odds have no provider poll/history row. A saved manual price is
  * accepted for EUROPA when its source URL, bookmaker and pre-match capture are
  * valid and the capture predates kickoff. No six-hour cutoff is applied.
