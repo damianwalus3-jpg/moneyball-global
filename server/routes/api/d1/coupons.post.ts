@@ -351,11 +351,21 @@ export default defineHandler(async (event) => {
     const priorLegRows = await db.prepare(
       "SELECT m.*, l.prediction_id AS prior_prediction_id, l.prediction_type AS prior_prediction_type, l.pick AS prior_pick, " +
         "c.name AS linked_coupon_name, c.notes AS linked_coupon_notes, c.status AS linked_coupon_status, c.created_at AS linked_coupon_created_at " +
-        "FROM coupon_legs l " +
+        "FROM matches m " +
+        "JOIN coupon_legs l ON l.match_id = m.id AND l.owner_id = m.owner_id " +
         "JOIN coupons c ON c.id = l.coupon_id AND c.owner_id = l.owner_id " +
-        "JOIN matches m ON m.id = l.match_id AND m.owner_id = l.owner_id " +
-        "WHERE l.owner_id = ?",
-    ).bind(user.id).all<Record<string, unknown>>();
+        "WHERE m.owner_id = ? AND m.kickoff_date = ? " +
+        "AND (c.status IN ('pending','open','in_play') OR " +
+          "(c.name LIKE 'MONEYBALL AUTO %' AND (" +
+            "c.notes LIKE ? OR (c.created_at >= ? AND c.created_at < ?)" +
+          ")))",
+    ).bind(
+      user.id,
+      targetDateKey,
+      `%COUPON_TARGET_DATE_V1:${targetDateKey}%`,
+      brusselsInputToISO(targetDateKey + "T00:00"),
+      brusselsInputToISO(addCalendarDaysToDayKey(targetDateKey, 1) + "T00:00"),
+    ).all<Record<string, unknown>>();
     const priorMarketSelectionKeys = new Set<string>();
     const priorFixtureWildcardKeys = new Set<string>();
     const priorFixtureKeys = new Set<string>();
