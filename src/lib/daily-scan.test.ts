@@ -158,7 +158,7 @@ describe("daily European scan version gate", () => {
     }, "2026-12-16", now)).toBe(false);
   });
 
-  it("allows a stale in-progress EUROPA scan to be resumed after ten minutes", () => {
+  it("does not automatically retry a stale started EUROPA scan after ten minutes", () => {
     const now = Date.parse("2026-12-16T12:00:00.000Z");
     expect(shouldRunEuropeDailyScan({
       scan_date: "2026-12-16",
@@ -167,7 +167,21 @@ describe("daily European scan version gate", () => {
         started_at: new Date(now - 11 * 60_000).toISOString(),
         status: "started",
       },
-    }, "2026-12-16", now)).toBe(true);
+    }, "2026-12-16", now)).toBe(false);
+  });
+
+  it("requires a manual retry for failed or partial EUROPA runs", () => {
+    const now = Date.parse("2026-12-16T12:00:00.000Z");
+    for (const status of ["failed", "partial"]) {
+      expect(shouldRunEuropeDailyScan({
+        scan_date: "2026-12-16",
+        source: EUROPE_DAILY_SCAN_SOURCE,
+        europe_scan_today: {
+          started_at: new Date(now - 60 * 60_000).toISOString(),
+          status,
+        },
+      }, "2026-12-16", now)).toBe(false);
+    }
   });
 
   it("keeps the legacy once-per-day guard when older payloads omit nested scan timestamps", () => {
