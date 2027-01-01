@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { brusselsDateKey, saveBrowserApiFootballKey } from "./api-football-browser";
 import type { BrowserOddsInput } from "./api-football-browser";
-import { loadPendingBrowserApiFootballScan, savePendingBrowserApiFootballScan } from "./api-football-scan-staging";
+import {
+  loadPendingBrowserApiFootballScan,
+  loadPendingBrowserApiFootballHistoryProgress,
+  advancePendingBrowserApiFootballHistoryProgress,
+  savePendingBrowserApiFootballScan,
+} from "./api-football-scan-staging";
 import {
   createD1CouponBatch,
   cleanD1JackpotHistory,
@@ -96,6 +101,112 @@ function createFakeIndexedDB(): IDBFactory {
     },
   } as unknown as IDBFactory;
 }
+
+describe("EUROPA history import cursor", () => {
+  it("persists a confirmed chunk cursor and aggregate counts in IndexedDB", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDB());
+    const date = brusselsDateKey();
+    const payload = {
+      api_football_source: "browser",
+      api_football_date: date,
+      api_football_scan_scope: "europe",
+      api_football_fixture_source: "api-football",
+      api_football_fixtures: [],
+      api_football_fixtures_total: 0,
+      api_football_fixtures_eligible: 0,
+      api_football_filter_diagnostics: {
+        reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0,
+        stale_catalog_seasons: [], catalog_pages_fetched: 0, catalog_pages_total: 0,
+      },
+      api_football_odds: [],
+      api_football_odds_pages_fetched: 0,
+      api_football_odds_pages_total: 0,
+      api_football_odds_complete: true,
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
+      api_football_history: [],
+      api_football_history_stats: {
+        teams_total: 1, teams_requested: 1, requests_made: 1, teams_pending: 0,
+        fixtures_received: 40, cached_teams: 0, teams_with_minimum_history: 1,
+        teams_with_short_history: 0, short_history_samples: [],
+        history_ready: true, complete: true,
+      },
+    } as unknown as BrowserOddsInput;
+    await savePendingBrowserApiFootballScan(payload);
+
+    await advancePendingBrowserApiFootballHistoryProgress(date, "europe", {
+      cursor: 250,
+      fixtures_received: 250,
+      eligible_fixtures: 244,
+      results_saved: 244,
+      fixtures_skipped: 0,
+      persistence_warnings: [],
+    });
+    const first = await loadPendingBrowserApiFootballHistoryProgress(date, "europe");
+    expect(first).toMatchObject({
+      cursor: 250,
+      fixtures_received: 250,
+      eligible_fixtures: 244,
+      results_saved: 244,
+      fixtures_skipped: 0,
+    });
+
+    await advancePendingBrowserApiFootballHistoryProgress(date, "europe", {
+      cursor: 400,
+      fixtures_received: 150,
+      eligible_fixtures: 140,
+      results_saved: 139,
+      fixtures_skipped: 1,
+      persistence_warnings: [{
+        external_fixture_id: "fixture-bad",
+        stage: "RESULTS",
+        code: "FOREIGN_KEY_CONSTRAINT",
+      }],
+    });
+    const final = await loadPendingBrowserApiFootballHistoryProgress(date, "europe");
+    expect(final).toMatchObject({
+      cursor: 400,
+      fixtures_received: 400,
+      eligible_fixtures: 384,
+      results_saved: 383,
+      fixtures_skipped: 1,
+    });
+    expect(final.persistence_warnings).toHaveLength(1);
+  });
+
+  it("does not allow the history cursor to move backwards", async () => {
+    vi.stubGlobal("indexedDB", createFakeIndexedDB());
+    const date = brusselsDateKey();
+    const payload = {
+      api_football_source: "browser",
+      api_football_date: date,
+      api_football_scan_scope: "europe",
+      api_football_fixture_source: "api-football",
+      api_football_fixtures: [],
+      api_football_fixtures_total: 0,
+      api_football_fixtures_eligible: 0,
+      api_football_filter_diagnostics: {
+        reasons: {}, samples: [], catalog_seasons: [], catalog_cache_hits: 0,
+        stale_catalog_seasons: [], catalog_pages_fetched: 0, catalog_pages_total: 0,
+      },
+      api_football_odds: [],
+      api_football_odds_pages_fetched: 0,
+      api_football_odds_pages_total: 0,
+      api_football_odds_complete: true,
+      api_football_bookmakers_catalog: [],
+      api_football_bookmakers_catalog_total: 0,
+      api_football_bookmakers_catalog_status: "not_checked",
+    } as unknown as BrowserOddsInput;
+    await savePendingBrowserApiFootballScan(payload);
+    await advancePendingBrowserApiFootballHistoryProgress(date, "europe", {
+      cursor: 50, fixtures_received: 50, eligible_fixtures: 50, results_saved: 50, fixtures_skipped: 0,
+    });
+    await expect(advancePendingBrowserApiFootballHistoryProgress(date, "europe", {
+      cursor: 25, fixtures_received: 25, eligible_fixtures: 25, results_saved: 25, fixtures_skipped: 0,
+    })).rejects.toThrow("HISTORY_IMPORT_CURSOR_INVALID");
+  });
+});
 
 describe("D1 read client", () => {
   it("requests coupon page data with same-origin credentials and returns the payload", async () => {
