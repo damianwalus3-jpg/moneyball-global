@@ -9,6 +9,7 @@ export type ProviderOddsQuote = {
   captured_at?: unknown;
   price_timestamp?: unknown;
   provider_polled_at?: unknown;
+  id?: unknown;
 };
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
@@ -178,6 +179,35 @@ export function selectProviderQuoteForMinimumExpectedValue<T extends ProviderOdd
     return compareProviderQuotes(left, right);
   });
   return pool[0] ?? null;
+}
+
+/** Compare quote observation recency without giving any bookmaker a brand preference. */
+export function compareProviderQuoteRecency(left: ProviderOddsQuote, right: ProviderOddsQuote): number {
+  const timestamp = (value: unknown) => {
+    const parsed = Date.parse(String(value ?? ""));
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  return timestamp(right.provider_polled_at) - timestamp(left.provider_polled_at) ||
+    timestamp(right.captured_at) - timestamp(left.captured_at) ||
+    timestamp(right.price_timestamp) - timestamp(left.price_timestamp) ||
+    String(left.id ?? "").localeCompare(String(right.id ?? "")) ||
+    String(left.provider ?? "").localeCompare(String(right.provider ?? "")) ||
+    String(left.bookmaker ?? "").localeCompare(String(right.bookmaker ?? ""));
+}
+
+/**
+ * Select the latest valid, fresh pre-match quote across every named bookmaker.
+ * This intentionally selects by recency, not EV or bookmaker identity. The
+ * caller must apply its odds-floor and EV gates to this one selected quote;
+ * it must not fall back to an older price when the newest quote fails a gate.
+ */
+export function selectLatestFreshProviderQuote<T extends ProviderOddsQuote>(
+  rows: readonly T[],
+  nowMs = Date.now(),
+): T | null {
+  const valid = rows.filter((row) => isFreshConfirmedProviderQuote(row, nowMs));
+  valid.sort(compareProviderQuoteRecency);
+  return valid[0] ?? null;
 }
 
 /** Legacy priority helper: all named bookmakers now have equal priority. */
