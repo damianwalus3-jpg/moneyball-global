@@ -108,7 +108,7 @@ export function selectConfirmedPrematchProviderQuoteForExpectedValue<T extends P
 ): T | null {
   if (!Number.isFinite(probabilityPercent) || probabilityPercent <= 0 ||
       probabilityPercent > 100 || !Number.isFinite(minimumExpectedValue) ||
-      minimumExpectedValue < 0 || !Number.isFinite(minimumOdds) || minimumOdds <= 1) return null;
+      minimumExpectedValue < 0 || !Number.isFinite(minimumOdds) || minimumOdds < 1) return null;
   const valid = rows.filter((quote) =>
     isConfirmedPrematchProviderQuoteForKickoff(quote, kickoffAt, nowMs),
   );
