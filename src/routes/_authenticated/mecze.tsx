@@ -850,7 +850,6 @@ function Mecze(){
     oddsContinuation.blockedReason==="MINUTE_LIMIT"?5_000:60_000);
   return()=>window.clearInterval(interval);
  },[oddsContinuation.pending,oddsContinuation.blockedReason,scanScope,analysisDayMode]);
- const autoEuropeScanAttemptedSlot=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
  const autoCouponAttemptedData=useRef<Map<string,string>>(new Map());
  const autoCouponFailedEvidenceRetrySkipped=useRef<Set<string>>(new Set());
@@ -1630,11 +1629,6 @@ async function importGlobalG3ManualCsv(){
     localApiKeySaved:hasLocalApiKey,
     apiFootballQuotaBlocked:Boolean(oddsContinuation.blockedReason),
    });
-   if(scanScope==="europe"&&analysisDayMode==="today"){
-    const refreshSlot=Math.floor(Date.now()/EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS);
-    const scanStatus=String(latestScanQuery.data?.europe_scan_today?.status??"").trim().toLowerCase();
-    autoEuropeScanAttemptedSlot.current=today+":"+refreshSlot+(scanStatus==="started"?":resume":":scan");
-   }
    if(independentGlobal&&oddsContinuation.blockedReason){
     toast.info("Limit API-Football jest zablokowany. GLOBAL użyje darmowego niezależnego źródła kursów PropLine; limit europejski pozostaje bez zmian.");
    }
