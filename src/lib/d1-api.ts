@@ -857,7 +857,7 @@ async function d1Request<T extends D1ApiEnvelope>(
   }
 
   const retryableReadResponse = isReadOnlyRequest &&
-    (response.status === 502 || response.status === 503 || response.status === 504);
+    (response.status === 502 || response.status === 504);
   if (retryableReadResponse && retryAttempt < maxReadRetries) {
     console.warn("[MONEYBALL D1] Retrying transient read response", {
       endpoint,
