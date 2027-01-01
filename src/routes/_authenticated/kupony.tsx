@@ -930,7 +930,7 @@ function Kupony() {
                     {new Date(coupon.created_at).toLocaleString("pl-BE")} ·{" "}
                     {couponTypeLabel(coupon.coupon_type,coupon.target_legs)} · {couponLegs.length} zdarzenia
                   </div>
-                  {oddsIntegrity.hasMismatch && (
+                  {!isPaperCoupon && oddsIntegrity.hasMismatch && (
                     <div className="mt-2 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2 text-xs text-destructive">
                       <strong>NIEZGODNOŚĆ KURSÓW.</strong>{" "}
                       AKO zapisane: {fmtOdds(oddsIntegrity.storedCombinedOdds)} ·
@@ -938,7 +938,7 @@ function Kupony() {
                       Dane kuponu wymagają kontroli; nie traktuj kwoty zwrotu jako niezależnie zweryfikowanej.
                     </div>
                   )}
-                  {oddsIntegrity.verificationUnavailable && (
+                  {!isPaperCoupon && oddsIntegrity.verificationUnavailable && (
                     <div className="mt-2 rounded-lg border border-warning/35 bg-warning/5 px-3 py-2 text-xs text-warning">
                       <strong>NIE MOŻNA ZWERYFIKOWAĆ KURSÓW.</strong>{" "}
                       Brakuje pełnego zestawu zapisanych cen kuponu lub ich historycznego potwierdzenia.
@@ -1018,7 +1018,7 @@ function Kupony() {
                                   : "Źródło kursu nie zostało zapisane"}
                             </span>
                           </div>
-                          {currentQuote && (
+                          {!isPaperCoupon && currentQuote && (
                             <div className="mt-1 text-xs text-muted-foreground">
                               Kurs przy zapisie: {fmtOdds(currentQuote.odds)} · pobrano{" "}
                               {new Date(currentQuote.captured_at).toLocaleString("pl-BE", {
