@@ -58,3 +58,11 @@ Two Android screenshots at approximately 18:46 Europe/Brussels show:
 - Production acceptance is complete only after `/api/d1/coupon-page-data` returns successfully in the authenticated session, the generator diagnostics report actual candidate counts, and at least one coupon's returned ID plus exact legs are read back from D1.
 - The current screenshot contains no confirmed coupon. Do not claim that a coupon exists until the read-back succeeds.
 - Do not adjust the overall project completion percentage solely from this reliability patch.
+
+## Merge status — 2027-01-01
+
+- PR #894 merged to `main`: https://github.com/damianwalus3-jpg/moneyball-global/pull/894.
+- Squash commit: `12899c07d05233067e77780f3d7e8537aa076a21`.
+- Exact-head PR CI passed: 156/156 test files, 1,846/1,846 tests; Supabase Edge Function type-check, app TypeScript, app build, Cron validation and Wrangler dry-run all passed.
+- The independent Vercel preview check still reports its free-tier build-rate limit. It does not replace the Cloudflare production deploy.
+- Cloudflare deployment and production migration 0037 still require post-merge confirmation. Authenticated Android coupon-page read-back remains pending.
