@@ -112,12 +112,8 @@ export default defineHandler(async (event) => {
 
     const url = new URL(request.url);
     const targetDay = url.searchParams.get("date") ?? brusselsDayKey(new Date());
-    const scope = url.searchParams.get("scope") ?? "europe";
     if (!validDayKey(targetDay)) {
       return jsonResponse({ ok: false, error: "INVALID_DATE" }, 400);
-    }
-    if (scope !== "europe" && scope !== "global") {
-      return jsonResponse({ ok: false, error: "INVALID_SCAN_SCOPE" }, 400);
     }
 
     const nextDay = addCalendarDaysToDayKey(targetDay, 1);
@@ -208,7 +204,7 @@ export default defineHandler(async (event) => {
     });
 
     console.info("[coupon-generator-context] loaded bounded context", {
-      scope,
+      scope: "europe",
       target_day: targetDay,
       matches: page.matches.length,
       predictions: page.predictions.length,
