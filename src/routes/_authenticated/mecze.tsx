@@ -20,7 +20,7 @@ import { calculateConservativeCouponRanking, compareConservativeCouponRankings }
 import { buildCouponOddsMovementAudit, type CouponOddsMovementAudit } from "@/lib/coupon-market-observation";
 import { isActivePredictionVersion, isActiveCouponGenerationModelVersion, isCouponCandidateForFreshQuote, isGlobalCouponCandidateForFreshQuote, isCouponRejectionGroupSpecific, isEligibleEuropeanMatch, hasSufficientPredictionEvidence, isValidPick, buildSingleCouponBatchSeries, buildCouponBatchSeries, buildCouponBatch, buildJackpotCouponCandidatesForLiveQuotes, buildAutomaticCouponGenerationGroups, dailyCouponPackageRequestId, isCouponCandidateAvailable, couponCandidateMarketSelectionKey, europeanFixtureKey, europeanFixtureMarketSelectionKey, hasMinimumJackpotLegProbability } from "@/lib/domain";
 import { buildEuropeanOutcomeCouponPlan } from "@/lib/european-outcome-coupon-plan";
-import { hasMinimumEuropeanTeamHistory } from "@/lib/european-history-policy";
+import { EUROPEAN_HISTORY_ENRICHMENT_ENABLED_BY_DEFAULT, hasMinimumEuropeanTeamHistory } from "@/lib/european-history-policy";
 import type { Prediction } from "@/lib/types";
 import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsContinuationState, readBrowserApiFootballKey, saveBrowserApiFootballKey, shouldRequestGlobalTeamHistory } from "@/lib/api-football-browser";
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
@@ -193,7 +193,7 @@ type CouponPageSnapshot = Awaited<ReturnType<typeof fetchD1CouponPageData>>;
 
 const AUTOMATIC_COUPON_TARGETS = { MAIN: 3, MEGA: 2, JACKPOT: 1 } as const;
 // Invalidate older same-day generator attempts after a coupon-policy code fix.
-const EUROPE_COUPON_GENERATOR_REVISION = "EUROPA_HISTORICAL_PREMATCH_QUOTES_V2_2027-01-01";
+const EUROPE_COUPON_GENERATOR_REVISION = "EUROPA_AUTO_HISTORY_AND_EXACT_QUOTE_RETRY_V3_2027-01-01";
 const AUTOMATIC_COUPON_REPORT_KEY = (scope:"europe"|"global",date:string)=>"moneyball.auto-coupon-report.v1:"+scope+":"+date;
 const AUTOMATIC_COUPON_GATE_LABELS:Record<string,string>={
  predictions_in_scope:"Prognozy w zakresie",inactive_model:"Nieaktywny model",match_out_of_scope:"Poza zakresem / brak meczu",
@@ -946,7 +946,7 @@ function Mecze(){
  const [apiKeyInput,setApiKeyInput]=useState("");
  const [apiKeySaved,setApiKeySaved]=useState(false);
  const [globalHistoryEnabled,setGlobalHistoryEnabled]=useState(true);
- const [europeHistoryEnabled,setEuropeHistoryEnabled]=useState(false);
+ const [europeHistoryEnabled,setEuropeHistoryEnabled]=useState(EUROPEAN_HISTORY_ENRICHMENT_ENABLED_BY_DEFAULT);
  const [globalValidationRequested,setGlobalValidationRequested]=useState(false);
  const [globalG3HistoryImportProgress,setGlobalG3HistoryImportProgress]=useState<D1GlobalG3HistoricalOddsImportResponse|null>(null);
  const [globalG3HistoryImportBusy,setGlobalG3HistoryImportBusy]=useState(false);
@@ -1873,7 +1873,7 @@ async function importGlobalG3ManualCsv(){
     </div>
     {scanScope==="europe"&&analysisDayMode==="today"&&<label className="flex w-full items-start gap-2 rounded-lg border border-border p-2 text-left text-xs leading-5">
      <input type="checkbox" className="mt-1 accent-primary" checked={europeHistoryEnabled} onChange={event=>setEuropeHistoryEnabled(event.target.checked)} disabled={scan.isPending}/>
-     <span><strong>Opcjonalnie: uzupełnij brakującą historię drużyn z API-Football</strong><br/>Domyślnie wyłączone, aby zwykły skan nie wykonywał setek dodatkowych zapisów do D1. Standardowy skan korzysta z już zapisanej historii D1 i archiwum. Po ręcznym włączeniu historia jest pobierana wyłącznie dla przyszłych spotkań przedmeczowych (NS/TBD); mecze rozpoczęte, zakończone i przełożone są pomijane. Dla każdej drużyny pobiera do 99 ostatnich spotkań, z limitem API-Football i rezerwą na kursy. Wyniki są zapisywane jako zweryfikowane dane, ale każdy kandydat nadal musi samodzielnie przejść bramki 10/10, 55%, kalibracji i EV.</span>
+     <span><strong>Automatycznie uzupełniaj brakującą historię drużyn z API-Football</strong><br/>Włączone domyślnie dla EUROPA. Skan najpierw używa zweryfikowanej historii D1 i lokalnego cache; zapytania API wykonuje tylko dla drużyn bez kompletnej próbki. Pobiera do 99 ostatnich spotkań, a jeśli po filtrach seniorów i europejskich rozgrywek nadal jest mniej niż 10, sprawdza poprzednie sezony od 2024 r. Wyłącznie dla przyszłych meczów (NS/TBD), z potwierdzonym limitem API i rezerwą na pobranie kursów. Wyniki są zapisywane idempotentnie jako zweryfikowane dane. Możesz odznaczyć tę opcję, aby pominąć dodatkowe pobieranie; bez 10/10 i pokrycia 55% typ pozostaje zablokowany.</span>
     </label>}
     {scanScope==="europe"&&analysisDayMode==="tomorrow"&&<div className="w-full rounded-lg border border-primary/25 bg-primary/5 p-2 text-left text-xs leading-5 text-muted-foreground">
      Jutrzejszy skan korzysta z zapisanej historii D1 i archiwum europejskiego. Dodatkowe pobieranie historii drużyn jest wyłączone w tym przebiegu, aby nie zużywać budżetu API przed pobraniem kursów.

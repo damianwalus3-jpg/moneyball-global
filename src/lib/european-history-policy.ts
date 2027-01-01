@@ -1,4 +1,5 @@
 /** EUROPA requires a wider verified form sample than the separate GLOBAL analysis path. */
+export const EUROPEAN_HISTORY_ENRICHMENT_ENABLED_BY_DEFAULT = true;
 export const MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES = 10;
 
 /** Both teams must have at least ten distinct verified results before coupon eligibility. */
