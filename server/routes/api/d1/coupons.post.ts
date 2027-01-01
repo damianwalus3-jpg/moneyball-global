@@ -30,8 +30,14 @@ import {
 import type { Match } from "../../../../src/lib/types";
 import { addCalendarDaysToDayKey, brusselsDayKey, brusselsInputToISO, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
 import { getCouponEffectiveBrusselsDay } from "../../../../src/lib/coupon-date-filter";
-import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
-import { isFreshManualCouponQuoteForKickoff } from "../../../../supabase/functions/_shared/coupon-quote-freshness";
+import {
+  isFreshConfirmedManualQuote,
+  isFreshConfirmedProviderQuote,
+} from "../../../../supabase/functions/_shared/provider-odds-validation";
+import {
+  isConfirmedPrematchManualQuoteForKickoff,
+  isConfirmedPrematchProviderQuoteForKickoff,
+} from "../../../../supabase/functions/_shared/coupon-quote-freshness";
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functions/_shared/team-normalization";
 import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
@@ -162,6 +168,8 @@ interface AcceptedCouponQuote {
   suspended: boolean;
   quoteId: string;
   decidedAt: string;
+  sourceQuoteId?: string | null;
+  recordKind?: "BASELINE_CACHE" | "LIVE_OBSERVATION" | null;
 }
 
 export default defineHandler(async (event) => {
@@ -586,19 +594,22 @@ export default defineHandler(async (event) => {
         ? prediction.data_coverage as Record<string, unknown>
         : null;
       const isManualSource = String(coverage?.["odds_source"] ?? "").trim().toLowerCase() === "manual";
-      const manualQuoteIsCurrent = isManualSource
-        && hasFreshConfirmedOdds(prediction as never, nowMs)
-        && !!coverage
-        && isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs)
-        && (input.options.scanScope !== "europe" || isFreshManualCouponQuoteForKickoff(coverage["odds_captured_at"], String(match?.kickoff_at ?? ""), nowMs));
+      const kickoffAt = String(match?.kickoff_at ?? "");
+      const manualQuoteIsConfirmed = isManualSource && !!coverage && (
+        input.options.scanScope === "europe"
+          ? isConfirmedPrematchManualQuoteForKickoff(prediction.odds, coverage, kickoffAt, nowMs)
+          : hasFreshConfirmedOdds(prediction as never, nowMs) &&
+            isFreshConfirmedManualQuote(prediction.odds, coverage, nowMs)
+      );
       const decisionQuote = selectFreshDecisionQuoteForCoupon(
         { ...prediction, kickoff_at: input.options.scanScope === "europe" ? match?.kickoff_at ?? null : null },
         calibrationDecision.effective_probability,
         nowMs,
         minimumExpectedValue,
         input.options.couponType === "MAIN" ? 1.4 : 1,
+        input.options.scanScope === "europe",
       );
-      const currentQuote: AcceptedCouponQuote | null = manualQuoteIsCurrent && coverage
+      const currentQuote: AcceptedCouponQuote | null = manualQuoteIsConfirmed && coverage
         ? {
             odds: Number(prediction.odds),
             provider: "manual",
@@ -625,6 +636,8 @@ export default defineHandler(async (event) => {
               phase: decisionQuote.phase,
               suspended: decisionQuote.suspended,
               decidedAt: decisionQuote.decidedAt,
+              sourceQuoteId: decisionQuote.sourceQuoteId ?? null,
+              recordKind: decisionQuote.recordKind ?? null,
             }
           : null;
       if (!currentQuote) {
