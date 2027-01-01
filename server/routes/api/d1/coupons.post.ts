@@ -334,7 +334,11 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "MATCH_NOT_FOUND_OR_NOT_OWNED" }, 409);
     }
     const nowMs = Date.now();
-    const minimumExpectedValue = input.options.couponType === "TADZIA" ? 0.05 : input.options.couponType === "JACKPOT" ? JACKPOT_MIN_EXPECTED_VALUE : 0.03;
+    const outcomeOnly = input.options.outcomeOnly === true;
+    if (outcomeOnly && (input.options.scanScope !== "europe" || input.options.bootstrapG6 === true)) {
+      return jsonResponse({ ok: false, error: "OUTCOME_ONLY_EUROPA_SCOPE_REQUIRED" }, 400);
+    }
+    const minimumExpectedValue = outcomeOnly ? 0 : input.options.couponType === "TADZIA" ? 0.05 : input.options.couponType === "JACKPOT" ? JACKPOT_MIN_EXPECTED_VALUE : 0.03;
 
     // Shared, owner-scoped, prior-only profile; the same data drives client ranking
     // and is independently recomputed here before any coupon can be written.
@@ -542,6 +546,38 @@ export default defineHandler(async (event) => {
         probability: calibrationDecision.effective_probability,
       };
 
+      const fixtureKey = scopedFixtureKey(match as unknown as Match, input.options.scanScope);
+      const marketSelectionKey = europeanFixtureMarketSelectionKey(
+        fixtureKey,
+        prediction.market,
+        prediction.selection,
+      );
+      if (usedMarketSelectionKeys.has(marketSelectionKey)) {
+        return jsonResponse({
+          ok: false,
+          error: "DUPLICATE_MARKET_PICK",
+          match_id: prediction.match_id,
+          prediction_id: prediction.id,
+          market: prediction.market,
+          selection: prediction.selection,
+        }, 409);
+      }
+      usedMarketSelectionKeys.add(marketSelectionKey);
+      if (outcomeOnly) {
+        if (input.options.couponType === "JACKPOT" &&
+            !hasMinimumJackpotLegProbability(calibrationDecision.effective_probability)) {
+          return jsonResponse({
+            ok: false,
+            error: "JACKPOT_PROBABILITY_TOO_LOW",
+            prediction_id: predictionId,
+            effective_probability: calibrationDecision.effective_probability,
+          }, 409);
+        }
+        effectiveProbabilityByPredictionId.set(predictionId, calibrationDecision.effective_probability);
+        calibrationDecisionByPredictionId.set(predictionId, calibrationDecision);
+        continue;
+      }
+
       // Reuse the exact fresh quote snapshot used by the completed scan decision.
       // Do not query the provider-odds cache again or silently switch bookmaker/price
       // between the model decision and coupon creation. The first historical odds
@@ -682,23 +718,6 @@ export default defineHandler(async (event) => {
       effectiveProbabilityByPredictionId.set(predictionId, calibrationDecision.effective_probability);
       calibrationDecisionByPredictionId.set(predictionId, calibrationDecision);
 
-      const fixtureKey = europeanFixtureKey(match as unknown as Match);
-      const marketSelectionKey = europeanFixtureMarketSelectionKey(
-        fixtureKey,
-        prediction.market,
-        prediction.selection,
-      );
-      if (usedMarketSelectionKeys.has(marketSelectionKey)) {
-        return jsonResponse({
-          ok: false,
-          error: "DUPLICATE_MARKET_PICK",
-          match_id: prediction.match_id,
-          prediction_id: prediction.id,
-          market: prediction.market,
-          selection: prediction.selection,
-        }, 409);
-      }
-      usedMarketSelectionKeys.add(marketSelectionKey);
     }
 
     const couponIds: string[] = [];
@@ -710,7 +729,7 @@ export default defineHandler(async (event) => {
         prediction,
         quote: currentQuoteByPredictionId.get(prediction.id) ?? null,
       }));
-      if (selectedQuoteRows.some((item) => !item.quote)) {
+      if (!outcomeOnly && selectedQuoteRows.some((item) => !item.quote)) {
         return jsonResponse({
           ok: false,
           error: "ODDS_SNAPSHOT_MISSING",
@@ -719,26 +738,28 @@ export default defineHandler(async (event) => {
       }
       const selectedWithQuotes = selectedQuoteRows.map(({ prediction, quote }) => ({
         prediction,
-        quote: quote!,
-        oddsSnapshot: buildCouponLegOddsSnapshot({
-          ...quote!,
-          sourceUrl: quote!.sourceUrl,
+        quote,
+        oddsSnapshot: outcomeOnly || !quote ? null : buildCouponLegOddsSnapshot({
+          ...quote,
+          sourceUrl: quote.sourceUrl,
           kickoffAt: String(matchById.get(prediction.match_id)?.kickoff_at ?? ""),
           scanScope: input.options.scanScope,
         }),
         effectiveProbability: effectiveProbabilityByPredictionId.get(prediction.id) ?? Number(prediction.probability),
         calibration: calibrationDecisionByPredictionId.get(prediction.id) ?? null,
       }));
-      const odds = calculateCouponOdds(selectedWithQuotes.map((item) => item.oddsSnapshot.odds));
-      if (input.options.couponType === "JACKPOT" && odds != null && odds < 2.8) {
+      const odds = outcomeOnly
+        ? null
+        : calculateCouponOdds(selectedWithQuotes.map((item) => item.oddsSnapshot!.odds));
+      if (!outcomeOnly && input.options.couponType === "JACKPOT" && odds != null && odds < 2.8) {
         return jsonResponse({
           ok: false,
           error: "JACKPOT_ODDS_TOO_LOW",
           message: "Trzy nogi JACKPOT PRIME nie osiągają AKO 2,80 na świeżych kursach. Kupon zostaje pominięty; nie dodajemy kolejnego meczu.",
         }, 409);
       }
-      if (input.options.couponType === "JACKPOT" && odds != null && odds > 3.0) {
-        const excluded = selectedWithQuotes.reduce((best, item) => item.oddsSnapshot.odds > best.oddsSnapshot.odds ? item : best);
+      if (!outcomeOnly && input.options.couponType === "JACKPOT" && odds != null && odds > 3.0) {
+        const excluded = selectedWithQuotes.reduce((best, item) => item.oddsSnapshot!.odds > best.oddsSnapshot!.odds ? item : best);
         return jsonResponse({
           ok: false,
           error: "JACKPOT_ODDS_TOO_HIGH",
@@ -746,33 +767,37 @@ export default defineHandler(async (event) => {
           message: "Trzy nogi JACKPOT PRIME przekraczają AKO 3,00. Wybierz inny zestaw trzech kwalifikujących się typów.",
         }, 409);
       }
-      const potentialReturn = calculateCouponPotentialReturn(input.options.stake, odds);
+      const potentialReturn = !outcomeOnly && odds != null
+        ? calculateCouponPotentialReturn(input.options.stake, odds)
+        : null;
       const couponId = crypto.randomUUID();
       const couponName = input.options.namePrefix + " #" + (input.options.nameStartNumber + couponIndex);
       const createdAt = new Date(baseTime + couponIndex).toISOString();
       couponIds.push(couponId);
 
-      const quoteEvidence = selectedWithQuotes.map(({ prediction, quote }) => {
-        const match = matchById.get(prediction.match_id);
-        const fixture = match
-          ? String(match.home_team ?? "") + " – " + String(match.away_team ?? "")
-          : prediction.match_id;
-        return fixture + ": " + quote.odds.toFixed(2) + " (" + quote.provider + " / " +
-          quote.bookmaker + "; " + quote.capturedAt + ")";
-      }).join(" | ");
-      const quoteEvidenceSnapshot = selectedWithQuotes.map(({ prediction, quote, oddsSnapshot }) => ({
+      const quoteEvidence = outcomeOnly
+        ? "OUTCOME_ONLY_NO_PRICE: kupon wyłącznie statystyczny; bez kursu, stawki, EV i wypłaty"
+        : selectedWithQuotes.map(({ prediction, quote }) => {
+            const match = matchById.get(prediction.match_id);
+            const fixture = match
+              ? String(match.home_team ?? "") + " – " + String(match.away_team ?? "")
+              : prediction.match_id;
+            return fixture + ": " + quote!.odds.toFixed(2) + " (" + quote!.provider + " / " +
+              quote!.bookmaker + "; " + quote!.capturedAt + ")";
+          }).join(" | ");
+      const quoteEvidenceSnapshot = outcomeOnly ? [] : selectedWithQuotes.map(({ prediction, quote, oddsSnapshot }) => ({
         match_id: prediction.match_id,
         prediction_id: prediction.id,
-        odds: oddsSnapshot.odds,
-        provider: oddsSnapshot.odds_source,
-        bookmaker: oddsSnapshot.odds_bookmaker,
-        captured_at: oddsSnapshot.odds_captured_at,
-        provider_polled_at: oddsSnapshot.odds_provider_polled_at,
-        price_timestamp: oddsSnapshot.odds_price_timestamp,
-        source_url: oddsSnapshot.odds_source_url,
-        decision_quote_id: oddsSnapshot.odds_quote_id,
-        decision_at: quote.decidedAt,
-        quote_policy: oddsSnapshot.odds_snapshot_policy,
+        odds: oddsSnapshot!.odds,
+        provider: oddsSnapshot!.odds_source,
+        bookmaker: oddsSnapshot!.odds_bookmaker,
+        captured_at: oddsSnapshot!.odds_captured_at,
+        provider_polled_at: oddsSnapshot!.odds_provider_polled_at,
+        price_timestamp: oddsSnapshot!.odds_price_timestamp,
+        source_url: oddsSnapshot!.odds_source_url,
+        decision_quote_id: oddsSnapshot!.odds_quote_id,
+        decision_at: quote!.decidedAt,
+        quote_policy: oddsSnapshot!.odds_snapshot_policy,
       }));
       const calibrationEvidence = selectedWithQuotes
         .filter((item) => (item.calibration?.haircut_percentage_points ?? 0) > 0)
@@ -784,16 +809,18 @@ export default defineHandler(async (event) => {
         ).join(" | ");
       const couponNotes = [
         input.options.scanScope === "global" ? "GLOBAL_COUPON_SCOPE_V1" : "",
-        input.options.scanScope === "global"
-          ? "GLOBAL_PRICE_LOCK_V1: first confirmed pre-match odds snapshot is immutable after capture; later scans do not reprice saved predictions or coupon legs."
-          : "EUROPA_PRICE_SNAPSHOT_V1: the saved coupon leg uses the exact bookmaker price selected by its scan.",
+        outcomeOnly
+          ? "EUROPA_OUTCOME_ONLY_V1: kupon statystyczny oparty na prognozach po kalibracji; bez kursu, EV, stawki, potencjalnej wypłaty i wpisu portfela."
+          : input.options.scanScope === "global"
+            ? "GLOBAL_PRICE_LOCK_V1: first confirmed pre-match odds snapshot is immutable after capture; later scans do not reprice saved predictions or coupon legs."
+            : "EUROPA_PRICE_SNAPSHOT_V1: the saved coupon leg uses the exact bookmaker price selected by its scan.",
         input.options.bootstrapG6 === true ? "GLOBAL_G6_BOOTSTRAP_V1: one-off, single-leg virtual MAIN coupon created only after G3 PASS and live G4 PASS; ordinary GLOBAL generation remains closed until G6 PASS." : "",
         input.options.notes?.trim() ?? "",
         "COUPON_TARGET_DATE_V1:" + targetDateKey,
-        "EV i łączne P kuponu liczone po korekcie historycznej wiarygodności rynku; źródłowe P prognozy pozostaje niezmienione.",
+        outcomeOnly ? "" : "EV i łączne P kuponu liczone po korekcie historycznej wiarygodności rynku; źródłowe P prognozy pozostaje niezmienione.",
         calibrationEvidence ? "COUPON_MARKET_CALIBRATION_V1: " + calibrationEvidence : "",
-        "Kursy użyte przez kompletny skan i zamrożone przy zapisie kuponu: " + quoteEvidence,
-        "CURRENT_ODDS_SNAPSHOT_V1:" + JSON.stringify(quoteEvidenceSnapshot),
+        quoteEvidence,
+        outcomeOnly ? "" : "CURRENT_ODDS_SNAPSHOT_V1:" + JSON.stringify(quoteEvidenceSnapshot),
       ].filter(Boolean).join(" | ");
 
       // Prediction rows keep their immutable historical odds. The coupon legs
@@ -807,7 +834,7 @@ export default defineHandler(async (event) => {
           "(id, owner_id, scan_run_id, name, coupon_type, status, target_legs, " +
           "combined_odds, stake, potential_return, created_at, notes, total_odds, " +
           "combined_probability, source_class) " +
-          "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, 'MODEL')",
+          "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       ).bind(
         couponId,
         user.id,
@@ -815,13 +842,14 @@ export default defineHandler(async (event) => {
         couponName,
         input.options.couponType,
         input.options.targetLegs,
-        odds,
-        input.options.stake,
+        outcomeOnly ? null : odds,
+        outcomeOnly ? null : input.options.stake,
         potentialReturn,
         createdAt,
         couponNotes,
-        odds,
+        outcomeOnly ? null : odds,
         selectedWithQuotes.reduce((total, item) => total * (item.effectiveProbability / 100), 1) * 100,
+        outcomeOnly ? "PAPER" : "MODEL",
       ));
 
       for (const [legIndex, item] of selectedWithQuotes.entries()) {
@@ -836,15 +864,15 @@ export default defineHandler(async (event) => {
           couponId,
           prediction.id,
           legIndex + 1,
-          item.oddsSnapshot.odds,
-          item.oddsSnapshot.odds_source,
-          item.oddsSnapshot.odds_bookmaker,
-          item.oddsSnapshot.odds_quote_id,
-          item.oddsSnapshot.odds_captured_at,
-          item.oddsSnapshot.odds_provider_polled_at,
-          item.oddsSnapshot.odds_price_timestamp,
-          item.oddsSnapshot.odds_source_url,
-          item.oddsSnapshot.odds_snapshot_policy,
+          item.oddsSnapshot?.odds ?? null,
+          item.oddsSnapshot?.odds_source ?? null,
+          item.oddsSnapshot?.odds_bookmaker ?? null,
+          item.oddsSnapshot?.odds_quote_id ?? null,
+          item.oddsSnapshot?.odds_captured_at ?? null,
+          item.oddsSnapshot?.odds_provider_polled_at ?? null,
+          item.oddsSnapshot?.odds_price_timestamp ?? null,
+          item.oddsSnapshot?.odds_source_url ?? null,
+          item.oddsSnapshot?.odds_snapshot_policy ?? (outcomeOnly ? "OUTCOME_ONLY_NO_PRICE" : null),
           createdAt,
           prediction.match_id,
           prediction.market,
@@ -853,6 +881,7 @@ export default defineHandler(async (event) => {
         ));
       }
 
+      if (!outcomeOnly) {
       statements.push(db.prepare(
         "INSERT INTO bankroll_transactions " +
           "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
@@ -874,12 +903,13 @@ export default defineHandler(async (event) => {
         couponId,
         user.id,
       ));
+      }
     }
 
     // Mark an analytical proposal as promoted only when one newly-created
     // active coupon contains every leg in that proposal. A few matching legs
     // spread over separate coupons do not count as a promoted package.
-    if (input.options.scanScope === "europe" && couponIds.length > 0) {
+    if (!outcomeOnly && input.options.scanScope === "europe" && couponIds.length > 0) {
       statements.push(db.prepare(
         "UPDATE coupon_proposals AS cp SET status='PROMOTED',updated_at=? " +
         "WHERE cp.owner_id=? AND cp.status='WAITING_FOR_ODDS' AND cp.target_date=? " +

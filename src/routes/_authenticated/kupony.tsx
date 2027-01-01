@@ -128,6 +128,28 @@ function Kupony() {
   const results = query.data?.results ?? [];
   const proposals = query.data?.proposals ?? [];
   const proposalLegs = query.data?.proposal_legs ?? [];
+  const outcomeOnlyCoupons = allCoupons.filter((coupon) =>
+    String(coupon.source_class ?? "").trim().toUpperCase() === "PAPER" &&
+    String(coupon.notes ?? "").includes("EUROPA_OUTCOME_ONLY_V1"),
+  );
+  const outcomeOnlyCouponIds = new Set(outcomeOnlyCoupons.map((coupon) => coupon.id));
+  const outcomeOnlyWins = outcomeOnlyCoupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "won").length;
+  const outcomeOnlyLosses = outcomeOnlyCoupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "lost").length;
+  const outcomeOnlyPending = outcomeOnlyCoupons.filter((coupon) => isActiveCouponStatus(coupon.status)).length;
+  const outcomeOnlySettled = outcomeOnlyWins + outcomeOnlyLosses;
+  const outcomeOnlyWinRate = outcomeOnlySettled > 0 ? outcomeOnlyWins / outcomeOnlySettled * 100 : null;
+  const outcomeOnlyLegs = legs.filter((leg) => outcomeOnlyCouponIds.has(leg.coupon_id));
+  const outcomeOnlyLegWins = outcomeOnlyLegs.filter((leg) => normalizeCouponStatus(leg.status) === "won").length;
+  const outcomeOnlyLegLosses = outcomeOnlyLegs.filter((leg) => normalizeCouponStatus(leg.status) === "lost").length;
+  const outcomeOnlyLegSettled = outcomeOnlyLegWins + outcomeOnlyLegLosses;
+  const outcomeOnlyLegHitRate = outcomeOnlyLegSettled > 0 ? outcomeOnlyLegWins / outcomeOnlyLegSettled * 100 : null;
+  const outcomeOnlyByType = (["MAIN", "MEGA"] as const).map((type) => {
+    const rows = outcomeOnlyCoupons.filter((coupon) => String(coupon.coupon_type).toUpperCase() === type);
+    const wins = rows.filter((coupon) => normalizeCouponStatus(coupon.status) === "won").length;
+    const losses = rows.filter((coupon) => normalizeCouponStatus(coupon.status) === "lost").length;
+    const settled = wins + losses;
+    return { type, total: rows.length, wins, losses, winRate: settled > 0 ? wins / settled * 100 : null };
+  });
 
   const cleanCoupons = allCoupons.filter(isCouponInCleanHistory)
     .filter((coupon) => !isHiddenCancelledEuropeanAutomaticCoupon(coupon));
@@ -573,12 +595,46 @@ function Kupony() {
         </section>
       )}
 
+      {!query.isPending && !query.isError && outcomeOnlyCoupons.length > 0 && (
+        <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Skuteczność kuponów statystycznych EUROPA">
+          <div className="eyebrow text-primary">EUROPA · kupony statystyczne</div>
+          <h2 className="mt-1 font-display text-xl font-bold">Skuteczność typów bez kursów</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Kupony rozliczamy według rzeczywistych, zweryfikowanych wyników. Nie mają kursów, stawek ani wypłat i nie wpływają na portfel.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded-lg border border-border p-3">
+              <div className="text-xs text-muted-foreground">Trafione kupony</div>
+              <div className="mt-1 text-lg font-bold num">{outcomeOnlyWins}/{outcomeOnlySettled}</div>
+            </div>
+            <div className="rounded-lg border border-border p-3">
+              <div className="text-xs text-muted-foreground">Skuteczność kuponów</div>
+              <div className="mt-1 text-lg font-bold num">{outcomeOnlyWinRate == null ? "—" : outcomeOnlyWinRate.toFixed(1) + "%"}</div>
+            </div>
+            <div className="rounded-lg border border-border p-3">
+              <div className="text-xs text-muted-foreground">Trafione nogi</div>
+              <div className="mt-1 text-lg font-bold num">{outcomeOnlyLegWins}/{outcomeOnlyLegSettled}</div>
+            </div>
+            <div className="rounded-lg border border-border p-3">
+              <div className="text-xs text-muted-foreground">W trakcie</div>
+              <div className="mt-1 text-lg font-bold num">{outcomeOnlyPending}</div>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span>Skuteczność nóg: <strong className="text-foreground">{outcomeOnlyLegHitRate == null ? "—" : outcomeOnlyLegHitRate.toFixed(1) + "%"}</strong></span>
+            {outcomeOnlyByType.map((item) => (
+              <span key={item.type}>{item.type}: <strong className="text-foreground">{item.wins}/{item.wins + item.losses}</strong> · {item.winRate == null ? "—" : item.winRate.toFixed(1) + "%"}</span>
+            ))}
+          </div>
+        </section>
+      )}
+
       {!query.isPending && !query.isError && (
         <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Propozycje kuponów oczekujące na kurs">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="eyebrow text-primary">EUROPA · analiza bez kursów</div>
-              <h2 className="mt-1 font-display text-xl font-bold">Propozycje oczekujące na kurs</h2>
+              <h2 className="mt-1 font-display text-xl font-bold">Starsze propozycje oczekujące na kurs</h2>
               <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
                 Te typy nie znikają, gdy dostawca nie zwróci ceny. To propozycje analityczne, a nie aktywne kupony:
                 nie mają kursu, EV, stawki ani potencjalnej wypłaty i nie zmieniają bankrolla.
@@ -591,8 +647,8 @@ function Kupony() {
           {proposals.length === 0 ? (
             <EmptyState
               icon={Ticket}
-              title="Brak propozycji oczekujących na kurs"
-              description="Po skanie EUROPA pojawią się tu typy spełniające P po kalibracji, historię 10/10 dla obu drużyn i pokrycie modelu minimum 55% — niezależnie od dostępności kursu."
+              title="Brak starszych propozycji"
+              description="Nowe skany EUROPA zapisują teraz kupony statystyczne i rozliczają je po zweryfikowanych wynikach."
             />
           ) : (
             <div className="grid gap-3">
@@ -670,6 +726,7 @@ function Kupony() {
           ) : (
             <div className="grid gap-3">
               {tomorrowCoupons.map((coupon) => {
+                const isPaperCoupon = String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
                 const couponLegs = legs
                   .filter((leg) => leg.coupon_id === coupon.id)
                   .sort((left, right) => left.leg_number - right.leg_number);
@@ -683,7 +740,7 @@ function Kupony() {
                         </div>
                       </div>
                       <Badge variant={isActiveCouponStatus(coupon.status) ? "secondary" : "outline"}>
-                        {statusLabel(coupon.status)}
+                        {isPaperCoupon && isActiveCouponStatus(coupon.status) ? "Statystyczny · oczekuje" : statusLabel(coupon.status)}
                       </Badge>
                     </div>
                     <div className="mt-3 grid gap-2">
@@ -817,7 +874,7 @@ function Kupony() {
               const isCouponSettled = isSettledCouponStatus(coupon.status);
               const isPaperCoupon = String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
               const ledgerFinancials = getCouponLedgerFinancials(coupon);
-              const displayedGrossReturn = isPaperCoupon && isCouponSettled
+              const displayedGrossReturn = isPaperCoupon
                 ? null
                 : isCouponSettled
                   ? ledgerFinancials.complete ? ledgerFinancials.payout : null
@@ -827,8 +884,8 @@ function Kupony() {
                 : isCouponSettled
                   ? ledgerFinancials.complete ? ledgerFinancials.netProfit : null
                   : totals.netProfit;
-              const grossReturnLabel = isPaperCoupon && isCouponSettled
-                ? "Poza oficjalnym bilansem"
+              const grossReturnLabel = isPaperCoupon
+                ? "Kupon statystyczny · bez wypłaty"
                 : isCouponSettled
                   ? "Rzeczywista wypłata / zwrot"
                   : "Potencjalny zwrot";
@@ -839,6 +896,9 @@ function Kupony() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <strong className="text-base leading-6">{coupon.name}</strong>
+                        {isPaperCoupon && (
+                          <Badge variant="outline">STATYSTYCZNY · BEZ STAWKI</Badge>
+                        )}
                         {totals.combinedOdds != null ? (
                           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary">
                             <span className="uppercase tracking-[0.12em]">AKO</span>
@@ -846,7 +906,7 @@ function Kupony() {
                           </span>
                         ) : (
                           <span className="inline-flex shrink-0 items-center rounded-full border border-warning/25 bg-warning/5 px-2.5 py-1 text-[11px] font-semibold text-warning">
-                            AKO niedostępne
+                            {isPaperCoupon ? "STATYSTYCZNY" : "AKO niedostępne"}
                           </span>
                         )}
                       </div>
@@ -862,7 +922,7 @@ function Kupony() {
                               : "outline"
                       }
                     >
-                      {statusLabel(coupon.status)}
+                      {isPaperCoupon && isActiveCouponStatus(coupon.status) ? "Statystyczny · oczekuje" : statusLabel(coupon.status)}
                     </Badge>
                   </div>
 
@@ -870,7 +930,7 @@ function Kupony() {
                     {new Date(coupon.created_at).toLocaleString("pl-BE")} ·{" "}
                     {couponTypeLabel(coupon.coupon_type,coupon.target_legs)} · {couponLegs.length} zdarzenia
                   </div>
-                  {oddsIntegrity.hasMismatch && (
+                  {!isPaperCoupon && oddsIntegrity.hasMismatch && (
                     <div className="mt-2 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2 text-xs text-destructive">
                       <strong>NIEZGODNOŚĆ KURSÓW.</strong>{" "}
                       AKO zapisane: {fmtOdds(oddsIntegrity.storedCombinedOdds)} ·
@@ -878,7 +938,7 @@ function Kupony() {
                       Dane kuponu wymagają kontroli; nie traktuj kwoty zwrotu jako niezależnie zweryfikowanej.
                     </div>
                   )}
-                  {oddsIntegrity.verificationUnavailable && (
+                  {!isPaperCoupon && oddsIntegrity.verificationUnavailable && (
                     <div className="mt-2 rounded-lg border border-warning/35 bg-warning/5 px-3 py-2 text-xs text-warning">
                       <strong>NIE MOŻNA ZWERYFIKOWAĆ KURSÓW.</strong>{" "}
                       Brakuje pełnego zestawu zapisanych cen kuponu lub ich historycznego potwierdzenia.
@@ -894,8 +954,8 @@ function Kupony() {
                         : leg.prediction_type ?? "UNKNOWN";
                       const matchId = leg.match_id ?? "";
                       const currentQuote = currentOddsByMatch.get(matchId);
-                      const price = leg.odds ?? currentQuote?.odds ?? null;
-                      const locked = Boolean(currentQuote) || leg.odds != null;
+                      const price = isPaperCoupon ? null : leg.odds ?? currentQuote?.odds ?? null;
+                      const locked = !isPaperCoupon && (Boolean(currentQuote) || leg.odds != null);
                       const matchResult = resultByMatchId.get(matchId);
                       const hasScore =
                         matchResult?.home_score != null && matchResult?.away_score != null;
@@ -932,7 +992,7 @@ function Kupony() {
                           </div>
                           {leg.probability != null ? (
                             <div className="mt-2 text-xs text-muted-foreground">
-                              P modelu:{" "}
+                              {isPaperCoupon ? "P po kalibracji: " : "P modelu: "}
                               <strong>{Number(leg.probability).toFixed(1)}%</strong>
                               {couponLegExpectedValuePercent(leg.probability, price) != null && (
                                 <>
@@ -947,16 +1007,18 @@ function Kupony() {
                             </div>
                           )}
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                            <span>Kurs kuponu <strong>{fmtOdds(price)}</strong></span>
+                            {isPaperCoupon
+                              ? <span className="text-muted-foreground">Typ statystyczny · bez kursu</span>
+                              : <span>Kurs kuponu <strong>{fmtOdds(price)}</strong></span>}
                             <span className="text-muted-foreground">
-                              {currentQuote
-                                ? currentQuote.bookmaker + " · " + currentQuote.provider
-                                : String(
-                                    "Źródło kursu nie zostało zapisane",
-                                  )}
+                              {isPaperCoupon
+                                ? "Rozliczenie po wyniku meczu"
+                                : currentQuote
+                                  ? currentQuote.bookmaker + " · " + currentQuote.provider
+                                  : "Źródło kursu nie zostało zapisane"}
                             </span>
                           </div>
-                          {currentQuote && (
+                          {!isPaperCoupon && currentQuote && (
                             <div className="mt-1 text-xs text-muted-foreground">
                               Kurs przy zapisie: {fmtOdds(currentQuote.odds)} · pobrano{" "}
                               {new Date(currentQuote.captured_at).toLocaleString("pl-BE", {

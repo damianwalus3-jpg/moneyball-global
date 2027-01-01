@@ -14,6 +14,7 @@ export interface MoneyballCouponCreateRequest {
     scanScope: "europe" | "global";
     targetDate?: string;
     bootstrapG6?: boolean;
+    outcomeOnly?: boolean;
   };
 }
 
@@ -129,8 +130,23 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   ) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
-  if (opts["stake"] !== 5) {
-    throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 € na kupon.");
+  const scanScopeValue = opts["scanScope"];
+  const scanScope = scanScopeValue == null ? "europe" : scanScopeValue;
+  if (scanScope !== "europe" && scanScope !== "global") {
+    throw new Error("Nieprawidłowy zakres kuponu.");
+  }
+  const outcomeOnlyValue = opts["outcomeOnly"];
+  if (outcomeOnlyValue != null && typeof outcomeOnlyValue !== "boolean") {
+    throw new Error("Nieprawidłowy tryb kuponu statystycznego.");
+  }
+  const outcomeOnly = outcomeOnlyValue === true;
+  if (outcomeOnly && scanScope !== "europe") {
+    throw new Error("Kupony statystyczne są dostępne wyłącznie w module EUROPA.");
+  }
+  if (opts["stake"] !== (outcomeOnly ? 0 : 5)) {
+    throw new Error(outcomeOnly
+      ? "Kupon statystyczny nie może mieć stawki ani wpisu portfela."
+      : "Stała stawka MONEYBALL wynosi dokładnie 5,00 € na kupon.");
   }
 
   const namePrefix = typeof opts["namePrefix"] === "string" ? opts["namePrefix"].trim() : "";
@@ -154,11 +170,6 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   }
   if (targetLegs === 1 && couponType !== "MAIN" && !isMarkedPartialMega) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
-  }
-  const scanScopeValue = opts["scanScope"];
-  const scanScope = scanScopeValue == null ? "europe" : scanScopeValue;
-  if (scanScope !== "europe" && scanScope !== "global") {
-    throw new Error("Nieprawidłowy zakres kuponu.");
   }
   const targetDateValue = opts["targetDate"];
   let targetDate: string | undefined;
@@ -236,12 +247,13 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
       nameStartNumber,
       couponType: couponType as MoneyballNewCouponType,
       scanRunId,
-      stake: 5,
+      stake: outcomeOnly ? 0 : 5,
       notes,
       targetLegs,
       scanScope,
       ...(targetDate ? { targetDate } : {}),
       ...(bootstrapG6 ? { bootstrapG6: true } : {}),
+      ...(outcomeOnly ? { outcomeOnly: true } : {}),
     },
   };
 }

@@ -79,6 +79,7 @@ export interface AutomaticCouponCancellationCandidate {
   status?: string | null;
   created_at: string;
   notes?: string | null;
+  source_class?: string | null;
 }
 
 /**
@@ -95,6 +96,7 @@ export function getTodayEuropeanAutomaticCoupons<T extends AutomaticCouponCancel
     const status = String(coupon.status ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
     const notes = String(coupon.notes ?? "");
     return name.startsWith("MONEYBALL AUTO ") &&
+      String(coupon.source_class ?? "").trim().toUpperCase() !== "PAPER" &&
       !name.includes("GLOBAL") &&
       !notes.includes("GLOBAL_COUPON_SCOPE_V1") &&
       ["pending", "open", "in_play"].includes(status) &&
