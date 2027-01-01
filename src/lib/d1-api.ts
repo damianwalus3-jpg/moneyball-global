@@ -1429,12 +1429,7 @@ export async function fetchD1CouponPageData(): Promise<CouponPageData> {
   return result.data;
 }
 
-export interface D1CouponGeneratorContext {
-  matches: CouponPageData["matches"];
-  predictions: CouponPageData["predictions"];
-  coupons: CouponPageData["coupons"];
-  legs: CouponPageData["legs"];
-}
+export type D1CouponGeneratorContext = CouponPageData;
 
 export async function fetchD1CouponGeneratorContext(
   date: string,
