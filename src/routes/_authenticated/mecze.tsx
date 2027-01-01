@@ -1461,7 +1461,7 @@ async function importGlobalG3ManualCsv(){
     toast.success("Wznowiono zapisany skan z pamięci telefonu. Nie pobierano ponownie stron API-Football.");
    }
    if(result.archive_history?.degraded_reason==="D1_RESOURCE_LIMIT"){
-    toast.warning("Archiwum wspólne D1 było przeciążone. Skan działa na zapisanej historii zweryfikowanej; nie obniżono wymagań 10 meczów na drużynę, pokrycia 55% ani progów kuponów. Cień Elo pominięto.");
+    toast.info("Archiwum wspólne D1 było przeciążone. Skan działa na zapisanej historii zweryfikowanej; nie obniżono wymagań 10 meczów na drużynę, pokrycia 55% ani progów kuponów. Cień Elo pominięto.");
    }
    if(!result.global_analysis_only&&!result.tomorrow_analysis_only&&result.history_sync){
     const historyError=result.history_sync.error?.code;
