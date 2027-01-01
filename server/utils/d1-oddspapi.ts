@@ -562,12 +562,7 @@ export function isOddsPapiStoredQuoteMappingValid(
   const outcome = raw["outcome"];
   const outcomeName = outcome && typeof outcome === "object" && !Array.isArray(outcome)
     ? (outcome as Record<string, unknown>)["outcomeName"] : null;
-  if (typeof outcomeName !== "string" || !outcomeName.trim()) {
-    if (expectedType !== "totals") return true;
-    const line = Number(String(rawHandicap ?? "").trim().replace(",", "."));
-    const expectedLine = Number(normalizedSelection.split("_")[1]);
-    return Number.isFinite(line) && line === expectedLine;
-  }
+  if (typeof outcomeName !== "string" || !outcomeName.trim()) return false;
   const remapped = mapOddsPapiSelection(marketRecord, outcomeName);
   return remapped?.market === normalizedMarket && remapped.selection === normalizedSelection;
 }
