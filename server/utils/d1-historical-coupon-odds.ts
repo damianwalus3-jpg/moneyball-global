@@ -1,9 +1,6 @@
 import type { D1DatabaseBinding } from "./d1-auth";
 import { isConfirmedPrematchProviderQuoteForKickoff } from "../../supabase/functions/_shared/coupon-quote-freshness";
-import {
-  compareProviderQuotes,
-  type ProviderOddsQuote,
-} from "../../supabase/functions/_shared/provider-odds-validation";
+import type { ProviderOddsQuote } from "../../supabase/functions/_shared/provider-odds-validation";
 import { isOddsPapiStoredQuoteMappingValid } from "./d1-oddspapi";
 
 export interface HistoricalPrematchQuoteRow extends Record<string, unknown>, ProviderOddsQuote {
@@ -71,7 +68,7 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
             "o.mapped_market,o.mapped_selection,o.record_kind," +
             "ROW_NUMBER() OVER (" +
               "PARTITION BY o.match_id,o.provider,o.bookmaker,o.mapped_market,o.mapped_selection " +
-              "ORDER BY o.captured_at DESC,o.observation_id DESC" +
+              "ORDER BY o.provider_polled_at DESC,o.captured_at DESC,o.price_timestamp DESC,o.observation_id DESC" +
             ") AS latest_rank " +
           "FROM provider_odds_observations o " +
           "JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
@@ -82,7 +79,7 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
         "SELECT id,source_quote_id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp," +
           "provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,record_kind " +
         "FROM ranked_observations WHERE latest_rank=1 " +
-        "ORDER BY match_id,captured_at DESC,id DESC LIMIT 2000 OFFSET ?",
+        "ORDER BY match_id,provider_polled_at DESC,captured_at DESC,price_timestamp DESC,id DESC LIMIT 2000 OFFSET ?",
       ).bind(ownerId, ...chunk, checkedAt, pageOffset).all<HistoricalPrematchQuoteRow>();
 
       const rows = result.results ?? [];
@@ -110,16 +107,26 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
   }
 
   for (const list of output.values()) {
-    list.sort((left, right) => {
-      const timeDelta = Date.parse(String(right.captured_at)) - Date.parse(String(left.captured_at));
-      return (Number.isFinite(timeDelta) && timeDelta !== 0 ? timeDelta : 0) ||
-        compareProviderQuotes(left, right) ||
-        String(left.id).localeCompare(String(right.id));
-    });
+    list.sort(comparePrematchObservationRecency);
   }
   return output;
 }
 
+
+/** Compare observed quotes only by timestamps and a stable ID; bookmaker identity has no priority. */
+function comparePrematchObservationRecency(
+  left: ProviderOddsQuote & { id?: string },
+  right: ProviderOddsQuote & { id?: string },
+): number {
+  const timestamp = (value: unknown) => {
+    const parsed = Date.parse(String(value ?? ""));
+    return Number.isFinite(parsed) ? parsed : 0;
+  };
+  return timestamp(right.provider_polled_at) - timestamp(left.provider_polled_at) ||
+    timestamp(right.captured_at) - timestamp(left.captured_at) ||
+    timestamp(right.price_timestamp) - timestamp(left.price_timestamp) ||
+    String(left.id ?? "").localeCompare(String(right.id ?? ""));
+}
 
 /**
  * Select the newest confirmed, unsuspended pre-match observation for the
@@ -145,14 +152,6 @@ export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends Pro
       minimumExpectedValue < 0 || !Number.isFinite(minimumOdds) || minimumOdds < 1) {
     return null;
   }
-  const capturedAtMs = (row: T) => {
-    const value = Date.parse(String(row.captured_at ?? ""));
-    return Number.isFinite(value) ? value : 0;
-  };
-  valid.sort((left, right) =>
-    capturedAtMs(right) - capturedAtMs(left) ||
-    compareProviderQuotes(left, right) ||
-    String(left.id ?? "").localeCompare(String(right.id ?? ""))
-  );
+  valid.sort(comparePrematchObservationRecency);
   return valid[0] ?? null;
 }

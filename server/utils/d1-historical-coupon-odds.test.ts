@@ -58,6 +58,36 @@ describe("latest confirmed pre-match odds history", () => {
     expect(chosen?.id).toBe("unibet-later");
   });
 
+  it("uses the later provider poll when two bookmakers share the same capture timestamp", () => {
+    const sameCapture = "2026-12-29T03:56:00.000Z";
+    const earlierPoll = observation("bwin-earlier-poll", "Bwin Belgium", 1.80, sameCapture, {
+      provider_polled_at: "2026-12-29T03:54:00.000Z",
+    });
+    const laterPoll = observation("unibet-later-poll", "Unibet Belgium", 1.20, sameCapture, {
+      provider_polled_at: "2026-12-29T03:55:00.000Z",
+    });
+    const chosen = selectLatestConfirmedPrematchQuoteForExpectedValue(
+      [earlierPoll, laterPoll], 70, kickoff, 0.03, 1, now,
+    );
+    expect(chosen?.id).toBe("unibet-later-poll");
+  });
+
+  it("does not apply Bwin preference when every source timestamp is identical", () => {
+    const sameTime = "2026-12-29T03:56:00.000Z";
+    const unibet = observation("a-unibet", "Unibet Belgium", 1.70, sameTime, {
+      provider_polled_at: sameTime,
+      price_timestamp: sameTime,
+    });
+    const bwin = observation("z-bwin", "Bwin Belgium", 1.70, sameTime, {
+      provider_polled_at: sameTime,
+      price_timestamp: sameTime,
+    });
+    const chosen = selectLatestConfirmedPrematchQuoteForExpectedValue(
+      [bwin, unibet], 70, kickoff, 0.03, 1, now,
+    );
+    expect(chosen?.id).toBe("a-unibet");
+  });
+
   it("does not choose an older high-EV price over the latest confirmed quote", () => {
     const olderHighEv = observation("bwin-older-high-ev", "Bwin Belgium", 1.80, "2026-12-29T03:50:00.000Z");
     const latestLowEv = observation("unibet-latest-low-ev", "Unibet Belgium", 1.20, "2026-12-29T03:56:00.000Z");
