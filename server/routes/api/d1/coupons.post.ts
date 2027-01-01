@@ -35,6 +35,7 @@ import { isFreshManualCouponQuoteForKickoff } from "../../../../supabase/functio
 import { isEligibleApiFootballGlobalTargetCompetition } from "../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../supabase/functions/_shared/team-normalization";
 import { selectFreshDecisionQuoteForCoupon } from "../../../utils/d1-current-coupon-odds";
+import { isOddsPapiStoredQuoteMappingValid } from "../../../utils/d1-oddspapi";
 import { calibrateCouponLegProbability, type CouponProbabilityDecision } from "../../../../src/lib/coupon-market-calibration";
 import { loadD1CouponMarketCalibrationProfiles } from "../../../utils/d1-coupon-market-calibration";
 import {
@@ -587,6 +588,55 @@ export default defineHandler(async (event) => {
           prediction_id: predictionId,
           message: "Brak potwierdzonego snapshotu kursu dla dokładnego rynku i selekcji w kompletnym skanie " + (input.options.scanScope === "global" ? "GLOBAL" : "EUROPA") + "; kupon nie będzie szukał ani podmieniał kursu po skanie.",
         }, 409);
+      }
+      // An earlier scan may have persisted a malformed OddsPapi market label.
+      // Re-read the immutable source payload from the odds shard at coupon-save
+      // time; never rely only on a prediction's cached display snapshot.
+      if (String(currentQuote.provider).trim().toLowerCase() === "oddspapi") {
+        const oddsDb = env?.ODDS;
+        if (!oddsDb) {
+          return jsonResponse({
+            ok: false,
+            error: "ODDS_NOT_CURRENT",
+            prediction_id: predictionId,
+            message: "Nie można zweryfikować źródłowego rynku kursu OddsPapi. Kupon został zablokowany do ponownego skanu.",
+          }, 409);
+        }
+        let storedOddsPapiQuote: {
+          raw_quote: string | null;
+          mapped_market: string | null;
+          mapped_selection: string | null;
+        } | null = null;
+        try {
+          storedOddsPapiQuote = await oddsDb.prepare(
+            "SELECT raw_quote,mapped_market,mapped_selection FROM provider_odds " +
+              "WHERE owner_id=? AND id=? AND match_id=? AND provider='OddsPapi' LIMIT 1"
+          ).bind(user.id, currentQuote.quoteId, prediction.match_id).first();
+        } catch {
+          return jsonResponse({
+            ok: false,
+            error: "ODDS_NOT_CURRENT",
+            prediction_id: predictionId,
+            message: "Nie udało się potwierdzić źródłowego rynku OddsPapi w bazie kursów. Kupon nie został zapisany.",
+          }, 409);
+        }
+        const storedMarket = String(storedOddsPapiQuote?.mapped_market ?? "").trim().toUpperCase();
+        const storedSelection = String(storedOddsPapiQuote?.mapped_selection ?? "").trim().toUpperCase();
+        if (!storedOddsPapiQuote ||
+            storedMarket !== String(prediction.market ?? "").trim().toUpperCase() ||
+            storedSelection !== String(prediction.selection ?? "").trim().toUpperCase() ||
+            !isOddsPapiStoredQuoteMappingValid(
+              storedOddsPapiQuote.raw_quote,
+              storedOddsPapiQuote.mapped_market,
+              storedOddsPapiQuote.mapped_selection,
+            )) {
+          return jsonResponse({
+            ok: false,
+            error: "ODDS_NOT_CURRENT",
+            prediction_id: predictionId,
+            message: "Źródłowy typ rynku OddsPapi nie zgadza się z typem prognozy. Podejrzany kurs został odrzucony; uruchom ponownie skan EUROPA.",
+          }, 409);
+        }
       }
       if (input.options.couponType === "JACKPOT" && !hasMinimumJackpotLegProbability(calibrationDecision.effective_probability)) {
         return jsonResponse({
