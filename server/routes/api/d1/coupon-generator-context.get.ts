@@ -6,12 +6,7 @@ import {
   validOrigin,
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
-import {
-  normalizeD1Coupon,
-  normalizeD1CouponLeg,
-  normalizeD1Match,
-  normalizeD1Prediction,
-} from "../../../utils/d1-coupon-page";
+import { buildD1CouponPageData } from "../../../utils/d1-coupon-page";
 import {
   buildD1CouponGeneratorCouponsQuery,
   buildD1CouponGeneratorLegQueries,
@@ -143,8 +138,7 @@ export default defineHandler(async (event) => {
     if (matchRows.length > D1_COUPON_GENERATOR_MAX_MATCHES) {
       throw new CouponGeneratorContextError("load_target_matches", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
     }
-    const matches = matchRows.map(normalizeD1Match);
-    const matchIds = [...new Set(matches.map((row) => row.id).filter(Boolean))];
+    const matchIds = [...new Set(matchRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
 
     // Active coupons protect fixtures already in use; the target-day window
     // also includes same-day settled coupons and tomorrow rows tagged with the target date.
@@ -160,6 +154,41 @@ export default defineHandler(async (event) => {
     const couponIds = [...new Set(couponRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
     const legs = await readCouponLegs(db, user.id, couponIds, setStage);
 
+    // The full page also enriches coupon legs from their original prediction
+    // and validates every linked fixture against the European match policy.
+    // Keep that behavior, but only for the bounded coupon/leg IDs above.
+    const linkedPredictionIds = [...new Set(legs.map((row) => String(row["prediction_id"] ?? "")).filter(Boolean))];
+    const linkedPredictions: Record<string, unknown>[] = [];
+    for (const query of buildD1CouponGeneratorLinkedPredictionQueries(user.id, linkedPredictionIds)) {
+      const linkedPage = await readAtStage("load_linked_coupon_predictions", () =>
+        db.prepare(query.sql).bind(...query.bindings).all<Record<string, unknown>>(),
+      setStage);
+      linkedPredictions.push(...(linkedPage.results ?? []));
+      if (linkedPredictions.length > D1_COUPON_GENERATOR_MAX_LEGS) {
+        throw new CouponGeneratorContextError("load_linked_coupon_predictions", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+      }
+    }
+
+    const historyMatchIds = [...new Set([
+      ...matchIds,
+      ...legs.map((row) => String(row["match_id"] ?? "")),
+      ...linkedPredictions.map((row) => String(row["match_id"] ?? "")),
+    ].filter(Boolean))];
+    const historicalMatches: Record<string, unknown>[] = [];
+    for (let offset = 0; offset < historyMatchIds.length; offset += 99) {
+      const chunk = historyMatchIds.slice(offset, offset + 99);
+      const placeholders = chunk.map(() => "?").join(",");
+      const result = await readAtStage("load_linked_coupon_matches", () =>
+        db.prepare(
+          "SELECT * FROM matches WHERE owner_id = ? AND id IN (" + placeholders + ")",
+        ).bind(user.id, ...chunk).all<Record<string, unknown>>(),
+      setStage);
+      historicalMatches.push(...(result.results ?? []));
+      if (historicalMatches.length > D1_COUPON_GENERATOR_MAX_LEGS + D1_COUPON_GENERATOR_MAX_MATCHES) {
+        throw new CouponGeneratorContextError("load_linked_coupon_matches", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+      }
+    }
+
     // Query only pending predictions for fixtures in this two-day candidate window.
     // Each store uses its owner/match index; the two prediction shards are independent.
     const [mainPredictions, shardAPredictions, shardBPredictions] = await Promise.all([
@@ -168,47 +197,25 @@ export default defineHandler(async (event) => {
       readPredictions(predictionsB, user.id, matchIds, "load_pending_predictions_shard_b", setStage),
     ]);
 
-    // Legacy legs without a canonical match_id keep the same main-store fallback
-    // as the full coupon page, but only for the small set of relevant coupon legs.
-    const missingLinkedPredictionIds = legs
-      .filter((leg) => !String(leg["match_id"] ?? "").trim())
-      .map((leg) => String(leg["prediction_id"] ?? ""))
-      .filter(Boolean);
-    const linkedPredictions: Record<string, unknown>[] = [];
-    for (const query of buildD1CouponGeneratorLinkedPredictionQueries(user.id, missingLinkedPredictionIds)) {
-      const linkedPage = await readAtStage("load_legacy_linked_predictions", () =>
-        db.prepare(query.sql).bind(...query.bindings).all<Record<string, unknown>>(),
-      setStage);
-      linkedPredictions.push(...(linkedPage.results ?? []));
-      if (linkedPredictions.length > D1_COUPON_GENERATOR_MAX_LEGS) {
-        throw new CouponGeneratorContextError("load_legacy_linked_predictions", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
-      }
-    }
-
-    const predictionsById = new Map<string, ReturnType<typeof normalizeD1Prediction>>();
-    for (const row of [
-      ...linkedPredictions,
-      ...mainPredictions,
-      ...shardAPredictions,
-      ...shardBPredictions,
-    ]) {
-      const prediction = normalizeD1Prediction(row);
-      predictionsById.set(prediction.id, prediction);
-    }
-    const normalizedCoupons = couponRows.map(normalizeD1Coupon);
-    const normalizedLegs = legs.map((row) => {
-      const predictionId = String(row["prediction_id"] ?? "");
-      return normalizeD1CouponLeg(row, predictionsById.get(predictionId));
+    const page = buildD1CouponPageData({
+      todayMatches: matchRows,
+      historicalMatches,
+      linkedPredictions,
+      todayPredictions: [...mainPredictions, ...shardAPredictions, ...shardBPredictions],
+      coupons: couponRows,
+      legs,
+      results: [],
     });
 
     console.info("[coupon-generator-context] loaded bounded context", {
       scope,
       target_day: targetDay,
-      matches: matches.length,
-      predictions: predictionsById.size,
-      coupons: normalizedCoupons.length,
-      legs: normalizedLegs.length,
-      linked_prediction_fallbacks: linkedPredictions.length,
+      matches: page.matches.length,
+      predictions: page.predictions.length,
+      coupons: page.coupons.length,
+      legs: page.legs.length,
+      linked_predictions: linkedPredictions.length,
+      linked_history_matches: historicalMatches.length,
     });
 
     return jsonResponse({
@@ -216,10 +223,10 @@ export default defineHandler(async (event) => {
       day: targetDay,
       scope,
       data: {
-        matches,
-        predictions: [...predictionsById.values()],
-        coupons: normalizedCoupons,
-        legs: normalizedLegs,
+        matches: page.matches,
+        predictions: page.predictions,
+        coupons: page.coupons,
+        legs: page.legs,
       },
     });
   } catch (error) {
