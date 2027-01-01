@@ -1615,7 +1615,7 @@ async function importGlobalG3ManualCsv(){
     client.invalidateQueries({queryKey:["live-d1-statistics"]}),
    ]);
    if(result.tomorrow_analysis_only){
-    if(canGenerateAutomaticCouponsAfterScan({
+    if(result.api_football_odds_complete===true&&canGenerateAutomaticCouponsAfterScan({
      oddsComplete:result.api_football_odds_complete,
      historyComplete:undefined,
      historyRequired:false,
