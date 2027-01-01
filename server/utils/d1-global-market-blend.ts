@@ -7,6 +7,7 @@ const MAX_1X2_SNAPSHOT_SPREAD_MS = 15 * 60 * 1000;
 
 export interface GlobalG3MarketBlendEvidence {
   status: "APPLIED" | "NOT_APPLIED";
+  fixture_id: string;
   reason: string | null;
   weight: number;
   bookmaker_count: number;
@@ -45,6 +46,7 @@ function normalized(values: number[]): number[] | null {
 export function applyGlobalG3MarketBlend(
   picks: ModelMarketPick[],
   snapshots: readonly MarketConsensusSnapshot[],
+  fixtureId: string,
   kickoffAt: string,
   nowMs = Date.now(),
   weight = GLOBAL_G3_PRODUCTION_MARKET_WEIGHT,
@@ -52,6 +54,7 @@ export function applyGlobalG3MarketBlend(
   const unchanged = [...picks];
   const baseEvidence: GlobalG3MarketBlendEvidence = {
     status: "NOT_APPLIED",
+    fixture_id: fixtureId,
     reason: null,
     weight,
     bookmaker_count: 0,
@@ -66,6 +69,7 @@ export function applyGlobalG3MarketBlend(
     evidence: { ...baseEvidence, reason },
   });
 
+  if (!fixtureId.trim()) return block("INVALID_FIXTURE_ID");
   if (!Number.isFinite(weight) || weight < 0 || weight > 1) return block("INVALID_BLEND_WEIGHT");
   const kickoffMs = Date.parse(kickoffAt);
   if (!Number.isFinite(kickoffMs) || !Number.isFinite(nowMs) || nowMs >= kickoffMs) {
