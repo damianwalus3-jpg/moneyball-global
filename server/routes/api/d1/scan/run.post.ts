@@ -2368,7 +2368,8 @@ export default defineHandler(async(event)=>{
         const verdict=globalDisposition?.verdict??(rejection?"ODRZUCONY":"WYBRANY");
         const decisionStatus=globalDisposition?.decisionStatus??(verdict==="WYBRANY"?"FINAL":"REJECTED");
         const coverageData={
-          fixture_scope:scanScope,global_analysis_only:globalAnalysisOnly,history_scope_policy:globalAnalysisOnly?"NON_EUROPEAN_SAME_COUNTRY_ELIGIBLE_DOMESTIC_COMPETITIONS_AND_EXACT_NON_EUROPEAN_INTERNATIONAL_COMPETITION":"EUROPEAN_COUNTRY_SCOPE",model_source_type:globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":pick.model_method,
+          fixture_scope:scanScope,global_analysis_only:globalAnalysisOnly,history_scope_policy:globalAnalysisOnly?"NON_EUROPEAN_SAME_COUNTRY_ELIGIBLE_DOMESTIC_COMPETITIONS_AND_EXACT_NON_EUROPEAN_INTERNATIONAL_COMPETITION":"EUROPEAN_COUNTRY_SCOPE",model_source_type:globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":globalAnalysisOnly&&globalG3MarketBlend?.evidence.status==="APPLIED"&&pick.market!=="GOALS"?"POISSON_MARKET_BLEND_G3_80":pick.model_method,
+          global_g3_market_blend:globalAnalysisOnly?globalG3MarketBlend?.evidence??{status:"NOT_APPLIED",reason:"BLEND_NOT_EVALUATED",weight:GLOBAL_G3_PRODUCTION_MARKET_WEIGHT,bookmaker_count:0,bookmaker_keys:[],captured_at:null,baseline_probabilities:null,market_probabilities:null,blended_probabilities:null}:null,
           model_coverage:coverage,home_history_matches:home.matches,away_history_matches:away.matches,
           european_elo_shadow:europeanEloShadowCoverage,
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
@@ -2426,7 +2427,7 @@ export default defineHandler(async(event)=>{
           xg_status:"UNAVAILABLE",shots_status:"UNAVAILABLE",lineups_status:"UNAVAILABLE",
           injuries_status:"UNAVAILABLE",stats_basis:"ZWERYFIKOWANE WYNIKI MECZÓW",
           market_consensus_snapshot:marketConsensusSnapshot?(frozen&&savedMarketConsensusSnapshot?{...marketConsensusSnapshot}:{...marketConsensusSnapshot,kickoff_at:match.kickoff_at}):null,
-          market_consensus_usage:"SHADOW_ONLY_NOT_USED_FOR_DECISION",
+          market_consensus_usage:globalAnalysisOnly&&globalG3MarketBlend?.evidence.status==="APPLIED"&&pick.market!=="GOALS"?"USED_FOR_GLOBAL_G3_MODEL_BLEND_80":"SHADOW_ONLY_NOT_USED_FOR_DECISION",
           api_football_pro_forecast:existingCoverage["api_football_pro_forecast"]??apiFootballPredictionByFixture.get(String(match.external_id??""))??null,
           api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
         };
