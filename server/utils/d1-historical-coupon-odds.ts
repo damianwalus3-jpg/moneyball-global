@@ -6,10 +6,20 @@ import {
 } from "../../supabase/functions/_shared/provider-odds-validation";
 import { isOddsPapiStoredQuoteMappingValid } from "./d1-oddspapi";
 
-export interface HistoricalPrematchQuoteRow extends ProviderOddsQuote {
+export interface HistoricalPrematchQuoteRow extends Record<string, unknown>, ProviderOddsQuote {
   id: string;
   source_quote_id: string;
   match_id: string;
+  odds: number;
+  provider: string;
+  bookmaker: string;
+  suspended: number | boolean;
+  phase: string;
+  price_timestamp: string;
+  provider_polled_at: string;
+  captured_at: string;
+  mapped_market: string;
+  mapped_selection: string;
   raw_quote: string | null;
   record_kind: "BASELINE_CACHE" | "LIVE_OBSERVATION";
 }
