@@ -44,7 +44,7 @@ const pause = (milliseconds: number) =>
 /** Prefer the deepest D1 batch error over wrapper prefixes so the UI gets the real cause. */
 function safeOddsMirrorErrorDetail(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error ?? "");
-  const nativeErrors = [...raw.matchAll(/(?:^|;\\s*)error=([^;]+)/gi)];
+  const nativeErrors = [...raw.matchAll(/(?:^|;\s*)error=([^;]+)/gi)];
   const deepest = nativeErrors.at(-1)?.[1]?.trim();
   if (deepest) {
     return getSafeD1ApiFootballCooldownErrorDetail(new Error(deepest)) ||
