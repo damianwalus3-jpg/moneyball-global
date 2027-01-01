@@ -64,7 +64,7 @@ export default defineHandler(async (event) => {
     ]);
 
     const completion = scan
-      ? readD1ScanCompletion(scan["notes"], scan["status"], requestedScope === "global" ? "global" : "europe")
+      ? readD1ScanCompletion(scan["notes"], scan["status"], requestedScope === "europe" ? "europe" : "global")
       : null;
     const europeCompletion = europeScanToday
       ? readD1ScanCompletion(europeScanToday["notes"], europeScanToday["status"], "europe")
