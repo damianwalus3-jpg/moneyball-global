@@ -36,6 +36,7 @@ const OWNER_COLUMNS = [
 const OWNER_SELECT = OWNER_COLUMNS.join(",");
 const OWNER_INSERT = "INSERT OR IGNORE INTO app_users (" + OWNER_SELECT + ") VALUES (" +
   OWNER_COLUMNS.map(() => "?").join(",") + ")";
+const VERIFIED_ODDS_OWNERS = new WeakMap<D1DatabaseBinding, Set<string>>();
 
 const pause = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -79,12 +80,20 @@ async function ensureOddsShardOwner(
   oddsDb: D1DatabaseBinding,
   ownerId: string,
 ): Promise<void> {
+  const cachedOwners = VERIFIED_ODDS_OWNERS.get(oddsDb);
+  if (cachedOwners?.has(ownerId)) return;
+
   const existing = await withOddsMirrorOverloadRetry(
     () => oddsDb.prepare("SELECT id FROM app_users WHERE id=? LIMIT 1")
       .bind(ownerId).first<{ id: string }>(),
     "read_odds_owner",
   );
-  if (existing?.id === ownerId) return;
+  if (existing?.id === ownerId) {
+    const verifiedOwners = cachedOwners ?? new Set<string>();
+    verifiedOwners.add(ownerId);
+    VERIFIED_ODDS_OWNERS.set(oddsDb, verifiedOwners);
+    return;
+  }
 
   const owner = await withOddsMirrorOverloadRetry(
     () => mainDb.prepare(
@@ -113,6 +122,9 @@ async function ensureOddsShardOwner(
   if (verified?.id !== ownerId) {
     throw new Error("D1_ODDS_OWNER_MIRROR_FAILED; reason=OWNER_NOT_PRESENT_AFTER_INSERT");
   }
+  const verifiedOwners = VERIFIED_ODDS_OWNERS.get(oddsDb) ?? new Set<string>();
+  verifiedOwners.add(ownerId);
+  VERIFIED_ODDS_OWNERS.set(oddsDb, verifiedOwners);
 }
 
 function validateMirrorMatches(matches: D1OddsMirrorMatch[]): void {
