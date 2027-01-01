@@ -1429,6 +1429,53 @@ export async function fetchD1CouponPageData(): Promise<CouponPageData> {
   return result.data;
 }
 
+export interface D1CouponGeneratorContext {
+  matches: CouponPageData["matches"];
+  predictions: CouponPageData["predictions"];
+  coupons: CouponPageData["coupons"];
+  legs: CouponPageData["legs"];
+}
+
+export async function fetchD1CouponGeneratorContext(
+  date: string,
+  scope: "europe" | "global",
+): Promise<D1CouponGeneratorContext> {
+  const params = new URLSearchParams({ date, scope });
+  const result = await d1Request<D1ApiEnvelope & { data: D1CouponGeneratorContext }>(
+    "/api/d1/coupon-generator-context?" + params.toString(),
+  );
+  return result.data;
+}
+
+export interface D1CouponBatchVerification {
+  coupons: Array<{
+    id: string;
+    source_class?: string | null;
+    stake?: number | null;
+    combined_odds?: number | null;
+    potential_return?: number | null;
+  }>;
+  legs: Array<{
+    coupon_id: string;
+    prediction_id: string;
+    odds: number | null;
+  }>;
+}
+
+export async function fetchD1CouponBatchVerification(
+  couponIds: string[],
+): Promise<D1CouponBatchVerification> {
+  const uniqueIds = [...new Set(couponIds.filter(Boolean))];
+  if (!uniqueIds.length) return { coupons: [], legs: [] };
+  if (uniqueIds.length > 20) {
+    throw new Error("COUPON_BATCH_VERIFICATION_LIMIT_EXCEEDED");
+  }
+  const params = new URLSearchParams({ ids: uniqueIds.join(",") });
+  return d1Request<D1ApiEnvelope & D1CouponBatchVerification>(
+    "/api/d1/coupon-batch-verification?" + params.toString(),
+  );
+}
+
 export interface D1EuropeanCouponEvidenceRefreshResult {
   scan_run_id: string;
   matches_checked: number;
