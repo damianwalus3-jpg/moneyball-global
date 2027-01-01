@@ -790,6 +790,18 @@ async function d1Request<T extends D1ApiEnvelope>(
       const codeSuffix = diagnosticCode ? " (" + diagnosticCode + ")" : "";
       throw new Error("Nie udało się odczytać danych zakładki Kupony. Etap diagnostyczny: " + diagnosticStage + codeSuffix + ".");
     }
+    if (error === "D1_SCAN_PREFLIGHT_FAILED") {
+      const codeSuffix = diagnosticCode ? " (" + diagnosticCode + ")" : "";
+      const hintSuffix = diagnosticHint ? " Szczegóły: " + diagnosticHint.slice(0, 180) : "";
+      throw new Error(
+        "Skan EUROPA zatrzymał się przed rozpoczęciem zapisu danych. Etap: " +
+        (diagnosticStage || "nieznany") + codeSuffix + "." + hintSuffix +
+        " Kupony i saldo nie zostały zmienione. Możesz ponowić próbę po krótkiej przerwie.",
+      );
+    }
+    if (error === "D1_SHARD_BINDING_UNAVAILABLE") {
+      throw new Error("Baza Moneyball D1 jest chwilowo niedostępna. Skan nie został rozpoczęty; kupony i saldo pozostają bez zmian.");
+    }
     if (response.status === 401 || error === "UNAUTHENTICATED") {
       throw new Error("Sesja D1 nie jest aktywna. Przywróć dostęp do prywatnego panelu.");
     }

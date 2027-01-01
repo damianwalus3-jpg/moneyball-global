@@ -129,6 +129,25 @@ describe("D1 read client", () => {
     );
   });
 
+  it("explains a safe D1 scan preflight 503 with stage and diagnostic code", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({
+        ok: false,
+        error: "D1_SCAN_PREFLIGHT_FAILED",
+        diagnostic_stage: "session_lookup",
+        diagnostic_code: "D1_OVERLOADED",
+        diagnostic_hint: "D1_ERROR 7429: DB is overloaded",
+      }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      }),
+    ));
+
+    await expect(runD1DailyScan("europe", true, false, "2027-01-01")).rejects.toThrow(
+      "Skan EUROPA zatrzymał się przed rozpoczęciem zapisu danych. Etap: session_lookup (D1_OVERLOADED). Szczegóły: D1_ERROR 7429: DB is overloaded Kupony i saldo nie zostały zmienione.",
+    );
+  });
+
   it("identifies the D1 endpoint when a server returns an unclassified 503", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ ok: false }), {
