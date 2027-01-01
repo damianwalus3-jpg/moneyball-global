@@ -2198,6 +2198,12 @@ export default defineHandler(async(event)=>{
         const frozen=findFrozenPredictionQuote(previous,match.id,pick.market,pick.selection,scanModelVersion);
         const shouldRefreshFrozenRejection=Boolean(frozen&&isPendingRejectedPrediction(frozen));
         const existingCoverage=frozen?coverageRecord(frozen.data_coverage):{};
+        const storedGlobalBlend=existingCoverage["global_g3_market_blend"]&&typeof existingCoverage["global_g3_market_blend"]==="object"&&!Array.isArray(existingCoverage["global_g3_market_blend"])
+          ?existingCoverage["global_g3_market_blend"] as Record<string,unknown>:{};
+        const currentGlobalBlendApplies=Boolean(globalAnalysisOnly&&pick.market!=="GOALS"&&globalG3MarketBlend?.evidence.status==="APPLIED");
+        const storedGlobalBlendApplied=storedGlobalBlend["status"]==="APPLIED"&&storedGlobalBlend["applied_to_pick"]===true&&
+          Number(storedGlobalBlend["weight"])===GLOBAL_G3_PRODUCTION_MARKET_WEIGHT;
+        const needsGlobalBlendUpgrade=Boolean(frozen&&currentGlobalBlendApplies&&!storedGlobalBlendApplied);
         const freshMarketConsensusSnapshot=pick.probability==null?null:
           marketConsensusSnapshots.find(item=>item.market===pick.market&&item.selection===pick.selection)??null;
         const savedMarketConsensusSnapshot=existingCoverage["market_consensus_snapshot"];
@@ -2267,7 +2273,7 @@ export default defineHandler(async(event)=>{
             else modelMarketsRawEvBelow3Pct++;
           }
         }
-        if(frozen&&!shouldRefreshFrozenRejection){
+        if(frozen&&!shouldRefreshFrozenRejection&&!needsGlobalBlendUpgrade){
           const storedVerdict=String(frozen.verdict??"ODRZUCONY");
           if(storedVerdict==="WYBRANY")approved++;else rejected++;
           const shadowForecast=apiFootballPredictionByFixture.get(String(match.external_id??""));
@@ -2369,7 +2375,7 @@ export default defineHandler(async(event)=>{
         const decisionStatus=globalDisposition?.decisionStatus??(verdict==="WYBRANY"?"FINAL":"REJECTED");
         const coverageData={
           fixture_scope:scanScope,global_analysis_only:globalAnalysisOnly,history_scope_policy:globalAnalysisOnly?"NON_EUROPEAN_SAME_COUNTRY_ELIGIBLE_DOMESTIC_COMPETITIONS_AND_EXACT_NON_EUROPEAN_INTERNATIONAL_COMPETITION":"EUROPEAN_COUNTRY_SCOPE",model_source_type:globalAnalysisOnly?"D1_VERIFIED_HISTORY_POISSON_GLOBAL_BETA":"D1_VERIFIED_HISTORY_POISSON",model_method:pick.probability==null?"NOT_CALCULATED":globalAnalysisOnly&&globalG3MarketBlend?.evidence.status==="APPLIED"&&pick.market!=="GOALS"?"POISSON_MARKET_BLEND_G3_80":pick.model_method,
-          global_g3_market_blend:globalAnalysisOnly?globalG3MarketBlend?.evidence??{status:"NOT_APPLIED",reason:"BLEND_NOT_EVALUATED",weight:GLOBAL_G3_PRODUCTION_MARKET_WEIGHT,bookmaker_count:0,bookmaker_keys:[],captured_at:null,baseline_probabilities:null,market_probabilities:null,blended_probabilities:null}:null,
+          global_g3_market_blend:globalAnalysisOnly?{...(globalG3MarketBlend?.evidence??{status:"NOT_APPLIED",reason:"BLEND_NOT_EVALUATED",weight:GLOBAL_G3_PRODUCTION_MARKET_WEIGHT,bookmaker_count:0,bookmaker_keys:[],captured_at:null,baseline_probabilities:null,market_probabilities:null,blended_probabilities:null}),applied_to_pick:globalG3MarketBlend?.evidence.status==="APPLIED"&&pick.market!=="GOALS"}:null,
           model_coverage:coverage,home_history_matches:home.matches,away_history_matches:away.matches,
           european_elo_shadow:europeanEloShadowCoverage,
           expected_home_goals:pick.probability==null?null:pick.expected_home_goals,
@@ -2432,7 +2438,7 @@ export default defineHandler(async(event)=>{
           api_football_pro_forecast_usage:"SHADOW_ONLY_NOT_BLENDED",
         };
         const marketType=pick.market==="DOUBLE_CHANCE"?"DC":pick.market;
-        const reusableUnpriced=shouldRefreshFrozenRejection?frozen:
+        const reusableUnpriced=shouldRefreshFrozenRejection||needsGlobalBlendUpgrade?frozen:
           findReusableUnpricedPrediction(previous,match.id,pick.market,pick.selection,scanModelVersion);
         const rationale=pick.probability==null?"Model nie wyliczył prognozy z powodu braku historii.":
           globalAnalysisOnly?"GLOBAL — Poisson na podstawie chronologicznej historii tej samej drużyny i kraju. Wyniki zweryfikowane D1: gospodarze "+home.owner_verified_matches+", goście "+away.owner_verified_matches+"; wspólne archiwum GLOBAL: gospodarze "+home.archive_matches+", goście "+away.archive_matches+" (źródło modelowe, nie rozliczeniowe). Świeże kursy są zapisywane osobno i oceniane przez niezależne bramki kuponowe. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+".":"Poisson z maksymalnie 80 wcześniejszych wyników na drużynę od 01.01.2025, z zachowaniem odcięcia chronologicznego. Historia łączy zweryfikowane wyniki D1 ze wspólnym archiwum sezonów europejskich. Gospodarze: "+formLabel(home)+". Goście: "+formLabel(away)+
