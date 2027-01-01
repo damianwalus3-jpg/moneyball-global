@@ -140,13 +140,10 @@ export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends His
     : aboveOddsFloor.length
       ? aboveOddsFloor
       : valid;
-  pool.sort((left, right) => {
-    const leftCaptured = Date.parse(String(left.captured_at ?? ""));
-    const rightCaptured = Date.parse(String(right.captured_at ?? ""));
-    const leftTime = Number.isFinite(leftCaptured) ? leftCaptured : 0;
-    const rightTime = Number.isFinite(rightCaptured) ? rightCaptured : 0;
-    return rightTime - leftTime || compareProviderQuotes(left, right) ||
-      String(left.id).localeCompare(String(right.id));
-  });
+  // Keep the existing bookmaker preference first; compareProviderQuotes
+  // then prefers the newest observation within the same bookmaker tier.
+  pool.sort((left, right) =>
+    compareProviderQuotes(left, right) || String(left.id).localeCompare(String(right.id))
+  );
   return pool[0] ?? null;
 }
