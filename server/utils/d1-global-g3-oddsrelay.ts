@@ -1566,6 +1566,7 @@ function buildOddsRelayQuoteRows(
 }
 
 async function persistOddsRelayQuotes(
+  mainDb: D1DatabaseBinding,
   oddsDb: D1DatabaseBinding,
   mainTargets: OddsRelayG3Target[],
   parsed: OddsRelayG3ClosingParseResult,
@@ -1593,7 +1594,7 @@ async function persistOddsRelayQuotes(
       status: "finished",
     };
   });
-  if (mirrorRows.length) await mirrorD1MatchesToOdds(oddsDb, mirrorRows, now);
+  if (mirrorRows.length) await mirrorD1MatchesToOdds(mainDb, oddsDb, mirrorRows, now);
 
   const rawRows = buildOddsRelayQuoteRows(parsed, targetsById, now, region, date);
   const statements: Array<ReturnType<D1DatabaseBinding["prepare"]>> = [];
@@ -1912,7 +1913,7 @@ export async function runOddsRelayG3ImportStep(
     }
     const parsed = parseOddsRelayG3ClosingEvents(events, job.targets);
     const targetsById = new Map(job.targets.map(target => [target.id, target]));
-    const inserted = await persistOddsRelayQuotes(oddsDb, job.targets, parsed, capturedAt, job.region, job.date);
+    const inserted = await persistOddsRelayQuotes(db, oddsDb, job.targets, parsed, capturedAt, job.region, job.date);
     plan.stats.quotes_saved += inserted;
     plan.stats.complete_bookmaker_triplets += parsed.complete_triplets;
     plan.stats.ambiguous_events += parsed.ambiguous_events;

@@ -333,7 +333,7 @@ export async function runD1ScheduledGlobalFootyNomadFixtureStep(
       });
     }
     const canonicalMatches = [...canonicalById.values()];
-    await mirrorD1MatchesToOdds(oddsDb, canonicalMatches.map(toD1OddsMatch), now);
+    await mirrorD1MatchesToOdds(db, oddsDb, canonicalMatches.map(toD1OddsMatch), now);
 
     const completed = {
       status: fetched.pages_failed > 0 ? "partial" : "complete",

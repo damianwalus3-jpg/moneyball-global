@@ -389,11 +389,12 @@ function targetFixturesForDiscoveryWindow(
 }
 
 async function mirrorHistoricalTarget(
+  mainDb: D1DatabaseBinding,
   oddsDb: D1DatabaseBinding,
   target: G3Target,
   now: string,
 ): Promise<void> {
-  await mirrorD1MatchesToOdds(oddsDb, [{
+  await mirrorD1MatchesToOdds(mainDb, oddsDb, [{
     id: target.id,
     owner_id: target.owner_id,
     external_id: target.external_id || target.id,
@@ -410,6 +411,7 @@ async function mirrorHistoricalTarget(
 }
 
 async function writeHistoricalQuotes(
+  mainDb: D1DatabaseBinding,
   oddsDb: D1DatabaseBinding,
   target: G3Target,
   fixture: PlanFixture,
@@ -417,7 +419,7 @@ async function writeHistoricalQuotes(
   capturedAt: string,
 ): Promise<number> {
   if (!quotes.length) return 0;
-  await mirrorHistoricalTarget(oddsDb, target, capturedAt);
+  await mirrorHistoricalTarget(mainDb, oddsDb, target, capturedAt);
   const columns = [
     "id","owner_id","match_id","provider","provider_fixture_id","bookmaker","sport",
     "market_group_id","market_id","market_name","selection_id","selection_label",
@@ -786,7 +788,7 @@ export async function runGlobalG3HistoryAction(
             if (quotes.length) {
               fixtureHasTriplets = true;
               const capturedAt = new Date().toISOString();
-              const saved = await writeHistoricalQuotes(oddsDb, target, fixture, quotes, capturedAt);
+              const saved = await writeHistoricalQuotes(db, oddsDb, target, fixture, quotes, capturedAt);
               plan.stats.quotes_saved += saved;
             }
           }

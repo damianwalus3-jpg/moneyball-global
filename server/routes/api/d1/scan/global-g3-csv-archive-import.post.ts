@@ -346,7 +346,7 @@ export default defineHandler(async (event) => {
       kickoff_date: target.kickoff_at.slice(0, 10),
       status: "finished",
     }));
-    await mirrorD1MatchesToOdds(oddsDb, mirrors, importedAt);
+    await mirrorD1MatchesToOdds(db, oddsDb, mirrors, importedAt);
 
     insertedQuotes = await writeArchiveQuoteRows(
       oddsDb,

@@ -1709,7 +1709,7 @@ export default defineHandler(async(event)=>{
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
     if(scanScope==="europe")logScanStage("EUROPE_MIRROR_SCAN_MATCHES_TO_ODDS");
-    await mirrorD1MatchesToOdds(oddsDb,matches);
+    await mirrorD1MatchesToOdds(db,oddsDb,matches);
     console.log("[d1-scan-odds-mirror]",{scan_id:scanId,fixtures:matches.length});
     let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
     let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
@@ -2701,7 +2701,7 @@ export default defineHandler(async(event)=>{
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
-    const message=("GLOBAL_HISTORY_SCOPE_FIX_2026-12-23_R4 | "+scanStage+" | "+
+    const message=("D1_SCAN_ODDS_SHARD_OWNER_SYNC_2027-01-01_R1 | "+scanStage+" | "+
       (error instanceof Error?error.message:"UNKNOWN_SCAN_ERROR")).slice(0,350);
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='failed',notes=? WHERE id=? AND owner_id=?")
       .bind(new Date().toISOString(),"Skan nieudany: "+message.slice(0,350),scanId,user.id).run().catch(()=>null);

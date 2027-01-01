@@ -305,7 +305,7 @@ export async function runD1ScheduledGlobalPropLineOddsStep(
     }
 
     const capturedAt = new Date().toISOString();
-    await mirrorD1MatchesToOdds(oddsDb, selectedMatches.map(toD1OddsMirrorMatch), capturedAt);
+    await mirrorD1MatchesToOdds(db, oddsDb, selectedMatches.map(toD1OddsMirrorMatch), capturedAt);
     const stats: PropLineImportStats = await importD1PropLineOdds(apiKey, selectedMatches, oddsDb);
     const completed = {
       status: stats.status === "provider_error" ? "failed" : "complete",
