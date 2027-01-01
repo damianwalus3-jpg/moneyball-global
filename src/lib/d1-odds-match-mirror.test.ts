@@ -184,10 +184,12 @@ describe("D1 odds shard match mirroring", () => {
       })),
     });
 
-    await expect(mirrorD1MatchesToOdds(mainDb.db, oddsDb.db, [match(1)]))
-      .rejects.toThrow("D1_ODDS_MATCH_MIRROR_FAILED");
-    await expect(mirrorD1MatchesToOdds(mainDb.db, oddsDb.db, [match(1)]))
-      .rejects.toThrow("FOREIGN KEY constraint failed");
+    const failure = await mirrorD1MatchesToOdds(mainDb.db, oddsDb.db, [match(1)])
+      .then(() => null, error => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toContain("D1_ODDS_MATCH_MIRROR_FAILED");
+    expect((failure as Error).message).toContain("FOREIGN KEY constraint failed");
+    expect(oddsDb.batch).toHaveBeenCalledOnce();
   });
 
   it("fails closed when the owner cannot be found in the main database", async () => {
