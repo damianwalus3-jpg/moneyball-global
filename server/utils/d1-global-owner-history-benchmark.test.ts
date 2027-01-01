@@ -2621,7 +2621,7 @@ describe("GLOBAL G3 fixed production market blend gate", () => {
       makeRows(40, true),
       0.8,
     );
-    expect(noDevelopmentQuotes.status).toBe("BLOCKED_DEVELOPMENT_WEIGHT_MISMATCH");
+    expect(noDevelopmentQuotes.status).toBe("BLOCKED_INSUFFICIENT_MARKET_SAMPLE");
     expect(noDevelopmentQuotes.development_quote_sample).toBe(0);
 
     const insufficientValidation = buildGlobalOwnerG3ProductionMarketBlendReport(
@@ -2645,9 +2645,9 @@ describe("GLOBAL G3 fixed production market blend gate", () => {
     const development = makeRows(60, true);
     const validation = Array.from({ length: 40 }, () => ({
       actual: "1" as const,
-      model: [0.9, 0.05, 0.05] as [number, number, number],
-      baseline: [0.9, 0.05, 0.05] as [number, number, number],
-      market: [0.1, 0.2, 0.7] as [number, number, number],
+      model: [0.0, 0.0, 1.0] as [number, number, number],
+      baseline: [0.0, 0.0, 1.0] as [number, number, number],
+      market: [1.0, 0.0, 0.0] as [number, number, number],
     }));
     const holdout = validation.map(row => ({ ...row }));
     const report = buildGlobalOwnerG3ProductionMarketBlendReport(
