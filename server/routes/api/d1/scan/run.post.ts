@@ -2560,9 +2560,9 @@ export default defineHandler(async(event)=>{
             +"; odrzucone prognozy bez zablokowanego kursu odświeżone: "+refreshedUnpricedPredictions
             +"; odrzucone prognozy z niezmiennym kursem ponownie ocenione: "+refreshedLockedRejections
             +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
-            +"; wybrane kursy: Bwin="+bwinQuotesSelected
-            +", pozostali belgijscy="+belgianAlternativeQuotesSelected
-            +", pozostali bukmacherzy="+otherBookmakerFallbackQuotesSelected)
+            +"; wybrane kursy według bukmachera: "+Object.entries(selectedOddsByBookmaker)
+              .sort(([left],[right])=>left.localeCompare(right))
+              .map(([bookmaker,count])=>bookmaker+"="+count).join(", "))
         +(historySync
           ?"; historia API-Football: drużyny zapytane="+historySync.teams_requested+"/"+historySync.teams_total+"; żądania API="+historySync.requests_made
             +"; budżet skanu="+historySync.request_budget
