@@ -2087,7 +2087,7 @@ export async function runD1DailyScan(
  // cooldown. Read it before the cooldown guard so a retry never has to request
  // API-Football again, even if the account/egress is now rate-limited.
  let stagedPayload:BrowserOddsInput|null=null;
- if(scanScope==="europe"){
+ if(scanScope==="europe"||globalBrowserTransport){
   try{
    stagedPayload=await loadPendingBrowserApiFootballScan(targetDate,providerScope);
   }catch(error){
