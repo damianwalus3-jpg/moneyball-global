@@ -1764,7 +1764,8 @@ export interface D1ScanResult {
  odds_provider_key_configured?:boolean;
  odds_provider_status?:"imported"|"no_quotes"|"no_key"|"provider_error"|"not_configured";
  odds_provider_quotes_imported?:number;
- odds_selection_policy?:"LATEST_CONFIRMED_PREMATCH_THEN_EV_GATE"|"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK"|"GLOBAL_BETA_NO_ODDS";
+ odds_selection_policy?:"LATEST_CONFIRMED_PREMATCH_ACROSS_BOOKMAKERS"|"LATEST_CONFIRMED_PREMATCH_THEN_EV_GATE"|"PREFERRED_BOOKMAKER_THEN_EV_QUALIFIED_FALLBACK"|"GLOBAL_BETA_NO_ODDS";
+ selected_odds_by_bookmaker?:Record<string,number>;
  selected_odds_by_bookmaker_tier?:{bwin:number;belgian_alternatives:number;other_fallback:number};
  market_rejection_breakdown?:{MODEL_NOT_CALCULATED:number;INSUFFICIENT_HISTORY:number;PROBABILITY_BELOW_THRESHOLD:number;NO_FRESH_QUOTE:number;EV_BELOW_THRESHOLD:number};
  odds_provider_diagnostic?:{code:string;message:string}|null;

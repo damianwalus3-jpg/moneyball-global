@@ -1,5 +1,5 @@
 import {
-  compareProviderQuotes,
+  compareProviderQuoteRecency,
   isFreshConfirmedProviderQuote,
   type ProviderOddsQuote,
 } from "./provider-odds-validation";
@@ -97,10 +97,14 @@ export function isConfirmedPrematchProviderQuoteForKickoff(
 }
 
 /**
- * Select from the last confirmed pre-match observation per bookmaker for this
- * exact fixture. No age cutoff is applied; every observation must still predate
- * kickoff and have valid, non-future timestamps. Existing probability, EV and
- * market-specific minimum-odds rules remain unchanged.
+ * Select the latest confirmed pre-match observation for this exact fixture,
+ * market and selection across every bookmaker. No age cutoff is applied to
+ * immutable pre-match history; every observation must still predate kickoff
+ * and have valid, non-future timestamps.
+ *
+ * Selection is timestamp-first. Probability, minimum odds and EV are checked
+ * after this selection, so an older Bwin (or any other book) quote cannot
+ * replace a newer valid observation merely because it has better EV.
  */
 export function selectConfirmedPrematchProviderQuoteForExpectedValue<T extends ProviderOddsQuote>(
   rows: readonly T[],
@@ -116,22 +120,10 @@ export function selectConfirmedPrematchProviderQuoteForExpectedValue<T extends P
   const valid = rows.filter((quote) =>
     isConfirmedPrematchProviderQuoteForKickoff(quote, kickoffAt, nowMs),
   );
-  const aboveOddsFloor = valid.filter((quote) => Number(quote.odds) + Number.EPSILON >= minimumOdds);
-  const aboveEvFloor = aboveOddsFloor.filter((quote) =>
-    (probabilityPercent / 100) * Number(quote.odds) - 1 + Number.EPSILON >= minimumExpectedValue,
-  );
-  // Prefer an observation whose saved price clears the unchanged financial
-  // gates. When none does, retain the newest valid price for explicit rejection
-  // diagnostics rather than pretending the market has no odds at all.
-  const pool = aboveEvFloor.length
-    ? aboveEvFloor
-    : aboveOddsFloor.length
-      ? aboveOddsFloor
-      : valid;
-  // Preserve the established bookmaker priority (Bwin, Belgian alternatives,
-  // then other sources); within a priority tier prefer the latest observation.
-  pool.sort(compareProviderQuotes);
-  return pool[0] ?? null;
+  // Do not filter by EV/odds before choosing: the newest confirmed price is
+  // the evidence the user sees, even when it fails a later coupon gate.
+  valid.sort(compareProviderQuoteRecency);
+  return valid[0] ?? null;
 }
 
 /**

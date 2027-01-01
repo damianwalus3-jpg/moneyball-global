@@ -2578,3 +2578,13 @@ Last independently checked against production Cloudflare Worker health and GitHu
 - Detailed source assessment and public reference URLs are recorded in `docs/checkpoints/CP-GLOBAL-G3-READINESS-EV-RANKING-2026-12-29.md`.
 
 - Goalserve follow-up: public sample XML is dated 2019 and shows fixture/bookmaker IDs, odds timestamps and distinct 1/X/2 values, but the public API reference only documents the live/in-play request URL placeholder; historical prematch endpoint, date parameters and retention are not public. Trial terms conflict (14 days in odds product description vs 30 days in homepage FAQ). These must be clarified before integration.
+
+
+## EUROPA — neutral latest-bookmaker selection follow-up (2027-01-01)
+
+- Branch `fix/europa-latest-bookmaker-quote-20270101` carries a cross-path correction: the newest confirmed quote is selected across all named bookmakers by provider poll time, capture time, price timestamp and a neutral deterministic tie-break. EV and odds floors are checked only after selection; no older price is substituted to pass a gate.
+- Covered paths: D1 EUROPA main scan and neutral cache fallback, coupon evidence refresh/retry, historical coupon assessment and writer, chronological backtest, and the scheduled European `moneyball-predict` function. Scan diagnostics and toast counts now report bookmaker names rather than Bwin/Belgian priority tiers.
+- GLOBAL's separate locked-snapshot and selection behavior is retained. The immutable first-quote audit lock is preserved; the current decision quote remains separate. Thresholds, PAPER accounting and virtual-stake rules are unchanged.
+- Regression tests cover older Bwin vs newer Unibet, failed EV on latest quote without stale fallback, incremental retry selection, and neutral timestamp ties.
+- CI, merge, production Worker activation and authenticated Android same-day scan verification are pending. Do not recalculate whole-product completion percentage from this change.
+- Detailed checkpoint: `docs/checkpoints/CP-EUROPA-LATEST-BOOKMAKER-FRESH-QUOTE-2027-01-01.md`.

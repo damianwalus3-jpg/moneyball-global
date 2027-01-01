@@ -7,7 +7,7 @@ import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../.
 import { isEligibleApiFootballSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleDomesticSeniorLeague, getGlobalCompetitionTypeFromName } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-owner-history-eligibility";
-import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectGlobalProviderQuoteForMinimumExpectedValue, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
+import { compareProviderQuoteRecency, compareProviderQuotes, isFreshConfirmedProviderQuote, selectGlobalProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { hasEuropeanCouponHistory, MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../../../../src/lib/european-history-policy";
@@ -1144,7 +1144,7 @@ async function importOpenMatchdayNamedOdds(
   return stats;
 }
 
-async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[]):Promise<Map<string,QuoteRow[]>>{
+async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[],scope:"europe"|"global"="global"):Promise<Map<string,QuoteRow[]>>{
   const output=new Map<string,QuoteRow[]>();
   const capturedSince=new Date(Date.now()-SIX_HOURS).toISOString();
   for(let offset=0;offset<matchIds.length;offset+=70){
@@ -1169,7 +1169,7 @@ async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[
       pageOffset+=rows.length;
     }
   }
-  for(const list of output.values())list.sort(compareProviderQuotes);
+  for(const list of output.values())list.sort(scope==="europe"?compareProviderQuoteRecency:compareProviderQuotes);
   return output;
 }
 
@@ -1184,7 +1184,7 @@ async function loadQuotesForScan(
   matches:readonly MatchRow[],
   scope:"europe"|"global",
 ):Promise<Map<string,QuoteRow[]>>{
-  if(scope==="global")return loadQuotes(oddsDb,owner,matches.map(match=>match.id));
+  if(scope==="global")return loadQuotes(oddsDb,owner,matches.map(match=>match.id),"global");
   try{
     return await loadLatestConfirmedPrematchQuoteObservations(oddsDb,owner,matches) as Map<string,QuoteRow[]>;
   }catch(error){
@@ -1192,7 +1192,7 @@ async function loadQuotesForScan(
       reason:error instanceof Error?error.message:"UNKNOWN",
       fallback:"RECENT_PROVIDER_ODDS_CACHE",
     });
-    return loadQuotes(oddsDb,owner,matches.map(match=>match.id));
+    return loadQuotes(oddsDb,owner,matches.map(match=>match.id),"europe");
   }
 }
 function formLabel(form:TeamFormSummary){return form.wins+"W-"+form.draws+"D-"+form.losses+"L, gole "+form.goals_for+":"+form.goals_against+" ("+form.matches+" meczów)";}
@@ -2047,7 +2047,11 @@ export default defineHandler(async(event)=>{
     const predictionsWithLockedOdds=new Set<string>();
     let approved=0,rejected=0,lockedPredictionsReused=0,refreshedUnpricedPredictions=0,refreshedLockedRejections=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,modelMarketsWithoutFreshQuotes=0,modelMarketsRawEvAtLeast3Pct=0,modelMarketsRawEvBelow3Pct=0,deferredUnpricedPredictions=0,globalAnalysisForecastsCreated=0,globalAnalysisForecastsUpdated=0;
     const marketRejectionBreakdown=createD1ScanMarketRejectionCounts();
-    let bwinQuotesSelected=0,belgianAlternativeQuotesSelected=0,otherBookmakerFallbackQuotesSelected=0;
+    const selectedOddsByBookmaker: Record<string, number> = {};
+    const countSelectedBookmaker = (quote: { bookmaker?: unknown } | null | undefined) => {
+      const bookmaker = String(quote?.bookmaker ?? "").trim();
+      if (bookmaker) selectedOddsByBookmaker[bookmaker] = (selectedOddsByBookmaker[bookmaker] ?? 0) + 1;
+    };
     let fixturesAnalyzed=0,fixturesWithModelPicks=0,fixturesWithoutHistory=0,fixturesWithQuotes=0,fixturesWithoutQuotes=0,archiveHistoryMatchesUsed=0,globalAnalysisFixturesNotPreMatch=0;
     let europeanFixturesWithCouponHistory=0,europeanFixturesBelowCouponHistoryGate=0;
     const europeanHistoryGateSamples:Array<{country:string;competition:string;home:string;away:string;home_history_matches:number;away_history_matches:number;coverage:number}>=[];
@@ -2290,10 +2294,7 @@ export default defineHandler(async(event)=>{
           const currentDecisionQuote=storedDecisionQuote??(quote&&pick.probability!=null&&pick.selection!=="—"?quote:null);
           if(currentDecisionQuote){
             modelMarketsWithQuotes++;
-            const tier=bookmakerPreferenceTier(currentDecisionQuote.bookmaker);
-            if(tier===0)bwinQuotesSelected++;
-            else if(tier===1)belgianAlternativeQuotesSelected++;
-            else otherBookmakerFallbackQuotesSelected++;
+            countSelectedBookmaker(currentDecisionQuote);
           }
           const lockedCoverage={
             ...existingCoverage,
@@ -2324,10 +2325,7 @@ export default defineHandler(async(event)=>{
         const lockedQuote=frozen?frozenQuoteRow(frozen):quote;
         if(quote&&pick.probability!=null&&pick.selection!=="—"){
           modelMarketsWithQuotes++;
-          const tier=bookmakerPreferenceTier(quote.bookmaker);
-          if(tier===0)bwinQuotesSelected++;
-          else if(tier===1)belgianAlternativeQuotesSelected++;
-          else otherBookmakerFallbackQuotesSelected++;
+          countSelectedBookmaker(quote);
         }
         if(!globalAnalysisOnly&&shouldDeferUnpricedPredictionUntilOddsComplete(oddsPaginationComplete,Boolean(quote))){
           deferredUnpricedPredictions++;
@@ -2375,8 +2373,10 @@ export default defineHandler(async(event)=>{
               +((home.archive_matches+away.archive_matches)>0?"+SHARED_GLOBAL_PUBLIC_RESULTS_ARCHIVE":"")
             :(home.archive_matches+away.archive_matches)>0?"D1_VERIFIED_MATCH_RESULTS+EUROPEAN_SEASON_ARCHIVE":"D1_VERIFIED_MATCH_RESULTS",history_start_date:getOwnerVerifiedHistoryStartAt(scanScope).slice(0,10),history_matches_per_team:globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,home_archive_history_matches:home.archive_matches,away_archive_history_matches:away.archive_matches,ev_percent:historicalQuoteMetrics.ev_percent,market_odds:lockedQuote!=null,odds_status:lockedQuote?"CONFIRMED":"MISSING",
           odds_source:lockedQuote?String(lockedQuote.provider):null,odds_bookmaker:lockedQuote?String(lockedQuote.bookmaker):null,
-          odds_bookmaker_preference:lockedQuote?(bookmakerPreferenceTier(lockedQuote.bookmaker)===0?"BWIN_PRIMARY":bookmakerPreferenceTier(lockedQuote.bookmaker)===1?"BELGIAN_ALTERNATIVE":"OTHER_BOOKMAKER_FALLBACK"):null,
-          odds_selection_policy:globalAnalysisOnly?"GLOBAL_BETA_NO_ODDS":"LATEST_CONFIRMED_PREMATCH_THEN_EV_GATE",
+          odds_bookmaker_selection_policy: lockedQuote
+            ? (frozen ? "IMMUTABLE_FIRST_QUOTE_AUDIT" : "LATEST_CONFIRMED_PREMATCH_ACROSS_BOOKMAKERS")
+            : null,
+          odds_selection_policy:globalAnalysisOnly?"GLOBAL_BETA_NO_ODDS":"LATEST_CONFIRMED_PREMATCH_ACROSS_BOOKMAKERS",
           global_analysis_disposition:globalAnalysisOnly?"GLOBAL_MODEL_FORECAST_PENDING_INDEPENDENT_COUPON_GATES":null,
           odds_captured_at:lockedQuote?String(lockedQuote.captured_at):null,odds_provider_polled_at:lockedQuote?String(lockedQuote.provider_polled_at):null,
           odds_price_timestamp:lockedQuote?String(lockedQuote.price_timestamp):null,odds_phase:lockedQuote?String(lockedQuote.phase):null,
@@ -2560,9 +2560,9 @@ export default defineHandler(async(event)=>{
             +"; odrzucone prognozy bez zablokowanego kursu odświeżone: "+refreshedUnpricedPredictions
             +"; odrzucone prognozy z niezmiennym kursem ponownie ocenione: "+refreshedLockedRejections
             +"; rynki modelu z kursem: "+modelMarketsWithQuotes+"/"+modelMarketsEvaluated
-            +"; wybrane kursy: Bwin="+bwinQuotesSelected
-            +", pozostali belgijscy="+belgianAlternativeQuotesSelected
-            +", pozostali bukmacherzy="+otherBookmakerFallbackQuotesSelected)
+            +"; wybrane kursy według bukmachera: "+Object.entries(selectedOddsByBookmaker)
+              .sort(([left],[right])=>left.localeCompare(right))
+              .map(([bookmaker,count])=>bookmaker+"="+count).join(", "))
         +(historySync
           ?"; historia API-Football: drużyny zapytane="+historySync.teams_requested+"/"+historySync.teams_total+"; żądania API="+historySync.requests_made
             +"; budżet skanu="+historySync.request_budget
@@ -2666,8 +2666,8 @@ export default defineHandler(async(event)=>{
       global_analysis_country_history_coverage:globalAnalysisOnly?summarizeGlobalBetaCountryHistoryCoverage(globalBetaHistoryCoverageRows):undefined,
       odds_selection_policy:globalAnalysisOnly
         ?"GLOBAL_ALL_NAMED_BOOKMAKERS_HIGHEST_EV_NEUTRAL"
-        :"BWIN_FIRST_BELGIAN_ALTERNATIVES_SECOND",
-      selected_odds_by_bookmaker_tier:{bwin:bwinQuotesSelected,belgian_alternatives:belgianAlternativeQuotesSelected,other_fallback:otherBookmakerFallbackQuotesSelected},
+        :"LATEST_CONFIRMED_PREMATCH_ACROSS_BOOKMAKERS",
+      selected_odds_by_bookmaker:selectedOddsByBookmaker,
       market_rejection_breakdown:marketRejectionBreakdown,
       fixture_coverage:{
         discovered:matches.length,analyzed:fixturesAnalyzed,not_pre_match:Math.max(0,matches.length-fixturesAnalyzed),

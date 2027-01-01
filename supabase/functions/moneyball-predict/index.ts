@@ -4,7 +4,7 @@ import { isEligibleDomesticSeniorLeague, isEligibleDomesticTopTwoLeague, isEligi
 import { isExcludedSeniorTeam, isMenGender, isWomensTeam } from "../_shared/team-normalization.ts";
 import { isRealXgObservation } from "../_shared/xg-validation.ts";
 import { evaluatePredictionDecision } from "../_shared/prediction-decision.ts";
-import { compareProviderQuotes, isFreshConfirmedProviderQuote, isFreshConfirmedManualQuote } from "../_shared/provider-odds-validation.ts";
+import { compareProviderQuoteRecency, isFreshConfirmedProviderQuote, isFreshConfirmedManualQuote } from "../_shared/provider-odds-validation.ts";
 import { selectPublicSourceApiKey } from "../_shared/public-source-auth.ts";
 import { FIXED_STAKE_EUR, potentialReturnFromOdds, preserveExistingPendingPredictionStake } from "../_shared/moneyball-stake.ts";
 const S="https://gzgeklcukrclgwbsmbsp.supabase.co",K=Deno.env.get("SUPABASE_ANON_KEY")||"",SERVICE_KEY=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"",V="MONEYBALL GLOBAL 3.8";
@@ -654,7 +654,7 @@ Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{heade
  // These reads do not depend on one another. Run them together to avoid paying
  // the sum of several network round-trips for every analysis batch.
  const oddsNowMs=Date.now(),oddsNowIso=new Date(oddsNowMs).toISOString(),oddsSixHoursAgo=new Date(oddsNowMs-6*60*60*1000).toISOString();
- const providerOddsQuery=matches.length?db("provider_odds?select=match_id,mapped_market,mapped_selection,odds,bookmaker,provider,captured_at,price_timestamp,provider_polled_at,phase,suspended&owner_id=eq."+encodeURIComponent(ownerId)+"&suspended=eq.false&phase=eq.prematch&captured_at=gte."+encodeURIComponent(oddsSixHoursAgo)+"&captured_at=lte."+encodeURIComponent(oddsNowIso)+"&mapped_market=not.is.null&mapped_selection=not.is.null&match_id=in.("+matches.map((x:any)=>x.id).join(",")+")&order=captured_at.desc",token).catch(()=>[]):Promise.resolve([]);
+ const providerOddsQuery=matches.length?db("provider_odds?select=id,match_id,mapped_market,mapped_selection,odds,bookmaker,provider,captured_at,price_timestamp,provider_polled_at,phase,suspended&owner_id=eq."+encodeURIComponent(ownerId)+"&suspended=eq.false&phase=eq.prematch&captured_at=gte."+encodeURIComponent(oddsSixHoursAgo)+"&captured_at=lte."+encodeURIComponent(oddsNowIso)+"&mapped_market=not.is.null&mapped_selection=not.is.null&match_id=in.("+matches.map((x:any)=>x.id).join(",")+")&order=captured_at.desc",token).catch(()=>[]):Promise.resolve([]);
  const [historyTimed,footyCacheRows,fotbalCacheRows,xgoalsCacheRows,publicForms,marketRows,providerOddsRows,tipsAudit]=await Promise.all([
   db("matches?"+historyFields+"&owner_id=eq."+encodeURIComponent(ownerId)+"&kickoff_at=gte."+encodeURIComponent(historySince)+"&kickoff_at=lt."+encodeURIComponent(date+"T23:59:59Z")+"&order=kickoff_at.desc&limit=1500",token).catch((e:any)=>{console.error("Timed history query unavailable:",String(e));return [];}),
   pageMatchIds.length?db("match_market_data?select=match_id,provider_data,captured_at&owner_id=eq."+encodeURIComponent(ownerId)+"&source=eq.FootyNomad"+pageMatchFilter,token).catch(()=>[]):Promise.resolve([]),
@@ -688,7 +688,7 @@ const history=historyTimed||[];
   if(!isFreshConfirmedProviderQuote(quote,oddsNowMs))continue;
   const key=String(quote.match_id)+"|"+String(quote.mapped_market).toUpperCase()+"|"+String(quote.mapped_selection).toUpperCase();
   const previous=providerOddsMap.get(key);
-  if(!previous||compareProviderQuotes(quote,previous)<0)providerOddsMap.set(key,quote);
+  if(!previous||compareProviderQuoteRecency(quote,previous)<0)providerOddsMap.set(key,quote);
  }
 
  if(!matches.length){const scanState=await finishScheduledScan(all.length);return out({ok:true,date,total:0,matches:0,offset:analysisOffset,batch_size:batchSize,has_more:moreAvailable,predictions:0,created:0,updated:0,preserved:0,covered:0,missing:0,selected:0,scheduled:scheduledMode,scheduled_import:scheduledImport,scan_state:scanState,message:moreAvailable?"Brak kwalifikujących się meczów w tej partii; skan przechodzi dalej.":"Brak kolejnych kwalifikujących się meczów."});}

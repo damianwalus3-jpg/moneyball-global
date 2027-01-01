@@ -271,6 +271,101 @@ describe("EUROPA confirmed historical pre-match decision snapshots", () => {
     expect(belowEv.reason).toBe("EXPECTED_VALUE_TOO_LOW");
   });
 
+  it("uses the newest bookmaker in incremental EUROPA refresh options, not the older Bwin price", () => {
+    const candidate = scopeHistoricalPrediction(1.75);
+    const olderBwin = {
+      ...quote("retry-bwin-old", 1.75),
+      bookmaker: "Bwin Belgium",
+      captured_at: "2026-12-29T09:50:00.000Z",
+      provider_polled_at: "2026-12-29T09:49:00.000Z",
+      price_timestamp: "2026-12-29T09:48:00.000Z",
+    };
+    const newerUnibet = {
+      ...quote("retry-unibet-new", 1.30),
+      bookmaker: "Unibet",
+      captured_at: "2026-12-29T09:55:00.000Z",
+      provider_polled_at: "2026-12-29T09:54:00.000Z",
+      price_timestamp: "2026-12-29T09:53:00.000Z",
+    };
+    Object.assign(candidate.data_coverage, {
+      decision_quote_status: "NO_FRESH_QUOTE",
+      decision_quote_id: null,
+      coupon_retry_quote_status: "FRESH_CONFIRMED",
+      coupon_retry_quote_market: "1X2",
+      coupon_retry_quote_selection: "1",
+      coupon_retry_quote_checked_at: "2026-12-29T09:59:00.000Z",
+      coupon_retry_quote_id: olderBwin.id,
+      coupon_retry_quote_odds: olderBwin.odds,
+      coupon_retry_quote_source: "D1_PROVIDER_ODDS_REFRESH_V1",
+      coupon_retry_quote_provider: "API-Football",
+      coupon_retry_quote_bookmaker: olderBwin.bookmaker,
+      coupon_retry_quote_captured_at: olderBwin.captured_at,
+      coupon_retry_quote_provider_polled_at: olderBwin.provider_polled_at,
+      coupon_retry_quote_price_timestamp: olderBwin.price_timestamp,
+      coupon_retry_quote_phase: "prematch",
+      coupon_retry_quote_suspended: false,
+      coupon_retry_quote_options: [olderBwin, newerUnibet],
+    });
+    const result = assessCouponDecisionCandidateForScope(
+      candidate, 70, "MEGA", historicalNow, "europe",
+    );
+    expect(result.eligible).toBe(false);
+    expect(result.reason).toBe("EXPECTED_VALUE_TOO_LOW");
+    expect(result.quote).toMatchObject({
+      id: "retry-unibet-new",
+      bookmaker: "Unibet",
+      odds: 1.30,
+    });
+    expect(result.ev_percent).toBeCloseTo(-9, 8);
+  });
+
+  it("uses the newest EUROPA bookmaker quote even when an older Bwin price has higher EV", () => {
+    const olderBwin = {
+      ...quote("history-bwin-old", 1.75),
+      bookmaker: "Bwin Belgium",
+      source_quote_id: "bwin-source-quote",
+      record_kind: "LIVE_OBSERVATION" as const,
+      captured_at: "2026-12-29T04:55:00.000Z",
+      provider_polled_at: "2026-12-29T04:54:00.000Z",
+      price_timestamp: "2026-12-29T04:53:00.000Z",
+    };
+    const newerUnibet = {
+      ...quote("history-unibet-new", 1.30),
+      bookmaker: "Unibet",
+      source_quote_id: "unibet-source-quote",
+      record_kind: "LIVE_OBSERVATION" as const,
+      captured_at: "2026-12-29T09:55:00.000Z",
+      provider_polled_at: "2026-12-29T09:54:00.000Z",
+      price_timestamp: "2026-12-29T09:53:00.000Z",
+    };
+    const base = scopeHistoricalPrediction(1.75);
+    Object.assign(base.data_coverage, {
+      decision_quote_status: "CONFIRMED_PREMATCH",
+      decision_quote_record_kind: "LIVE_OBSERVATION",
+      decision_quote_source_quote_id: olderBwin.source_quote_id,
+      decision_quote_id: olderBwin.id,
+      decision_quote_odds: olderBwin.odds,
+      decision_quote_bookmaker: olderBwin.bookmaker,
+      decision_quote_captured_at: olderBwin.captured_at,
+      decision_quote_provider_polled_at: olderBwin.provider_polled_at,
+      decision_quote_price_timestamp: olderBwin.price_timestamp,
+      decision_quote_decided_at: "2026-12-29T04:56:00.000Z",
+      decision_quote_options: [olderBwin, newerUnibet],
+    });
+
+    const result = assessCouponDecisionCandidateForScope(
+      base, 70, "MEGA", historicalNow, "europe",
+    );
+    expect(result.eligible).toBe(false);
+    expect(result.reason).toBe("EXPECTED_VALUE_TOO_LOW");
+    expect(result.quote).toMatchObject({
+      id: "history-unibet-new",
+      bookmaker: "Unibet",
+      odds: 1.30,
+    });
+    expect(result.ev_percent).toBeCloseTo(-9, 8);
+  });
+
   it("keeps GLOBAL locked snapshots on their separate existing path", () => {
     const candidate = scopeHistoricalPrediction(1.60);
     Object.assign(candidate.data_coverage, { global_analysis_only: true });

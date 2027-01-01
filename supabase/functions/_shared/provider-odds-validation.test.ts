@@ -1,6 +1,8 @@
 import {
   compareProviderQuotes,
+  compareProviderQuoteRecency,
   isFreshConfirmedProviderQuote,
+  selectLatestFreshProviderQuote,
   selectGlobalProviderQuoteForMinimumExpectedValue,
   selectProviderQuoteForMinimumExpectedValue,
   isFreshConfirmedManualQuote,
@@ -182,4 +184,52 @@ Deno.test("manual payout quotes accept any named bookmaker with valid confirmati
   if (isFreshConfirmedManualQuote(2.1, { ...manual, odds_captured_at: "2026-11-18T01:00:00.000Z" }, now)) throw new Error("Stale manual quote must be rejected.");
   if (isFreshConfirmedManualQuote(2.1, { ...manual, odds_phase: "inplay" }, now)) throw new Error("In-play manual quote must be rejected.");
   if (isFreshConfirmedManualQuote(2.1, { ...manual, odds_status: "SUSPENDED" }, now)) throw new Error("Unconfirmed manual quote must be rejected.");
+});
+
+
+Deno.test("EUROPA selects the latest fresh quote across all bookmakers before applying EV gates", () => {
+  const olderBwin = {
+    ...fresh,
+    id: "older-bwin",
+    bookmaker: "Bwin Belgium",
+    odds: 1.75,
+    captured_at: "2026-11-18T07:20:00.000Z",
+    provider_polled_at: "2026-11-18T07:19:00.000Z",
+    price_timestamp: "2026-11-18T07:18:00.000Z",
+  };
+  const newerUnibet = {
+    ...fresh,
+    id: "newer-unibet",
+    bookmaker: "Unibet",
+    odds: 1.30,
+    captured_at: "2026-11-18T07:45:00.000Z",
+    provider_polled_at: "2026-11-18T07:44:00.000Z",
+    price_timestamp: "2026-11-18T07:43:00.000Z",
+  };
+  const selected = selectLatestFreshProviderQuote([olderBwin, newerUnibet], now);
+  if (selected?.id !== "newer-unibet") {
+    throw new Error("The latest fresh Unibet observation must win even when the older Bwin price has higher EV.");
+  }
+});
+
+Deno.test("latest-quote selection uses a stable neutral ID tie-break, not bookmaker preference", () => {
+  const bwin = {
+    ...fresh,
+    id: "z-bwin",
+    bookmaker: "Bwin Belgium",
+    captured_at: "2026-11-18T07:45:00.000Z",
+    provider_polled_at: "2026-11-18T07:45:00.000Z",
+    price_timestamp: "2026-11-18T07:44:00.000Z",
+  };
+  const unibet = {
+    ...bwin,
+    id: "a-unibet",
+    bookmaker: "Unibet",
+  };
+  if (!(compareProviderQuoteRecency(unibet, bwin) < 0)) {
+    throw new Error("Exact timestamp ties must use a stable neutral identity tie-break, never bookmaker brand.");
+  }
+  if (selectLatestFreshProviderQuote([bwin, unibet], now)?.id !== "a-unibet") {
+    throw new Error("The neutral deterministic tie-break must also be used by the selector.");
+  }
 });

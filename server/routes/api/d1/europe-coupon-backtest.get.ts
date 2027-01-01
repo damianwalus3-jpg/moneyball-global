@@ -127,6 +127,7 @@ export default defineHandler(async (event) => {
         forecastAt,
         0.03,
         1.4,
+        true,
       );
       if (!decision) continue;
 
