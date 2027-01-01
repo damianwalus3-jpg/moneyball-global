@@ -259,6 +259,8 @@ export interface MarketConsensusSnapshot {
   selection: string;
   probability_percent: number;
   bookmakers: number;
+  /** Stable normalized names of the exact distinct books used in this median. */
+  bookmaker_keys: string[];
   captured_at: string;
   snapshot_spread_ms: number;
   method: "PROPORTIONAL_NO_VIG_MEDIAN";
@@ -307,6 +309,7 @@ export function buildMarketConsensusSnapshots(
       selection,
       probability_percent: Math.round(probability * 1000) / 10,
       bookmakers: byBookmaker.size,
+      bookmaker_keys: [...byBookmaker.keys()].sort(),
       captured_at: new Date(capturedAt).toISOString(),
       snapshot_spread_ms: snapshotSpreadMs,
       method: "PROPORTIONAL_NO_VIG_MEDIAN",
