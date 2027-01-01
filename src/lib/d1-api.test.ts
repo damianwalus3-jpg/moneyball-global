@@ -250,10 +250,10 @@ describe("D1 read client", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(fetchD1CouponGeneratorContext("2027-01-02", "europe")).resolves.toEqual(data);
+    await expect(fetchD1CouponGeneratorContext("2027-01-02")).resolves.toEqual(data);
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("/api/d1/coupon-generator-context?date=2027-01-02&scope=europe");
+    expect(url).toBe("/api/d1/coupon-generator-context?date=2027-01-02");
     expect(init.credentials).toBe("same-origin");
     expect(init.cache).toBe("no-store");
   });
