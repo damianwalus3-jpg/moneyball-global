@@ -130,3 +130,66 @@ Zero niezgodności finansowych przy zerowej liczbie rozliczeń nie jest PASS. G6
 - Brak zmian stawek, progów prawdopodobieństwa, EV >= +3%, bookmaker policy, świeżości kursów, settlement rules lub bankroll.
 - Brak syntetycznych wyników, kursów, kuponów, settlement rows i wallet entries.
 - Nie oznacza się etapu 3 jako biznesowo zakończonego, dopóki kryteria powyżej nie są spełnione.
+
+
+---
+
+## Addendum — final G3 remediation state after PR #832/#833 (2026-12-31 11:30 UTC)
+
+### Production fixes merged after the initial checkpoint
+
+- **PR #832 merged:** `9bff8dd84e792feb2eb45d2cd8d825779dd61cd3`.
+  - Added missing D1 expression indexes for exact country + normalized competition + season.
+  - The GLOBAL per-target owner-history SQL now explicitly uses these indexes.
+  - The broad shared/EUROPA history query keeps its original indexes.
+  - CI successful; production Cloudflare deployment run `52952487452` succeeded.
+- **PR #833 merged:** `91dd65bd593911bc32994e3a312ada914a38242a`.
+  - Wired the OddsPapi history importer to the actual minute-level Cron handler.
+  - The importer now runs on non-overlapping UTC minute slots 02, 07, 12, 17, 22, 27, 32, 37, 42, 47, 52 and 57.
+  - This is a five-minute cadence, not a 15-minute cadence.
+  - Each invocation remains capped at 18 historical calls, with 3.2-second per-key spacing, at most three bookmakers per call and the existing owner-scoped cursor.
+  - OddsPapi fixture discovery still runs on its separate 30-minute schedule and retains the protected 80 monthly requests.
+  - The 15-minute archive-feed slots and the 30-minute live-odds refresh remain unchanged.
+  - CI run `52955545000`: SUCCESS; post-merge CI `52955831488`: SUCCESS; Cloudflare deploy `52955832047`: SUCCESS.
+  - This fixes an actual wiring issue: the helper had been present inside a 15-minute conditional, so the five-minute slot predicate could not previously execute on its own.
+
+### Latest production audit after PR #833
+
+- Owner G3 audit run `52956169727`: workflow SUCCESS, generated `2026-12-31T11:26:40Z`.
+- D1 shared archive read: `COMPLETE`, 1,187 rows.
+- Owner-verified market target set: 1,803 matches.
+- G3 business gate remains `BLOCKED_MODEL_OR_SAMPLE`.
+- Model validation: Brier 0.621687, log-loss 1.039328, ECE 0.036564 (n=304); baseline Brier 0.666116, log-loss 1.097418, ECE 0.045339.
+- Model untouched holdout: Brier 0.625127, log-loss 1.038167, ECE 0.040486 (n=317); baseline Brier 0.647153, log-loss 1.071084, ECE 0.011118.
+- Market sample: 52 validation + 117 holdout; 995 complete bookmaker triplets.
+- On the same market-paired fixtures, validation model Brier/log-loss = 0.597337/1.004424 vs market 0.583911/0.986851. Holdout model = 0.626744/1.040591 vs market = 0.589412/0.984795.
+- Development targets with historical market quotes: **0**. Validation targets with quotes: 56; holdout targets with quotes: 135.
+- OddsPapi progress is still `not_started`, scheduler status `deferred`, because the account reported monthly request quota exhausted. Scheduled resume time: `2027-01-01T00:00:00Z` (01:00 Europe/Brussels). Last persisted scheduler state is from 2026-12-25 13:31:20Z. The five-minute importer is now wired and deployed; the first eligible slot after reset will initialize the import automatically.
+
+### Current G4/G6 after PR #833
+
+- G4 audit run `52956169747`: workflow SUCCESS, gate PASS. Report: 5,132 fresh valid quote rows, 9 fixtures with complete 1X2, 325 complete fixture-provider-bookmaker triplets, 67 bookmakers.
+- G6 audit run `52956169738`: workflow SUCCESS, business gate BLOCKED. There are still 0 official coupons, 0 verified dual-source settlement results and 0 official settlements. Zero ledger mismatches with zero settlements is not a PASS.
+
+### Additional public/commercial historical market source evaluated
+
+- A public 20-match preview exists for “Asia & Africa Football Opening & Closing Odds — Pinnacle + 4 Books”; the full licensed archive is advertised as 17,689 matches in seven competitions (Algeria Ligue 1, China Super League, Japan J1 League, Morocco Botola Pro, Saudi Pro League, South Korea K League 1, Tunisia Ligue 1), with timestamped opening/closing 1X2 prices and 90-minute results. The full pack advertises a single-commercial-user licence.
+- Current listed full-pack price is **US$199**; product page showed a 15% New Year promotion through 2027-01-01. The seller says a custom extract may cost less and may prepare a sample of up to 25 matches after scope/price are agreed.
+- This is not a complete replacement for OddsPapi for the current 22 owner competitions: the owner sample has 1,803 targets across 22 competitions, and this paid pack directly lists only the Morocco Botola Pro and Algeria Ligue 1 competitions among them (168 targets in those two owner competition groups). It does not list Botola 2, Libya, Ethiopia, Thailand, Iran, Mauritania, Syria, Sudan, Bahrain, Ghana and other current owner target groups.
+- The paid archive has not been purchased, downloaded or imported. Do not incur the US$199 cost or transmit private owner fixture lists to the seller without explicit user authorization. It is an optional supplementary source only, not the primary G3 fix.
+
+### Next deterministic verification after the quota reset
+
+1. On the first scheduled five-minute slot after `2027-01-01T00:00:00Z`, verify the scheduler changes from `deferred/not_started` to an initialized OddsPapi plan.
+2. Check that fixture discovery consumes only the protected monthly G3 reserve and produces exact provider fixture links. Do not relax competition, ordered home/away, kickoff and settled-fixture checks.
+3. Watch persisted import cursors on the five-minute schedule; each 18-call history step is expected to take roughly 55 seconds at 3.2 seconds per call. Continue until the development partition has at least 30 unique complete 1X2 quote fixtures, then check validation and untouched holdout separately.
+4. Only use the pre-kickoff timestamps reconstructed from the last 1X2 prices. Reject any fixture whose three prices are incomplete or whose timestamp is at/after kickoff.
+5. Rerun owner G3. Tune any market-aware hybrid only on development; validation and holdout remain untouched for selection.
+6. Retain the G3/G4/G6 gate. Do not enable GLOBAL coupon generation unless all independent business gates pass.
+
+### Current production state
+
+- Main commit: `91dd65bd593911bc32994e3a312ada914a38242a`.
+- Code and Cloudflare deployment for five-minute importer: SUCCESS.
+- G3 remains BLOCKED, G4 PASS, G6 BLOCKED.
+- GLOBAL automatic coupon generation remains disabled.
