@@ -67,13 +67,54 @@ export default defineHandler(async (event) => {
       ).bind(user.id, JACKPOT_DAILY_REQUEST_ID_GLOB),
     ];
 
-    const results = await db.batch(statements);
-    if (results.length !== statements.length || results.some((result) => !result.success)) {
-      return jsonResponse({ ok: false, error: "JACKPOT_HISTORY_CLEANUP_FAILED" }, 503);
+    const stepNames = [
+      "read_jackpot_preview",
+      "read_idempotency_preview",
+      "detach_bankroll_links",
+      "delete_jackpot_registry",
+      "delete_jackpot_coupons",
+      "delete_jackpot_idempotency_receipts",
+    ] as const;
+    let activeStep = "execute_atomic_cleanup_batch";
+    let results;
+    try {
+      results = await db.batch(statements);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      console.error("JACKPOT_HISTORY_CLEANUP_D1_BATCH_FAILED", {
+        step: activeStep,
+        detail: detail.slice(0, 500),
+      });
+      return jsonResponse({
+        ok: false,
+        error: "JACKPOT_HISTORY_CLEANUP_FAILED",
+        diagnostic_stage: activeStep,
+        diagnostic_code: detail.slice(0, 240),
+        transaction_rolled_back: true,
+      }, 503);
+    }
+    const failedIndex = results.findIndex((result) => result?.success !== true);
+    if (results.length !== statements.length || failedIndex >= 0) {
+      const failedStep = failedIndex >= 0 ? stepNames[failedIndex] ?? "unknown_batch_step" : "batch_result_count";
+      const detail = failedIndex >= 0
+        ? String(results[failedIndex]?.error ?? "D1 returned success=false")
+        : `Expected ${statements.length} results, received ${results.length}`;
+      console.error("JACKPOT_HISTORY_CLEANUP_D1_STATEMENT_FAILED", {
+        step: failedStep,
+        detail: detail.slice(0, 500),
+      });
+      return jsonResponse({
+        ok: false,
+        error: "JACKPOT_HISTORY_CLEANUP_FAILED",
+        diagnostic_stage: failedStep,
+        diagnostic_code: detail.slice(0, 240),
+        transaction_rolled_back: true,
+      }, 503);
     }
 
     const preview = results[0]?.results?.[0] ?? {};
     const receiptPreview = results[1]?.results?.[0] ?? {};
+    activeStep = "verify_no_jackpot_coupons_remain";
     const remaining = await db.prepare(
       "SELECT COUNT(*) AS coupons FROM coupons WHERE owner_id = ? AND " + JACKPOT_FILTER,
     ).bind(user.id).first<Record<string, unknown>>();
@@ -102,7 +143,14 @@ export default defineHandler(async (event) => {
       predictions_and_match_results_deleted: false,
       other_coupon_types_deleted: false,
     });
-  } catch {
-    return jsonResponse({ ok: false, error: "JACKPOT_HISTORY_CLEANUP_FAILED" }, 503);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    console.error("JACKPOT_HISTORY_CLEANUP_UNEXPECTED_FAILURE", detail.slice(0, 500));
+    return jsonResponse({
+      ok: false,
+      error: "JACKPOT_HISTORY_CLEANUP_FAILED",
+      diagnostic_stage: "unexpected_cleanup_failure",
+      diagnostic_code: detail.slice(0, 240),
+    }, 503);
   }
 });
