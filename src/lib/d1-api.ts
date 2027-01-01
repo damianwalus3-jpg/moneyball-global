@@ -804,7 +804,7 @@ async function d1Request<T extends D1ApiEnvelope>(
       const fields = safeKeys.flatMap(key => {
         const value = payload[key];
         if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") return [];
-        const safeValue = String(value).replace(/[\\r\\n\\t]+/g, " ").slice(0, 140);
+        const safeValue = String(value).replace(/[\r\n\t]+/g, " ").slice(0, 140);
         return safeValue ? [key + "=" + safeValue] : [];
       });
       return fields.length
@@ -812,12 +812,12 @@ async function d1Request<T extends D1ApiEnvelope>(
         : "json_keys=" + Object.keys(payload).slice(0, 12).join(",");
     }
     const excerpt = responseText
-      .replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
-      .replace(/<style[\\s\\S]*?<\\/style>/gi, " ")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
       .replace(/<[^>]*>/g, " ")
-      .replace(/(?:authorization|cookie|set-cookie|x-apisports-key)\\s*[:=]\\s*[^;\\s]+/gi, "$1=[redacted]")
-      .replace(/[\\r\\n\\t]+/g, " ")
-      .replace(/\\s{2,}/g, " ")
+      .replace(/(authorization|cookie|set-cookie|x-apisports-key)\s*[:=]\s*[^;\s]+/gi, "$1=[redacted]")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\s{2,}/g, " ")
       .trim()
       .slice(0, 220);
     return excerpt || (responseText ? "non_json_body" : "empty_body");
