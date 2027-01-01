@@ -193,7 +193,7 @@ type CouponPageSnapshot = Awaited<ReturnType<typeof fetchD1CouponGeneratorContex
 
 const AUTOMATIC_COUPON_TARGETS = { MAIN: 3, MEGA: 2, JACKPOT: 1 } as const;
 // Invalidate older same-day generator attempts after a coupon-policy code fix.
-const EUROPE_COUPON_GENERATOR_REVISION = "EUROPA_AUTO_HISTORY_AND_EXACT_QUOTE_RETRY_V3_2027-01-01";
+const EUROPE_COUPON_GENERATOR_REVISION = "EUROPA_AUTO_BOUNDED_GENERATOR_CONTEXT_V4_2027-01-02";
 const AUTOMATIC_COUPON_REPORT_KEY = (scope:"europe"|"global",date:string)=>"moneyball.auto-coupon-report.v1:"+scope+":"+date;
 const AUTOMATIC_COUPON_GATE_LABELS:Record<string,string>={
  predictions_in_scope:"Prognozy w zakresie",inactive_model:"Nieaktywny model",match_out_of_scope:"Poza zakresem / brak meczu",
