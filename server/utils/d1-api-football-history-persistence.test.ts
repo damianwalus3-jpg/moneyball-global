@@ -26,7 +26,11 @@ function fakeDatabase(options: {
         },
         async all() {
           if (query.includes("SELECT id,external_id FROM matches")) {
-            return { success: true, results: options.existingRows ?? [] };
+            const requested = new Set(values.slice(2).map(String));
+            return {
+              success: true,
+              results: (options.existingRows ?? []).filter(row => requested.has(String(row["external_id"]))),
+            };
           }
           if (query.includes("SELECT id,owner_id FROM matches")) {
             return {
@@ -123,6 +127,29 @@ describe("D1 API-Football history persistence", () => {
     expect(batches).toHaveLength(1);
     expect(batches[0]?.[0]).toContain("INSERT INTO match_results");
     expect(binds[0]?.[0]?.[10]).toBe("stored-match-id");
+  });
+
+  it("looks up only requested provider fixture IDs instead of scanning the entire owner history", async () => {
+    const { db } = fakeDatabase({
+      existingRows: [
+        { id: "stored-match-id", external_id: "fixture-100" },
+        { id: "unrelated-match-id", external_id: "fixture-unrelated" },
+      ],
+    });
+    const saved = await persistD1ApiFootballHistoryRows(
+      db,
+      "owner-1",
+      rows(),
+      source,
+      () => "new-id",
+    );
+
+    expect(saved.results_saved).toBe(1);
+    const lookupCalls = (db.prepare as unknown as ReturnType<typeof vi.fn>).mock.calls
+      .map(call => String(call[0]))
+      .filter(query => query.includes("SELECT id,external_id FROM matches"));
+    expect(lookupCalls).toHaveLength(1);
+    expect(lookupCalls[0]).toContain("external_id IN (?)");
   });
 
   it("does not issue writes for an empty history set", async () => {
