@@ -19,6 +19,27 @@ export interface EuropeanLiveEloSnapshot {
   league_history_rows: number;
 }
 
+/**
+ * Index the bounded full-league archive once per scan. Previously every
+ * fixture's Elo calculation filtered and sorted the entire multi-league
+ * archive (up to 40 × 1,200 rows), multiplying Worker CPU by fixture count.
+ * No rows are discarded; each snapshot receives every row for its exact league.
+ */
+export function groupEuropeanLiveEloHistoryByLeague(
+  rows: readonly HistoricalMatchRow[],
+): Map<number, HistoricalMatchRow[]> {
+  const grouped = new Map<number, HistoricalMatchRow[]>();
+  for (const row of rows) {
+    const leagueId = Number(row.league_id);
+    if (!Number.isSafeInteger(leagueId) || leagueId <= 0 ||
+        row.source_type !== "EUROPEAN_ARCHIVE") continue;
+    const bucket = grouped.get(leagueId) ?? [];
+    bucket.push(row);
+    grouped.set(leagueId, bucket);
+  }
+  return grouped;
+}
+
 function canonicalLabel(value: string | null | undefined): string {
   return String(value ?? "")
     .normalize("NFD")

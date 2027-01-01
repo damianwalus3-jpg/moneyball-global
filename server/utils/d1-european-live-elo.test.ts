@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { HistoricalMatchRow } from "./d1-prediction-engine";
 import {
   calculateEuropeanLiveEloSnapshot,
+  groupEuropeanLiveEloHistoryByLeague,
   resolveEuropeanLiveEloLeagueId,
   type EuropeanLiveEloTarget,
 } from "./d1-european-live-elo";
@@ -58,6 +59,18 @@ describe("European live Elo shadow", () => {
     expect(resolveEuropeanLiveEloLeagueId(target, rows)).toBe(39);
     expect(resolveEuropeanLiveEloLeagueId({ ...target, competition: "FA Cup" }, rows)).toBeNull();
     expect(resolveEuropeanLiveEloLeagueId({ ...target, country: "Scotland" }, rows)).toBeNull();
+  });
+
+  it("indexes complete archive history by exact league without dropping rows", () => {
+    const rows = [
+      ...trackedHistory(),
+      match("other-league", "Arsenal", "Chelsea", 1, 1, "2026-11-22T18:00:00.000Z", 40, "FA Cup"),
+      { ...match("owner-row", "Arsenal", "Chelsea", 1, 1, "2026-11-23T18:00:00.000Z"), source_type: "OWNER_VERIFIED" as const },
+    ];
+    const grouped = groupEuropeanLiveEloHistoryByLeague(rows);
+    expect(grouped.get(39)?.map(row => row.id)).toEqual(["1", "2", "3", "4", "5", "6"]);
+    expect(grouped.get(40)?.map(row => row.id)).toEqual(["other-league"]);
+    expect(grouped.size).toBe(2);
   });
 
   it("calculates a chronological league snapshot and ignores target/future results", () => {
