@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Ticket, Trash2 } from "lucide-react";
@@ -22,8 +22,13 @@ import {
   cleanD1CouponHistory,
   cleanD1JackpotHistory,
   fetchD1Health,
+  runD1DailyScan,
   runD1ResultsSync,
 } from "@/lib/d1-api";
+import {
+  getBrowserApiFootballOddsContinuationState,
+  readBrowserApiFootballKey,
+} from "@/lib/api-football-browser";
 import { d1CouponPageDataQuery } from "@/lib/queries";
 import { fmtMoney, fmtOdds, matchLabel } from "@/lib/format";
 import {
@@ -35,7 +40,12 @@ import {
 } from "@/lib/coupon-display";
 import { getCouponLedgerFinancials, isSettledCouponStatus, normalizeCouponStatus } from "@/lib/coupon-analytics";
 import { useAction } from "@/lib/use-action";
-import { filterCouponsByBrusselsDay, getCouponEffectiveBrusselsDay, normalizeCouponNavigationSearch } from "@/lib/coupon-date-filter";
+import {
+  filterCouponsByBrusselsDay,
+  getCouponEffectiveBrusselsDay,
+  getTodayEuropeanAutomaticCoupons,
+  normalizeCouponNavigationSearch,
+} from "@/lib/coupon-date-filter";
 import { addCalendarDaysToDayKey, brusselsDayKey } from "@/lib/time";
 import {
   getCouponHistoryCleanupPreview,
@@ -101,6 +111,7 @@ function whenProposalKickoff(value: string) {
 
 function Kupony() {
   const { couponType: navigationCouponType, couponDate: navigationCouponDate } = Route.useSearch();
+  const navigate = useNavigate();
   const client = useQueryClient();
   const query = useQuery({
     ...d1CouponPageDataQuery(),
@@ -120,6 +131,11 @@ function Kupony() {
   const cleanCoupons = allCoupons.filter(isCouponInCleanHistory);
   const todayKey = brusselsDayKey(new Date());
   const tomorrowKey = addCalendarDaysToDayKey(todayKey, 1);
+  const todayAutomaticEuropeanCoupons = getTodayEuropeanAutomaticCoupons(allCoupons);
+  const todayAutomaticEuropeanStake = todayAutomaticEuropeanCoupons.reduce(
+    (total, coupon) => total + Math.max(0, Number(coupon.stake ?? 0) || 0),
+    0,
+  );
   const matchesNavigationType = (coupon: (typeof cleanCoupons)[number]) => {
     if (navigationCouponType === "ALL") return true;
     const type = String(coupon.coupon_type ?? "").trim().toUpperCase();
@@ -157,6 +173,7 @@ function Kupony() {
   const [couponFilter, setCouponFilter] = useState<"all" | "pending" | "settled" | "won" | "lost">("all");
   const [cleanupDialogOpen, setCleanupDialogOpen] = useState(false);
   const [jackpotCleanupDialogOpen, setJackpotCleanupDialogOpen] = useState(false);
+  const [todayAutoCancelDialogOpen, setTodayAutoCancelDialogOpen] = useState(false);
   const autoSyncStarted = useRef(false);
 
   const invalidateCouponViews = useCallback(async () => {
@@ -254,6 +271,62 @@ function Kupony() {
     onError: (error: Error) => toast.error(error.message),
   });
 
+  const cancelTodayAndRescan = useMutation({
+    mutationFn: async (couponIds: string[]) => {
+      if (!readBrowserApiFootballKey()) {
+        throw new Error("Klucz API-Football nie jest zapisany w tej przeglądarce. Nie anulowano żadnego kuponu.");
+      }
+      const continuation = getBrowserApiFootballOddsContinuationState(todayKey, Date.now(), "europe");
+      if (continuation.blockedReason === "DAILY_LIMIT") {
+        throw new Error("Dzienny limit API-Football jest wyczerpany. Kupony pozostają bez zmian.");
+      }
+      if (continuation.blockedReason === "MINUTE_LIMIT") {
+        throw new Error("Aktywny limit minutowy API-Football. Kupony pozostają bez zmian.");
+      }
+
+      // Run and verify the replacement EUROPA scan first. If provider access,
+      // odds pagination or the scan fails, existing coupons stay untouched.
+      const scan = await runD1DailyScan("europe", true, false, todayKey);
+      if (scan.global_analysis_only || scan.tomorrow_analysis_only ||
+          scan.scan_scope !== "europe" || scan.api_football_odds_complete !== true ||
+          scan.api_football_diagnostic) {
+        throw new Error("Nowy skan EUROPA nie zakończył się kompletnie. Żaden dzisiejszy kupon nie został anulowany.");
+      }
+
+      let cancelled = 0;
+      let refunded = 0;
+      const failedIds: string[] = [];
+      for (const couponId of couponIds) {
+        try {
+          const result = await cancelD1Coupon(couponId);
+          cancelled += 1;
+          refunded += result.refund;
+        } catch {
+          failedIds.push(couponId);
+        }
+      }
+      return { scan, cancelled, refunded, failedIds, requested: couponIds.length };
+    },
+    onSuccess: async (result) => {
+      await invalidateCouponViews();
+      if (result.failedIds.length > 0) {
+        toast.error(
+          "Skan EUROPA zakończony. Anulowano " + result.cancelled + "/" + result.requested +
+          " kuponów; " + result.failedIds.length + " wymaga ponowienia. Nie uruchamiam generatora.",
+        );
+        return;
+      }
+      setTodayAutoCancelDialogOpen(false);
+      toast.success(
+        "Skan EUROPA zakończony: " + result.scan.matches_found +
+        " meczów. Anulowano " + result.cancelled + " dzisiejszych kuponów; zwrot " +
+        fmtMoney(result.refunded) + ". Otwieram generator nowych kuponów.",
+      );
+      await navigate({ to: "/mecze" });
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
   const cleanupHistory = useAction(async () => cleanD1CouponHistory(), {
     success: (result) =>
       "Usunięto " +
@@ -299,6 +372,59 @@ function Kupony() {
         description="Czysta historia od 17 grudnia 2026 r. · MAIN, MEGA, JACKPOT PRIME, Kupony Tadzia i TEST."
         actions={
           <div className="flex flex-wrap gap-2">
+            {todayAutomaticEuropeanCoupons.length > 0 && (
+              <AlertDialog open={todayAutoCancelDialogOpen} onOpenChange={setTodayAutoCancelDialogOpen}>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    disabled={cancelTodayAndRescan.isPending || query.isLoading}
+                  >
+                    <RefreshCw className={cancelTodayAndRescan.isPending ? "animate-spin" : ""} />
+                    {cancelTodayAndRescan.isPending
+                      ? "Skanuję i anuluję…"
+                      : "Anuluj dzisiejsze kupony · " + todayAutomaticEuropeanCoupons.length}
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Wykonać nowy skan EUROPA i anulować dzisiejsze kupony?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Najpierw aplikacja uruchomi pełny skan EUROPA na dzisiejszą datę czasu belgijskiego.
+                      Dopiero po potwierdzeniu kompletnego skanu anuluje aktywne kupony MONEYBALL AUTO z dzisiaj.
+                      Jeżeli skan nie przejdzie albo kursy będą niekompletne, kupony pozostaną bez zmian.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <div className="rounded-lg border border-border p-3 text-sm">
+                    <div className="flex justify-between gap-3">
+                      <span>Aktywne kupony EUROPA do anulowania</span>
+                      <strong>{todayAutomaticEuropeanCoupons.length}</strong>
+                    </div>
+                    <div className="mt-1 flex justify-between gap-3">
+                      <span>Stawki do zwrotu</span>
+                      <strong>{fmtMoney(todayAutomaticEuropeanStake)}</strong>
+                    </div>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Rozliczone kupony, kupony ręczne i GLOBAL pozostaną nietknięte. Stawki wrócą przez
+                    istniejący rejestr portfela, a historia kuponów zostanie zachowana — nie usuwamy
+                    transakcji ani wyników.
+                  </p>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel disabled={cancelTodayAndRescan.isPending}>Zostaw bez zmian</AlertDialogCancel>
+                    <AlertDialogAction
+                      disabled={cancelTodayAndRescan.isPending || todayAutomaticEuropeanCoupons.length === 0}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        cancelTodayAndRescan.mutate(todayAutomaticEuropeanCoupons.map((coupon) => coupon.id));
+                      }}
+                    >
+                      {cancelTodayAndRescan.isPending ? "Skanuję…" : "Tak, skanuj i anuluj kupony"}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
             <AlertDialog open={jackpotCleanupDialogOpen} onOpenChange={setJackpotCleanupDialogOpen}>
               <AlertDialogTrigger asChild>
                 <Button
