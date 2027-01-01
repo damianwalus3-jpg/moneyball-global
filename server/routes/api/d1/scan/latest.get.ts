@@ -64,13 +64,13 @@ export default defineHandler(async (event) => {
     ]);
 
     const completion = scan
-      ? readD1ScanCompletion(scan["notes"], scan["status"])
+      ? readD1ScanCompletion(scan["notes"], scan["status"], requestedScope === "europe" ? "europe" : "global")
       : null;
     const europeCompletion = europeScanToday
-      ? readD1ScanCompletion(europeScanToday["notes"], europeScanToday["status"])
+      ? readD1ScanCompletion(europeScanToday["notes"], europeScanToday["status"], "europe")
       : null;
     const globalCompletion = globalScanToday
-      ? readD1ScanCompletion(globalScanToday["notes"], globalScanToday["status"])
+      ? readD1ScanCompletion(globalScanToday["notes"], globalScanToday["status"], "global")
       : null;
     return jsonResponse({
       ok: true,

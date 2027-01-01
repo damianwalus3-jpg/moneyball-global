@@ -116,14 +116,16 @@ export function shouldRunEuropeDailyScan(
 
 
 /**
- * Run coupon validation when pagination is complete, or when the D1 store
- * already contains fresh provider quotes from an earlier completed scan.
- * The coupon API revalidates exact quote identity, freshness and every policy
- * gate; this only avoids blocking that safe attempt on a failed new page fetch.
- * An explicitly incomplete requested team-history batch remains a hard block by default.
- * GLOBAL's browser history lookup is only a supplement: each GLOBAL prediction
- * already carries its own verified same-country history counts and is checked
- * independently before coupon planning. Pass historyRequired=false for that scope.
+ * A completed EUROPA scan may attempt coupon generation even when the latest
+ * API-Football odds pagination is partial or returned no new quote. Its D1
+ * prediction snapshots can already reference the last confirmed, immutable
+ * pre-match observation. The coupon API revalidates that exact evidence and
+ * every per-leg odds/EV/history gate before any financial coupon is saved.
+ *
+ * Pagination completeness remains visible in scan diagnostics and can be
+ * resumed separately; it is not a prerequisite for checking stored evidence.
+ * An explicitly required team-history batch remains a hard block by default.
+ * Optional browser-history imports are checked per candidate instead.
  */
 export function canGenerateAutomaticCouponsAfterScan(input: {
   oddsComplete?: boolean | null | undefined;
@@ -132,13 +134,8 @@ export function canGenerateAutomaticCouponsAfterScan(input: {
   historyRequired?: boolean | null | undefined;
   freshBookmakerQuotes?: number | null | undefined;
 }): boolean {
-  const hasFreshStoredQuotes =
-    typeof input.freshBookmakerQuotes === "number" &&
-    Number.isSafeInteger(input.freshBookmakerQuotes) &&
-    input.freshBookmakerQuotes > 0;
   const requiredHistoryIsIncomplete = input.historyRequired !== false && input.historyComplete === false;
-  return !requiredHistoryIsIncomplete &&
-    (input.oddsComplete !== false || hasFreshStoredQuotes);
+  return !requiredHistoryIsIncomplete;
 }
 
 

@@ -17,6 +17,7 @@ import {
   hasPendingBrowserApiFootballOdds,
   getBrowserApiFootballOddsContinuationState,
   prepareBrowserApiFootballScanInput,
+  filterUpcomingEuropeanHistoryFixtures,
   buildApiFootballFixtureWindowRequestPath,
   readBrowserApiFootballKey,
   saveBrowserApiFootballKey,
@@ -47,6 +48,18 @@ function fixture(
       away: { id: id + 3000, name: away },
     },
   };
+}
+
+/**
+ * History-enrichment tests need a genuinely upcoming NS fixture relative to
+ * the real test clock. The production history importer intentionally skips
+ * finished/live matches even if the request payload is labelled as today's.
+ */
+function futureFixture(...args: Parameters<typeof fixture>): Record<string, unknown> {
+  const value = fixture(...args);
+  const fixtureRow = value["fixture"] as Record<string, unknown>;
+  fixtureRow["date"] = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  return value;
 }
 
 function leagueEntry(
@@ -599,13 +612,13 @@ describe("browser-direct API-Football full daily scan transport", () => {
       .mockResolvedValueOnce(response({
         errors: [],
         response: [
-          fixture(10, "England", "Premier League", "Arsenal", "Chelsea"),
-          fixture(11, "Poland", "III Liga", "Team C", "Team D"),
-          fixture(12, "England", "FA Cup", "Team E", "Team F"),
-          fixture(13, "USA", "Major League Soccer", "Team G", "Team H"),
-          fixture(14, "Sweden", "Damallsvenskan", "Team I", "Team J"),
-          fixture(15, "Poland", "Senior Football Competition", "Team K", "Team L"),
-          fixture(16, "Serbia", "Prva Liga", "Loznica", "Metalac GM"),
+          futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea"),
+          futureFixture(11, "Poland", "III Liga", "Team C", "Team D"),
+          futureFixture(12, "England", "FA Cup", "Team E", "Team F"),
+          futureFixture(13, "USA", "Major League Soccer", "Team G", "Team H"),
+          futureFixture(14, "Sweden", "Damallsvenskan", "Team I", "Team J"),
+          futureFixture(15, "Poland", "Senior Football Competition", "Team K", "Team L"),
+          futureFixture(16, "Serbia", "Prva Liga", "Loznica", "Metalac GM"),
         ],
         results: 7,
         paging: { current: 1, total: 1 },
@@ -637,7 +650,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
-    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(fetchMock).toHaveBeenCalledTimes(9);
 
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(fixturesUrl).toContain("https://v3.football.api-sports.io/fixtures?");
@@ -1073,7 +1086,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        errors: [], response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -1086,7 +1099,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
 
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/fixtures?team="))).toBe(false);
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2,
@@ -1108,7 +1121,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     saveBrowserApiFootballKey(KEY);
     const homeId = 2010;
     const awayId = 3010;
-    const target = fixture(10, "England", "Premier League", "Arsenal", "Chelsea");
+    const target = futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea");
     delete (target["league"] as Record<string, unknown>)["season"];
 
     const homeRecent = teamHistoryMatch(
@@ -1211,7 +1224,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     saveBrowserApiFootballKey(KEY);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        errors: [], response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -1246,7 +1259,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
 
-    expect(fetchMock).toHaveBeenCalledTimes(10);
+    expect(fetchMock).toHaveBeenCalledTimes(11);
     expect(result.api_football_account?.requests_per_minute_remaining).toBeNull();
     expect(result.api_football_scan_scope).toBe("europe");
     expect(result.api_football_history).toMatchObject([
@@ -1300,7 +1313,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     ];
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        errors: [], response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -1317,7 +1330,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
 
-    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(fetchMock).toHaveBeenCalledTimes(9);
     expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=99");
     expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2010&season=2025");
     expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3010&last=99");
@@ -1387,7 +1400,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const firstFetch = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        errors: [], response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -1442,7 +1455,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     ];
     const resumeFetch = vi.fn()
       .mockResolvedValueOnce(response({
-        errors: [], response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        errors: [], response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(accountResponse(100, 100))
@@ -1486,7 +1499,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({
         errors: [],
-        response: [fixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
+        response: [futureFixture(10, "England", "Premier League", "Arsenal", "Chelsea")],
         paging: { current: 1, total: 1 },
       }))
       .mockResolvedValueOnce(response({
@@ -2399,5 +2412,45 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
   it("formats the current date using the Brussels timezone", () => {
     expect(brusselsDateKey(new Date("2026-12-16T23:30:00.000Z"))).toBe("2026-12-17");
+  });
+});
+
+
+describe("EUROPA optional browser history target filtering", () => {
+  const now = Date.parse("2027-01-01T17:00:00+01:00");
+
+  function historyTarget(id: number, status: string, kickoff: string) {
+    return {
+      fixture: { id, date: kickoff, status: { short: status } },
+      league: { id: id + 100, season: 2026, name: "Premier League", country: "England" },
+      teams: {
+        home: { id: id + 200, name: "Home FC" },
+        away: { id: id + 300, name: "Away FC" },
+      },
+    };
+  }
+
+  it("only requests history for future Not Started and same-day TBD fixtures", () => {
+    const input = [
+      historyTarget(1, "NS", "2027-01-01T20:00:00+01:00"),
+      historyTarget(2, "NS", "2027-01-01T12:00:00+01:00"),
+      historyTarget(3, "FT", "2027-01-01T12:00:00+01:00"),
+      historyTarget(4, "1H", "2027-01-01T18:00:00+01:00"),
+      historyTarget(5, "TBD", "2027-01-01T00:00:00+01:00"),
+      historyTarget(6, "TBD", "2026-12-31T00:00:00+01:00"),
+      historyTarget(7, "PST", "2027-01-01T20:00:00+01:00"),
+    ];
+
+    expect(filterUpcomingEuropeanHistoryFixtures(input, now).map(row =>
+      Number((row["fixture"] as Record<string, unknown>)["id"]),
+    )).toEqual([1, 5]);
+  });
+
+  it("does not call history targets for an empty or malformed fixture list", () => {
+    expect(filterUpcomingEuropeanHistoryFixtures([], now)).toEqual([]);
+    expect(filterUpcomingEuropeanHistoryFixtures([
+      { fixture: { date: "not-a-date", status: { short: "NS" } } },
+      { fixture: { date: "2027-01-01T20:00:00+01:00" } },
+    ], now)).toEqual([]);
   });
 });

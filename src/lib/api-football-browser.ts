@@ -1468,6 +1468,29 @@ export function getGlobalTeamHistoryBudgetBlockError(
   };
 }
 
+/**
+ * Keep optional EUROPA history enrichment limited to fixtures that are still
+ * genuinely pre-match. The API's same-day fixture feed also contains finished,
+ * live and postponed fixtures; querying each of those teams again wastes
+ * provider quota and creates unnecessary D1 history writes during the scan.
+ */
+export function filterUpcomingEuropeanHistoryFixtures(
+  fixtures: Array<Record<string, unknown>>,
+  nowMs = Date.now(),
+): Array<Record<string, unknown>> {
+  const today = brusselsDateKey(new Date(nowMs));
+  return fixtures.filter((item) => {
+    const fixture = asFixtureRecord(item["fixture"]) ? item["fixture"] as Record<string, unknown> : {};
+    const status = asFixtureRecord(fixture["status"]) ? fixture["status"] as Record<string, unknown> : {};
+    const statusShort = String(status["short"] ?? "").trim().toUpperCase();
+    const kickoffAt = Date.parse(String(fixture["date"] ?? ""));
+    if (!Number.isFinite(kickoffAt)) return false;
+    if (statusShort === "NS") return kickoffAt > nowMs;
+    if (statusShort === "TBD") return brusselsDateKey(new Date(kickoffAt)) >= today;
+    return false;
+  });
+}
+
 async function fetchRecentTeamHistory(
   key: string,
   fixtures: Array<Record<string, unknown>>,
@@ -2638,9 +2661,10 @@ export async function prepareBrowserApiFootballScanInput(
     // provider request refreshing a catalogue that is not needed to fetch odds.
     const bookmakerCatalog = await fetchBookmakerCatalog(key, false);
     // Historical form comes from the persistent shared D1 archive by default.
-    // Browser lookups are an explicit opt-in fallback and are never run during a normal scan.
+    // Browser lookups are optional and only enrich future scheduled/TBD fixtures; live and finished same-day events are excluded.
+    const historyTargets = filterUpcomingEuropeanHistoryFixtures(fixtureData.fixtures);
     const history = includeBrowserHistory
-      ? await fetchRecentTeamHistory(key, fixtureData.fixtures, account ?? { plan: null, subscription_active: null, requests_current: null, requests_limit_day: null, requests_remaining: null, requests_per_minute_remaining: null })
+      ? await fetchRecentTeamHistory(key, historyTargets, account ?? { plan: null, subscription_active: null, requests_current: null, requests_limit_day: null, requests_remaining: null, requests_per_minute_remaining: null })
       : null;
     const historyRequestsUsed = history?.requestsUsed ?? 0;
     const oddsAccount = account ? { ...account, requests_remaining: account.requests_remaining == null ? null : Math.max(0, account.requests_remaining - historyRequestsUsed), requests_per_minute_remaining: account.requests_per_minute_remaining == null ? null : Math.max(0, account.requests_per_minute_remaining - historyRequestsUsed) } : null;

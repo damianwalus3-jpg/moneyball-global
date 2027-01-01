@@ -451,3 +451,25 @@ export function assessFreshCouponDecisionCandidate(
     minimum_odds: minimumOdds, reason: "ELIGIBLE",
   };
 }
+
+
+/**
+ * Scope-aware coupon preflight. EUROPA may use its last immutable, confirmed
+ * pre-match observation even when it is older than the live-price window.
+ * GLOBAL keeps its existing freshness/locked-snapshot policy unchanged.
+ */
+export function assessCouponDecisionCandidateForScope(
+  prediction: CouponDecisionQuotePrediction,
+  probabilityPercent: number,
+  couponType: CouponDecisionGroup,
+  nowMs: number,
+  scope: "europe" | "global",
+): FreshCouponDecisionAssessment {
+  return assessFreshCouponDecisionCandidate(
+    prediction,
+    probabilityPercent,
+    couponType,
+    nowMs,
+    scope === "europe",
+  );
+}

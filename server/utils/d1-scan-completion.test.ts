@@ -2,15 +2,26 @@ import { describe, expect, it } from "vitest";
 import { hasCompleteOddsPagination, readD1ScanCompletion } from "./d1-scan-completion";
 
 describe("readD1ScanCompletion", () => {
-  it("blocks coupon generation while bookmaker odds pagination is partial", () => {
+  it("allows EUROPA to evaluate stored prematch observations when new odds pagination is partial", () => {
     const result = readD1ScanCompletion(
       "Mecze: 9; prognozy: 93; kursy strony: 5/9 (częściowo); history_complete=true",
       "completed",
+      "europe",
     );
     expect(result.oddsComplete).toBe(false);
     expect(result.historyComplete).toBe(true);
     expect(result.oddsPagesFetched).toBe(5);
     expect(result.oddsPagesTotal).toBe(9);
+    expect(result.automaticCouponGenerationReady).toBe(true);
+  });
+
+  it("keeps GLOBAL's previous partial-pagination readiness gate unchanged", () => {
+    const result = readD1ScanCompletion(
+      "Mecze: 9; prognozy: 93; kursy strony: 5/9 (częściowo); history_complete=true",
+      "completed",
+      "global",
+    );
+    expect(result.oddsComplete).toBe(false);
     expect(result.automaticCouponGenerationReady).toBe(false);
   });
 
@@ -57,9 +68,12 @@ describe("readD1ScanCompletion", () => {
   });
 
   it("fails closed when the page marker says full but page counts disagree", () => {
-    const result = readD1ScanCompletion("kursy strony: 5/9 (pełne)", "completed");
+    const result = readD1ScanCompletion("kursy strony: 5/9 (pełne)", "completed", "global");
     expect(result.oddsComplete).toBe(false);
     expect(result.automaticCouponGenerationReady).toBe(false);
+    const europe = readD1ScanCompletion("kursy strony: 5/9 (pełne)", "completed", "europe");
+    expect(europe.oddsComplete).toBe(false);
+    expect(europe.automaticCouponGenerationReady).toBe(true);
   });
 });
 
