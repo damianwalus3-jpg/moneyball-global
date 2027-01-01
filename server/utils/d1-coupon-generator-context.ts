@@ -1,4 +1,4 @@
-import { D1_QUERY_CHUNK_SIZE } from "./d1-query-chunk";
+import { D1_MAX_BOUND_PARAMETERS } from "./d1-query-chunk";
 
 export interface D1BoundedQuery {
   sql: string;
@@ -8,7 +8,8 @@ export interface D1BoundedQuery {
 export const D1_COUPON_GENERATOR_MAX_MATCHES = 500;
 export const D1_COUPON_GENERATOR_MAX_COUPONS = 500;
 export const D1_COUPON_GENERATOR_MAX_LEGS = 2_000;
-export const D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE = 2_000;
+export const D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE = 10_000;
+export const D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE = D1_MAX_BOUND_PARAMETERS - 2;
 
 /**
  * Compact generator context: today's/tomorrow's fixtures only, pending
@@ -57,17 +58,24 @@ export function buildD1CouponGeneratorCouponsQuery(
 export function buildD1CouponGeneratorPredictionQueries(
   ownerId: string,
   matchIds: readonly string[],
+  activeModelVersion: string,
+  maxRows = D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE + 1,
 ): D1BoundedQuery[] {
   const uniqueIds = [...new Set(matchIds.filter((id) => typeof id === "string" && id.length > 0))];
   const queries: D1BoundedQuery[] = [];
-  for (let offset = 0; offset < uniqueIds.length; offset += D1_QUERY_CHUNK_SIZE) {
-    const chunk = uniqueIds.slice(offset, offset + D1_QUERY_CHUNK_SIZE);
+  const safeLimit = Math.max(1, Math.floor(maxRows));
+  for (let offset = 0; offset < uniqueIds.length; offset += D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(offset, offset + D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(",");
     queries.push({
       sql:
-        "SELECT * FROM predictions WHERE owner_id = ? AND settlement_status = 'pending' " +
-        "AND match_id IN (" + placeholders + ") ORDER BY created_at DESC, id DESC LIMIT " + (D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE + 1),
-      bindings: [ownerId, ...chunk],
+        "SELECT * FROM predictions WHERE owner_id = ? AND (" +
+        "model_version = ? OR substr(model_version, 1, 6) = 'MANUAL' OR " +
+        "substr(model_version, 1, 20) = 'MONEYBALL D1 POISSON'" +
+        ") AND INSTR(UPPER(COALESCE(model_version, '')), 'GLOBAL_BETA') = 0 " +
+        "AND match_id IN (" + placeholders + ") " +
+        "ORDER BY created_at DESC, id DESC LIMIT " + safeLimit,
+      bindings: [ownerId, activeModelVersion, ...chunk],
     });
   }
   return queries;
