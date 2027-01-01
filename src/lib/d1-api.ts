@@ -784,12 +784,18 @@ export async function importD1TableRows(
 async function d1Request<T extends D1ApiEnvelope>(
   path: string,
   init: RequestInit = {},
+  retryAttempt = 0,
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   if (init.body != null && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  const method = String(init.method ?? "GET").toUpperCase();
+  const isReadOnlyRequest = method === "GET" || method === "HEAD";
+  const endpoint = path.split("?")[0] ?? path;
+  const maxReadRetries = isReadOnlyRequest ? 2 : 0;
+  const retryDelayMs = [250, 750] as const;
 
   let response: Response;
   try {
@@ -802,17 +808,29 @@ async function d1Request<T extends D1ApiEnvelope>(
   } catch (cause) {
     const errorName = cause instanceof Error ? cause.name : "UNKNOWN_NETWORK_ERROR";
     const errorMessage = cause instanceof Error ? cause.message.slice(0, 120) : "";
-    const endpoint = path.split("?")[0] ?? path;
+    const retryableNetworkFailure = isReadOnlyRequest &&
+      (cause instanceof TypeError || errorName === "NetworkError");
+    if (retryableNetworkFailure && retryAttempt < maxReadRetries) {
+      console.warn("[MONEYBALL D1] Retrying transient read transport failure", {
+        endpoint,
+        attempt: retryAttempt + 1,
+        maxAttempts: maxReadRetries + 1,
+      });
+      await new Promise(resolve => setTimeout(resolve, retryDelayMs[retryAttempt] ?? 750));
+      return d1Request<T>(path, init, retryAttempt + 1);
+    }
     console.error("[MONEYBALL D1] Network request failed", {
       endpoint,
       errorName,
       errorMessage,
+      attempts: retryAttempt + 1,
     });
     throw new Error(
       "Nie udało się połączyć z serwerem MONEYBALL D1 ("
       + endpoint + "; " + errorName
       + (errorMessage ? ": " + errorMessage : "")
-      + "). Sprawdź internet i spróbuj ponownie.",
+      + "; próby: " + (retryAttempt + 1)
+      + "). Sprawdź połączenie i spróbuj ponownie.",
     );
   }
 
@@ -836,6 +854,19 @@ async function d1Request<T extends D1ApiEnvelope>(
     }
   } catch {
     // The response body may be an HTML/plain-text Cloudflare or upstream error.
+  }
+
+  const retryableReadResponse = isReadOnlyRequest &&
+    (response.status === 502 || response.status === 503 || response.status === 504);
+  if (retryableReadResponse && retryAttempt < maxReadRetries) {
+    console.warn("[MONEYBALL D1] Retrying transient read response", {
+      endpoint,
+      status: response.status,
+      attempt: retryAttempt + 1,
+      maxAttempts: maxReadRetries + 1,
+    });
+    await new Promise(resolve => setTimeout(resolve, retryDelayMs[retryAttempt] ?? 750));
+    return d1Request<T>(path, init, retryAttempt + 1);
   }
 
   const safeBodyDiagnostic = (): string => {
