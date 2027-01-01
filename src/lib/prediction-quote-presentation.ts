@@ -200,7 +200,7 @@ export function buildPredictionQuotePresentation(
     ? "Do decyzji kuponowej używany jest ostatni potwierdzony kurs przedmeczowy zapisany dla dokładnego rynku i selekcji. To historyczna cena z podaną datą — bukmacher mógł ją później zmienić lub wycofać."
     : noFreshQuote
       ? waitingForOdds
-        ? "Kandydat został zachowany. Brakuje potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji. Moneyball sprawdzi zapisane obserwacje kursów; nie będzie wymagał nowego odświeżenia, jeżeli istnieje wiarygodny kurs sprzed rozpoczęcia meczu."
+        ? "Kandydat został zachowany. Brakuje potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji. Moneyball sprawdzi zapisane obserwacje kursów; nie będzie wymagał nowego odświeżenia, jeżeli istnieje wiarygodny kurs sprzed rozpoczęcia meczu. Jeśli takiej obserwacji nie ma, typ nie może wejść do kuponu."
         : "Brak potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji. Nie zapisano wiarygodnej obserwacji, którą można wykorzystać do kuponu."
       : null;
 
