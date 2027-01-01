@@ -49,7 +49,10 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
   const output = new Map<string, HistoricalPrematchQuoteRow[]>();
   const kickoffByMatchId = new Map(
     matches
-      .filter((match) => match.id && match.kickoff_at)
+      .filter((match) => {
+        const kickoffMs = Date.parse(String(match.kickoff_at ?? ""));
+        return Boolean(match.id) && Number.isFinite(kickoffMs) && kickoffMs > nowMs;
+      })
       .map((match) => [match.id, String(match.kickoff_at)] as const),
   );
   const matchIds = [...kickoffByMatchId.keys()];
