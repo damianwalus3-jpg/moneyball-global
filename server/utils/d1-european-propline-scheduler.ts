@@ -275,6 +275,7 @@ export async function runD1ScheduledEuropeanPropLineOddsStep(
 
     const capturedAt = new Date().toISOString();
     await mirrorD1MatchesToOdds(
+      db,
       oddsDb,
       selectedMatches.map(toD1OddsMirrorMatch),
       capturedAt,
