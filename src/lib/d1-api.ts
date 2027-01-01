@@ -880,7 +880,6 @@ async function d1Request<T extends D1ApiEnvelope>(
       (responseDetails ? "; " + responseDetails : "") + "].";
     throw new Error((message || known[error] || fallback) + (diagnostic ? " [" + diagnostic + "]" : "") +
       (cfRay && !requestId ? " [cf_ray=" + cfRay + "]" : ""));
-      (cfRay && !requestId ? " [cf_ray=" + cfRay + "]" : ""));
   }
 
   return payload as T;
