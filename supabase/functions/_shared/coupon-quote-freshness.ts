@@ -48,6 +48,77 @@ export function isFreshCouponQuoteForKickoff(
   return true;
 }
 
+function hasNamedBookmaker(value: unknown): boolean {
+  const name = String(value ?? "").trim();
+  return name.length > 0 && !/^(unknown|n\/a|none|null)$/i.test(name);
+}
+
+/**
+ * Accept the latest stored bookmaker observation for a future fixture without
+ * imposing an age limit. This is intentionally NOT a claim that the bookmaker
+ * still offers the price now: it proves that the exact market/selection was
+ * observed as a named, unsuspended pre-match quote before kickoff.
+ *
+ * Capture, provider-poll and last-price timestamps must all be real, non-future
+ * values and must predate the match. The market mapping and source restrictions
+ * remain identical to the fresh-price validator.
+ */
+export function isConfirmedPrematchProviderQuoteForKickoff(
+  quote: ProviderOddsQuote,
+  kickoffAt: string,
+  nowMs = Date.now(),
+): boolean {
+  const kickoffMs = Date.parse(kickoffAt);
+  const provider = String(quote.provider ?? "").trim();
+  const market = String(quote.mapped_market ?? "").trim().toUpperCase();
+  const selection = String(quote.mapped_selection ?? "").trim();
+  const timestamps = [
+    Date.parse(String(quote.captured_at ?? "")),
+    Date.parse(String(quote.provider_polled_at ?? "")),
+    Date.parse(String(quote.price_timestamp ?? "")),
+  ];
+  return Number.isFinite(kickoffMs) && kickoffMs > nowMs &&
+    Number.isFinite(Number(quote.odds)) && Number(quote.odds) > 1 &&
+    hasNamedBookmaker(quote.bookmaker) &&
+    provider.length > 0 && !/(tipsaudit|fair.?market|fair.?odds|strikerapi)/i.test(provider) &&
+    String(quote.phase ?? "").trim().toLowerCase() === "prematch" &&
+    quote.suspended === false &&
+    ["1X2", "DOUBLE_CHANCE", "GOALS"].includes(market) &&
+    selection.length > 0 &&
+    timestamps.every(timestamp =>
+      Number.isFinite(timestamp) && timestamp <= nowMs && timestamp < kickoffMs
+    );
+}
+
+/**
+ * Manual odds have no provider poll/history row. A saved manual price is
+ * accepted for EUROPA when its source URL, bookmaker and pre-match capture are
+ * valid and the capture predates kickoff. No six-hour cutoff is applied.
+ */
+export function isConfirmedPrematchManualQuoteForKickoff(
+  odds: unknown,
+  coverage: Record<string, unknown> | null | undefined,
+  kickoffAt: string,
+  nowMs = Date.now(),
+): boolean {
+  const kickoffMs = Date.parse(kickoffAt);
+  const numericOdds = Number(odds);
+  const capturedAt = Date.parse(String(coverage?.["odds_captured_at"] ?? ""));
+  const sourceUrl = String(coverage?.["odds_source_url"] ?? "").trim();
+  const suspendedValue = coverage?.["odds_suspended"];
+  const suspended = suspendedValue === true || Number(suspendedValue) === 1 ||
+    String(suspendedValue ?? "").toLowerCase() === "true";
+  return Number.isFinite(kickoffMs) && kickoffMs > nowMs &&
+    Number.isFinite(numericOdds) && numericOdds > 1 &&
+    String(coverage?.["odds_source"] ?? "").trim().toLowerCase() === "manual" &&
+    hasNamedBookmaker(coverage?.["odds_bookmaker"]) &&
+    /^https?:\/\/[^\s]+$/i.test(sourceUrl) &&
+    String(coverage?.["odds_status"] ?? "").toUpperCase() === "CONFIRMED" &&
+    String(coverage?.["odds_phase"] ?? "").trim().toLowerCase() === "prematch" &&
+    !suspended &&
+    Number.isFinite(capturedAt) && capturedAt <= nowMs && capturedAt < kickoffMs;
+}
+
 /** Manual quotes use their captured timestamp because they have no provider poll record. */
 export function isFreshManualCouponQuoteForKickoff(
   capturedAtValue: unknown,
