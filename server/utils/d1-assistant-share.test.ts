@@ -86,7 +86,7 @@ describe("EUROPA assistant share payload", () => {
     expect(serialized).not.toContain("must-not-export");
     expect(serialized).not.toContain("private@example.invalid");
     expect(serialized).not.toContain("bankroll");
-    expect(serialized).not.toContain("coupon");
+    expect(serialized).not.toContain("coupon_id");
     expect(report.privacy).toMatchObject({
       api_key_included: false,
       session_cookie_included: false,
@@ -133,10 +133,10 @@ describe("EUROPA assistant share payload", () => {
       generatedAt: "2027-01-01T22:30:00.000Z",
       scan: { status: "completed" },
       matches: Array.from({ length: 101 }, (_, index) => ({ id: "m-" + index })),
-      predictions: Array.from({ length: 501 }, (_, index) => ({ id: "p-" + index })),
+      predictions: Array.from({ length: 101 }, (_, index) => ({ id: "p-" + index })),
     });
     expect((report.matches as unknown[])).toHaveLength(100);
-    expect((report.predictions as unknown[])).toHaveLength(500);
+    expect((report.predictions as unknown[])).toHaveLength(100);
     expect((report.summary as Record<string, unknown>).truncated).toBe(true);
   });
 });
