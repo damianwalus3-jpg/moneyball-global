@@ -170,6 +170,7 @@ interface AcceptedCouponQuote {
   decidedAt: string;
   sourceQuoteId?: string | null;
   recordKind?: "BASELINE_CACHE" | "LIVE_OBSERVATION" | null;
+  observationId?: string | null;
 }
 
 export default defineHandler(async (event) => {
@@ -629,7 +630,8 @@ export default defineHandler(async (event) => {
               provider: decisionQuote.provider,
               bookmaker: decisionQuote.bookmaker,
               capturedAt: decisionQuote.capturedAt,
-              quoteId: decisionQuote.id,
+              quoteId: decisionQuote.sourceQuoteId ?? decisionQuote.id,
+              observationId: decisionQuote.recordKind ? decisionQuote.id : null,
               providerPolledAt: decisionQuote.providerPolledAt || null,
               priceTimestamp: decisionQuote.priceTimestamp || null,
               sourceUrl: null,
@@ -884,6 +886,8 @@ export default defineHandler(async (event) => {
         oddsSnapshot: outcomeOnly || !quote ? null : buildCouponLegOddsSnapshot({
           ...quote,
           sourceUrl: quote.sourceUrl,
+          observationId: quote.observationId ?? null,
+          recordKind: quote.recordKind ?? null,
           kickoffAt: String(matchById.get(prediction.match_id)?.kickoff_at ?? ""),
           scanScope: input.options.scanScope,
         }),
