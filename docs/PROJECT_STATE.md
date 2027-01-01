@@ -2588,3 +2588,15 @@ Last independently checked against production Cloudflare Worker health and GitHu
 - Regression tests cover older Bwin vs newer Unibet, failed EV on latest quote without stale fallback, incremental retry selection, and neutral timestamp ties.
 - PR #905 merged to `main` as `ca05cb0af37819f1a73b307e5c44acba5b1748e2`. PR CI run `53205804449` SUCCESS: 1,864 tests, TypeScript, build, scheduled handler check and Wrangler dry-run all passed. Post-merge CI run `53206409075` SUCCESS. Cloudflare production deploy run `53206409002` SUCCESS; deployed Worker version `d8193265-b314-450b-89be-623d713b4a79`. GLOBAL production prematch G4 audit `53206409071` SUCCESS. No D1 migrations were needed. Vercel preview was rate-limited by the free daily deployment cap, but did not affect CI or Cloudflare deployment. Final authenticated Android same-day EUROPA scan remains to verify the exact selected bookmaker/time against the user's browser-local API-Football session. Do not recalculate whole-product completion percentage from this change.
 - Detailed checkpoint: `docs/checkpoints/CP-EUROPA-LATEST-BOOKMAKER-FRESH-QUOTE-2027-01-01.md`.
+
+
+## EUROPA — secure temporary ChatGPT report share (2027-01-01)
+
+- PR #906 merged to `main` as `9088e48086bd55c2c6ce2273a697cd82c26751d3`.
+- The authenticated `/mecze` EUROPA/Today page now has **Udostępnij raport ChatGPT**. On click, `POST /api/d1/assistant-share` creates a 15-minute, read-only bearer link and the UI copies it to the clipboard (prompt fallback on clipboard failure).
+- The public read endpoint returns only the report schema `moneyball-europa-assistant-share-v1`; it reads a dedicated `assistant_share_v1:` record from existing `moneyball_import_state`. No new migration.
+- Strict allowlist exports today's EUROPA matches, model decisions, and exact bookmaker quote evidence/timestamps. API-Football key/localStorage, Moneyball session cookie, user identity/email, coupons, coupon legs, bankroll, transactions and arbitrary D1 fields are excluded. Link create rate limit 5 per owner/10 minutes; expiry 15 minutes; read-only endpoint has no access to mutation routes.
+- PR CI `53211334783`: SUCCESS; 158 test files passed; TypeScript, build, Cron handler validation and Wrangler dry-run passed. Post-merge CI `53211610161`: SUCCESS. Cloudflare deployment `53211610174`: SUCCESS; Worker version `6d2f5c14-6bf0-47ee-af83-846432f4162e`.
+- Vercel preview daily free deployment cap remains irrelevant to the Cloudflare production target.
+- Final acceptance requires the user to click the button while signed in on Android and paste the 15-minute link into this chat. External synthetic URL probing from this environment could not resolve the Workers hostname, so no successful public-link read or user-issued share is claimed. Do not request the API key or session cookie. No whole-product completion percentage is recalculated.
+- Detailed checkpoint: `docs/checkpoints/CP-EUROPA-SECURE-CHATGPT-SHARE-2027-01-01.md`.
