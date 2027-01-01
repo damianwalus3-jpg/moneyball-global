@@ -5,6 +5,7 @@ const DATABASE_VERSION = 1;
 const STORE_NAME = "pending-scans";
 const STAGING_TTL_MS = 12 * 60 * 60 * 1000;
 const PROBE_ID = "__storage_probe__";
+const inMemoryFallback = new Map<string, { saved_at: number; payload: BrowserOddsInput }>();
 
 interface StagedScanRecord {
   id: string;
@@ -89,6 +90,13 @@ export async function loadPendingBrowserApiFootballScan(
   date: string,
   scope: ApiFootballScanScope,
 ): Promise<BrowserOddsInput | null> {
+  const id = recordId(date, scope);
+  const memoryRecord = inMemoryFallback.get(id);
+  if (memoryRecord) {
+    const age = Date.now() - memoryRecord.saved_at;
+    if (age >= 0 && age <= STAGING_TTL_MS) return memoryRecord.payload;
+    inMemoryFallback.delete(id);
+  }
   const database = await openDatabase();
   try {
     return await new Promise<BrowserOddsInput | null>((resolve, reject) => {
@@ -129,17 +137,23 @@ export async function loadPendingBrowserApiFootballScan(
 export async function savePendingBrowserApiFootballScan(
   payload: BrowserOddsInput,
 ): Promise<void> {
+  const id = recordId(payload.api_football_date, payload.api_football_scan_scope);
+  const savedAt = Date.now();
+  // Keep the prepared payload in memory first. If IndexedDB runs out of space
+  // after provider fetch, the current page can still retry without new API calls.
+  inMemoryFallback.set(id, { saved_at: savedAt, payload });
   const database = await openDatabase();
   try {
     const transaction = database.transaction(STORE_NAME, "readwrite");
     transaction.objectStore(STORE_NAME).put({
-      id: recordId(payload.api_football_date, payload.api_football_scan_scope),
+      id,
       date: payload.api_football_date,
       scope: payload.api_football_scan_scope,
-      saved_at: Date.now(),
+      saved_at: savedAt,
       payload,
     } satisfies StagedScanRecord);
     await waitForTransaction(transaction);
+    inMemoryFallback.delete(id);
   } finally {
     database.close();
   }
@@ -149,11 +163,13 @@ export async function clearPendingBrowserApiFootballScan(
   date: string,
   scope: ApiFootballScanScope,
 ): Promise<void> {
+  const id = recordId(date, scope);
   const database = await openDatabase();
   try {
     const transaction = database.transaction(STORE_NAME, "readwrite");
-    transaction.objectStore(STORE_NAME).delete(recordId(date, scope));
+    transaction.objectStore(STORE_NAME).delete(id);
     await waitForTransaction(transaction);
+    inMemoryFallback.delete(id);
   } finally {
     database.close();
   }
