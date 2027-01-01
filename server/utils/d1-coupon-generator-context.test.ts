@@ -43,7 +43,7 @@ describe("bounded D1 coupon-generator context queries", () => {
     expect(query.sql).toContain("owner_id = ?");
     expect(query.sql).toContain("status IN ('pending','open','in_play')");
     expect(query.sql).toContain("created_at >= ? AND created_at < ?");
-    expect(query.sql).toContain("COUPON_TARGET_DATE_V1:2027-01-02");
+    expect(query.bindings[3]).toBe("COUPON_TARGET_DATE_V1:2027-01-02");
     expect(query.sql).toContain("LIMIT " + (D1_COUPON_GENERATOR_MAX_COUPONS + 1));
     expect(query.bindings[0]).toBe("owner-1");
     expect(query.bindings[1]).toBe("2027-01-02T00:00:00.000Z");
