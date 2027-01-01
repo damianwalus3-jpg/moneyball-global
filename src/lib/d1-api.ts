@@ -867,15 +867,19 @@ async function d1Request<T extends D1ApiEnvelope>(
       requestId ? "request_id=" + requestId : "",
     ].filter(Boolean).join(" ");
     const statusText = response.statusText ? response.statusText.slice(0, 80) : "";
-    const responseDetails = [
+    // Preserve established structured server errors; attach raw transport details
+    // only when the response has no recognized error/message to explain the 503.
+    const responseDetails = error || message || known[error] ? "" : [
       "http_status=" + response.status,
       statusText ? "status_text=" + statusText : "",
       "content_type=" + contentType,
       cfRay ? "cf_ray=" + cfRay : "",
-      !message && !known[error] ? safeBodyDiagnostic() : "",
+      safeBodyDiagnostic(),
     ].filter(Boolean).join("; ");
-    const fallback = "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ") [endpoint=" + endpoint + "; " + responseDetails + "].";
+    const fallback = "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ") [endpoint=" + endpoint +
+      (responseDetails ? "; " + responseDetails : "") + "].";
     throw new Error((message || known[error] || fallback) + (diagnostic ? " [" + diagnostic + "]" : "") +
+      (cfRay && !requestId ? " [cf_ray=" + cfRay + "]" : ""));
       (cfRay && !requestId ? " [cf_ray=" + cfRay + "]" : ""));
   }
 
