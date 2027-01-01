@@ -218,7 +218,7 @@ export default defineHandler(async (event) => {
     return jsonResponse({
       ok: true,
       day: targetDay,
-      scope,
+      scope: "europe",
       data: {
         matches: page.matches,
         predictions: page.predictions,
