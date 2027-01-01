@@ -786,6 +786,10 @@ async function d1Request<T extends D1ApiEnvelope>(
     const diagnosticStage = typeof payload["diagnostic_stage"] === "string" ? payload["diagnostic_stage"] : "";
     const diagnosticCode = typeof payload["diagnostic_code"] === "string" ? payload["diagnostic_code"] : "";
     const diagnosticHint = typeof payload["diagnostic_hint"] === "string" ? payload["diagnostic_hint"] : "";
+    const requestId = typeof payload["request_id"] === "string" ? payload["request_id"] : "";
+    const responseStatusMessage = typeof (payload as Record<string, unknown>)["statusMessage"] === "string"
+      ? String((payload as Record<string, unknown>)["statusMessage"]).slice(0, 120)
+      : "";
     if (error === "COUPON_PAGE_QUERY_FAILED" && diagnosticStage) {
       const codeSuffix = diagnosticCode ? " (" + diagnosticCode + ")" : "";
       throw new Error("Nie udało się odczytać danych zakładki Kupony. Etap diagnostyczny: " + diagnosticStage + codeSuffix + ".");
@@ -817,9 +821,11 @@ async function d1Request<T extends D1ApiEnvelope>(
       diagnosticStage ? "diagnostic_stage=" + diagnosticStage : "",
       diagnosticCode ? "diagnostic_code=" + diagnosticCode : "",
       diagnosticHint ? "diagnostic_hint=" + diagnosticHint : "",
+      requestId ? "request_id=" + requestId : "",
     ].filter(Boolean).join(" ");
     const endpoint = path.split("?")[0] ?? path;
-    const fallback = "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ") [endpoint=" + endpoint + "].";
+    const statusDetail = responseStatusMessage ? " " + responseStatusMessage : "";
+    const fallback = "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ")" + (statusDetail ? " " + responseStatusMessage : "") + " [endpoint=" + endpoint + "].";
     throw new Error((message || known[error] || fallback) + (diagnostic ? " [" + diagnostic + "]" : ""));
   }
 
