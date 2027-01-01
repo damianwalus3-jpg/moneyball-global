@@ -540,7 +540,7 @@ function isRetryableCouponPriceRejection(reason: string | null | undefined): boo
   return typeof reason === "string" && RETRYABLE_COUPON_PRICE_REJECTION_REASONS.has(reason);
 }
 
-function isCouponCandidateForFreshQuote(
+export function isCouponCandidateForFreshQuote(
   prediction: Prediction,
   match: Match | undefined,
   nowMs: number,
