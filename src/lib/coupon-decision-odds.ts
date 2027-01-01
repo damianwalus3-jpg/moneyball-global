@@ -168,10 +168,13 @@ export function selectFreshDecisionQuoteForCoupon(
       }, market, selection);
       const candidates = retryOptions
         .map((option) => toDecisionQuoteOption(option, market, selection))
-        .filter((option): option is ProviderOddsQuote & { id: string } =>
-          option !== null && isFreshDecisionQuoteForPrediction(option, prediction, nowMs, useHistoricalPrematch));
-      if (retryPrimary && isFreshDecisionQuoteForPrediction(retryPrimary, prediction, nowMs, useHistoricalPrematch) &&
-          !candidates.some((option) => option.id === retryPrimary.id)) {
+        .filter((option): option is ProviderOddsQuote & { id: string; record_kind?: "BASELINE_CACHE" | "LIVE_OBSERVATION" } =>
+          option !== null && isFreshDecisionQuoteForPrediction(
+            option, prediction, nowMs, useHistoricalPrematch && Boolean(option.record_kind),
+          ));
+      if (retryPrimary && isFreshDecisionQuoteForPrediction(
+            retryPrimary, prediction, nowMs, useHistoricalPrematch && Boolean(retryPrimary.record_kind),
+          ) && !candidates.some((option) => option.id === retryPrimary.id)) {
         candidates.push(retryPrimary);
       }
       if (candidates.length) {
