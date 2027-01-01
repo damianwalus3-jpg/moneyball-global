@@ -59,7 +59,7 @@ const completeQuotes = [
 describe("GLOBAL G3 production 1X2 market blend", () => {
   it("uses the fixed development-approved 80% weight and derives Double Chance from the blended vector", () => {
     const snapshots = buildMarketConsensusSnapshots(completeQuotes, now);
-    const result = applyGlobalG3MarketBlend(picks(), snapshots, kickoff, now);
+    const result = applyGlobalG3MarketBlend(picks(), snapshots, "fixture-1", kickoff, now);
 
     expect(GLOBAL_G3_PRODUCTION_MARKET_WEIGHT).toBe(0.8);
     expect(result.evidence.status).toBe("APPLIED");
@@ -89,7 +89,7 @@ describe("GLOBAL G3 production 1X2 market blend", () => {
 
   it("fails closed when odds pagination is incomplete", () => {
     const snapshots = buildMarketConsensusSnapshotsIfComplete(completeQuotes, false, now);
-    const result = applyGlobalG3MarketBlend(picks(), snapshots, kickoff, now);
+    const result = applyGlobalG3MarketBlend(picks(), snapshots, "fixture-1", kickoff, now);
     expect(snapshots).toEqual([]);
     expect(result.evidence.status).toBe("NOT_APPLIED");
     expect(result.evidence.reason).toBe("INCOMPLETE_OR_DUPLICATE_1X2_SNAPSHOTS");
@@ -98,7 +98,7 @@ describe("GLOBAL G3 production 1X2 market blend", () => {
 
   it("fails closed for one bookmaker, a mismatched bookmaker set or missing outcome", () => {
     const oneBook = completeQuotes.filter(row => row.bookmaker === "Bwin");
-    expect(applyGlobalG3MarketBlend(picks(), buildMarketConsensusSnapshots(oneBook, now), kickoff, now)
+    expect(applyGlobalG3MarketBlend(picks(), buildMarketConsensusSnapshots(oneBook, now), "fixture-1", kickoff, now)
       .evidence.reason).toBe("INCOMPLETE_OR_DUPLICATE_1X2_SNAPSHOTS");
 
     const mismatchedBookSet = buildMarketConsensusSnapshots(completeQuotes, now).map(snapshot =>
@@ -106,11 +106,11 @@ describe("GLOBAL G3 production 1X2 market blend", () => {
         ? { ...snapshot, bookmaker_keys: ["bwin", "ladbrokes"] }
         : snapshot
     );
-    expect(applyGlobalG3MarketBlend(picks(), mismatchedBookSet, kickoff, now)
+    expect(applyGlobalG3MarketBlend(picks(), mismatchedBookSet, "fixture-1", kickoff, now)
       .evidence.reason).toBe("BOOKMAKER_SET_MISMATCH");
 
     const missingOutcome = completeQuotes.filter(row => row.mapped_selection !== "2");
-    expect(applyGlobalG3MarketBlend(picks(), buildMarketConsensusSnapshots(missingOutcome, now), kickoff, now)
+    expect(applyGlobalG3MarketBlend(picks(), buildMarketConsensusSnapshots(missingOutcome, now), "fixture-1", kickoff, now)
       .evidence.reason).toBe("INCOMPLETE_OR_DUPLICATE_1X2_SNAPSHOTS");
   });
 
@@ -121,27 +121,27 @@ describe("GLOBAL G3 production 1X2 market blend", () => {
       provider_polled_at: "2027-01-01T02:00:00.000Z",
       price_timestamp: "2027-01-01T02:00:00.000Z",
     }));
-    expect(applyGlobalG3MarketBlend(picks(), buildMarketConsensusSnapshots(stale, now), kickoff, now)
+    expect(applyGlobalG3MarketBlend(picks(), buildMarketConsensusSnapshots(stale, now), "fixture-1", kickoff, now)
       .evidence.status).toBe("NOT_APPLIED");
 
     const afterKickoff = buildMarketConsensusSnapshots(completeQuotes, now).map(snapshot => ({
       ...snapshot,
       captured_at: "2027-01-01T12:01:00.000Z",
     }));
-    expect(applyGlobalG3MarketBlend(picks(), afterKickoff, kickoff, now)
+    expect(applyGlobalG3MarketBlend(picks(), afterKickoff, "fixture-1", kickoff, now)
       .evidence.reason).toBe("STALE_OR_UNSYNCHRONIZED_1X2_SNAPSHOTS");
 
     const unsynchronized = buildMarketConsensusSnapshots(completeQuotes, now).map((snapshot, index) => ({
       ...snapshot,
       captured_at: index === 2 ? "2027-01-01T09:30:00.000Z" : snapshot.captured_at,
     }));
-    expect(applyGlobalG3MarketBlend(picks(), unsynchronized, kickoff, now)
+    expect(applyGlobalG3MarketBlend(picks(), unsynchronized, "fixture-1", kickoff, now)
       .evidence.reason).toBe("STALE_OR_UNSYNCHRONIZED_1X2_SNAPSHOTS");
   });
 
   it("does not apply the market blend to a fixture without complete Poisson 1X2 probabilities", () => {
     const noAway = picks().filter(pick => !(pick.market === "1X2" && pick.selection === "2"));
-    const result = applyGlobalG3MarketBlend(noAway, buildMarketConsensusSnapshots(completeQuotes, now), kickoff, now);
+    const result = applyGlobalG3MarketBlend(noAway, buildMarketConsensusSnapshots(completeQuotes, now), "fixture-1", kickoff, now);
     expect(result.evidence.status).toBe("NOT_APPLIED");
     expect(result.evidence.reason).toBe("INCOMPLETE_POISSON_1X2");
     expect(result.picks).toEqual(noAway);
@@ -149,9 +149,9 @@ describe("GLOBAL G3 production 1X2 market blend", () => {
 
   it("does not apply after kickoff or with invalid timestamps", () => {
     const snapshots = buildMarketConsensusSnapshots(completeQuotes, now);
-    expect(applyGlobalG3MarketBlend(picks(), snapshots, kickoff, Date.parse(kickoff)).evidence.reason)
+    expect(applyGlobalG3MarketBlend(picks(), snapshots, "fixture-1", kickoff, Date.parse(kickoff)).evidence.reason)
       .toBe("FIXTURE_NOT_PREMATCH");
-    expect(applyGlobalG3MarketBlend(picks(), snapshots, "invalid", now).evidence.reason)
+    expect(applyGlobalG3MarketBlend(picks(), snapshots, "fixture-1", "invalid", now).evidence.reason)
       .toBe("FIXTURE_NOT_PREMATCH");
   });
 });
