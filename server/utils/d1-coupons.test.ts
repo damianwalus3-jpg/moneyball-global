@@ -20,6 +20,7 @@ const request = (
     scanScope: "europe" as string,
     targetDate: undefined as string | undefined,
     bootstrapG6: false,
+    outcomeOnly: undefined as boolean | undefined,
   },
 });
 
