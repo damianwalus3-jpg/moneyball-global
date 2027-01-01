@@ -1,0 +1,111 @@
+import { D1_QUERY_CHUNK_SIZE } from "./d1-query-chunk";
+
+export interface D1BoundedQuery {
+  sql: string;
+  bindings: Array<string | number>;
+}
+
+export const D1_COUPON_GENERATOR_MAX_MATCHES = 500;
+export const D1_COUPON_GENERATOR_MAX_COUPONS = 500;
+export const D1_COUPON_GENERATOR_MAX_LEGS = 2_000;
+export const D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE = 2_000;
+
+/**
+ * Compact generator context: today's/tomorrow's fixtures only, pending
+ * predictions attached to those fixtures, and active or target-day coupons.
+ * The full Coupons page retains its separate history endpoint.
+ */
+export function buildD1CouponGeneratorMatchesQuery(
+  ownerId: string,
+  from: string,
+  to: string,
+  targetDay: string,
+  nextDay: string,
+): D1BoundedQuery {
+  return {
+    sql:
+      "SELECT * FROM matches WHERE owner_id = ? AND " +
+      "((kickoff_at >= ? AND kickoff_at < ?) OR " +
+      "(kickoff_at IS NULL AND kickoff_date BETWEEN ? AND ?)) " +
+      "ORDER BY COALESCE(kickoff_at, kickoff_date) ASC, id ASC LIMIT " + (D1_COUPON_GENERATOR_MAX_MATCHES + 1),
+    bindings: [ownerId, from, to, targetDay, nextDay],
+  };
+}
+
+export function buildD1CouponGeneratorCouponsQuery(
+  ownerId: string,
+  from: string,
+  to: string,
+  targetDay: string,
+): D1BoundedQuery {
+  return {
+    sql:
+      "SELECT * FROM coupons WHERE owner_id = ? AND (" +
+      "status IN ('pending','open','in_play') OR " +
+      "(created_at >= ? AND created_at < ?) OR " +
+      "instr(COALESCE(notes, ''), ?) > 0" +
+      ") ORDER BY created_at DESC, id DESC LIMIT " + (D1_COUPON_GENERATOR_MAX_COUPONS + 1),
+    bindings: [
+      ownerId,
+      from,
+      to,
+      "COUPON_TARGET_DATE_V1:" + targetDay,
+    ],
+  };
+}
+
+export function buildD1CouponGeneratorPredictionQueries(
+  ownerId: string,
+  matchIds: readonly string[],
+): D1BoundedQuery[] {
+  const uniqueIds = [...new Set(matchIds.filter((id) => typeof id === "string" && id.length > 0))];
+  const queries: D1BoundedQuery[] = [];
+  for (let offset = 0; offset < uniqueIds.length; offset += D1_QUERY_CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(offset, offset + D1_QUERY_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(",");
+    queries.push({
+      sql:
+        "SELECT * FROM predictions WHERE owner_id = ? AND settlement_status = 'pending' " +
+        "AND match_id IN (" + placeholders + ") ORDER BY created_at DESC, id DESC LIMIT " + (D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE + 1),
+      bindings: [ownerId, ...chunk],
+    });
+  }
+  return queries;
+}
+
+export function buildD1CouponGeneratorLinkedPredictionQueries(
+  ownerId: string,
+  predictionIds: readonly string[],
+): D1BoundedQuery[] {
+  const uniqueIds = [...new Set(predictionIds.filter((id) => typeof id === "string" && id.length > 0))];
+  const queries: D1BoundedQuery[] = [];
+  for (let offset = 0; offset < uniqueIds.length; offset += D1_QUERY_CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(offset, offset + D1_QUERY_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(",");
+    queries.push({
+      sql:
+        "SELECT * FROM predictions WHERE owner_id = ? AND id IN (" + placeholders + ") LIMIT " + (D1_COUPON_GENERATOR_MAX_LEGS + 1),
+      bindings: [ownerId, ...chunk],
+    });
+  }
+  return queries;
+}
+
+export function buildD1CouponGeneratorLegQueries(
+  ownerId: string,
+  couponIds: readonly string[],
+): D1BoundedQuery[] {
+  const uniqueIds = [...new Set(couponIds.filter((id) => typeof id === "string" && id.length > 0))];
+  const queries: D1BoundedQuery[] = [];
+  for (let offset = 0; offset < uniqueIds.length; offset += D1_QUERY_CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(offset, offset + D1_QUERY_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(",");
+    queries.push({
+      sql:
+        "SELECT * FROM coupon_legs WHERE owner_id = ? AND coupon_id IN (" +
+        placeholders + ") ORDER BY created_at ASC, leg_number ASC LIMIT " + (D1_COUPON_GENERATOR_MAX_LEGS + 1),
+      bindings: [ownerId, ...chunk],
+    });
+  }
+  return queries;
+}
