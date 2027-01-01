@@ -128,7 +128,7 @@ export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends His
   );
   if (!Number.isFinite(probabilityPercent) || probabilityPercent <= 0 ||
       probabilityPercent > 100 || !Number.isFinite(minimumExpectedValue) ||
-      minimumExpectedValue < 0 || !Number.isFinite(minimumOdds) || minimumOdds <= 1) {
+      minimumExpectedValue < 0 || !Number.isFinite(minimumOdds) || minimumOdds < 1) {
     return null;
   }
   const aboveOddsFloor = valid.filter((row) => Number(row.odds) + Number.EPSILON >= minimumOdds);
