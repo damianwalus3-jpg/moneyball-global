@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessFreshCouponDecisionCandidate } from "./coupon-decision-odds";
+import { assessCouponDecisionCandidateForScope, assessFreshCouponDecisionCandidate } from "./coupon-decision-odds";
 
 const now = Date.parse("2026-12-22T10:00:00.000Z");
 
@@ -277,5 +277,47 @@ describe("EUROPA confirmed historical pre-match decision snapshots", () => {
     const result = assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", historicalNow, true);
     expect(result.eligible).toBe(false);
     expect(result.reason).toBe("NO_FRESH_DECISION_QUOTE");
+  });
+});
+
+
+describe("scope-aware coupon decision quote preflight", () => {
+  const historicalNow = Date.parse("2026-12-29T10:00:00.000Z");
+
+  it("uses the same confirmed historical pre-match observation in EUROPA diagnostics and selection", () => {
+    const candidate = historicalPrediction(1.60);
+    const result = assessCouponDecisionCandidateForScope(
+      candidate, 70, "MEGA", historicalNow, "europe",
+    );
+    expect(result.eligible).toBe(true);
+    expect(result.reason).toBe("ELIGIBLE");
+    expect(result.quote).toMatchObject({
+      id: "history-observation-1",
+      sourceQuoteId: "provider-source-quote-1",
+      recordKind: "LIVE_OBSERVATION",
+      odds: 1.60,
+    });
+    expect(result.ev_percent).toBeCloseTo(12, 8);
+  });
+
+  it("does not enable historical pre-match pricing for GLOBAL", () => {
+    const candidate = historicalPrediction(1.60);
+    const result = assessCouponDecisionCandidateForScope(
+      candidate, 70, "MEGA", historicalNow, "global",
+    );
+    expect(result.eligible).toBe(false);
+    expect(result.reason).toBe("NO_FRESH_DECISION_QUOTE");
+    expect(result.quote).toBeNull();
+  });
+
+  it("keeps the MAIN 1.40 floor and +3% EV gate for an old EUROPA price", () => {
+    const belowFloor = assessCouponDecisionCandidateForScope(
+      historicalPrediction(1.39), 80, "MAIN", historicalNow, "europe",
+    );
+    expect(belowFloor.reason).toBe("MAIN_ODDS_BELOW_MINIMUM");
+    const belowEv = assessCouponDecisionCandidateForScope(
+      historicalPrediction(1.40), 70, "MAIN", historicalNow, "europe",
+    );
+    expect(belowEv.reason).toBe("EXPECTED_VALUE_TOO_LOW");
   });
 });
