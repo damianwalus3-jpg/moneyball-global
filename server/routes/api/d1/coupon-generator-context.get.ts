@@ -195,9 +195,11 @@ export default defineHandler(async (event) => {
       }
     }
 
-    // Read the complete prediction rows for target fixtures so coupon market benchmarks
-    // and ranking see the exact same inputs as the former full page endpoint.
-    // Candidate/status gates still run unchanged in the browser generator.
+    // The full page sent every model version to the browser. The browser then
+    // retained only ACTIVE_MODEL_VERSION, MANUAL* and MONEYBALL D1 POISSON*
+    // (excluding GLOBAL_BETA) for EUROPA. Apply that exact model-version gate
+    // in SQL to avoid reading irrelevant legacy predictions, while preserving
+    // every settlement status needed by market benchmark construction.
     const [mainPredictions, shardAPredictions, shardBPredictions] = await Promise.all([
       readPredictions(db, user.id, matchIds, "load_match_predictions_main", setStage),
       readPredictions(predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage),
