@@ -1520,20 +1520,43 @@ export default defineHandler(async(event)=>{
     }
     logScanStage("PERSIST_API_FOOTBALL_FORECASTS");
     await runD1StatementBatches(db,providerForecastStatements,{batchSize:40,pauseMs:75});
+    const clientHistoryStats=browserMode&&scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object"
+      ?scanInput.api_football_history_stats as Record<string,unknown>
+      :{};
     const browserHistoryLookupRequested=Array.isArray(scanInput.api_football_history)||
-      Boolean(scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object");
-    logScanStage("PERSIST_GLOBAL_OR_EUROPE_HISTORY");
+      Object.keys(clientHistoryStats).length>0;
+    const browserHistoryAlreadyImported=clientHistoryStats["server_imported_history"]===true;
+    logScanStage("PERSIST_GLOBAL_OR_EUROPE_HISTORY",{
+      browser_history_already_imported:browserHistoryAlreadyImported,
+      raw_rows:Array.isArray(scanInput.api_football_history)?scanInput.api_football_history.length:0,
+    });
     console.log("[d1-scan-history-payload]",{
-      scan_id:scanId,scope:scanScope,raw_rows:Array.isArray(scanInput.api_football_history)?scanInput.api_football_history.length:0,
+      scan_id:scanId,scope:scanScope,
+      raw_rows:Array.isArray(scanInput.api_football_history)?scanInput.api_football_history.length:0,
       history_lookup_requested:browserHistoryLookupRequested,
+      history_already_imported:browserHistoryAlreadyImported,
     });
     const historySyncBase=browserMode&&browserHistoryLookupRequested
-      ? await syncApiFootballHistory(db,user.id,scanInput.api_football_history,scanScope,(stage)=>{logScanStage(stage==="MATCHES"?"PERSIST_GLOBAL_OR_EUROPE_HISTORY_MATCHES":"PERSIST_GLOBAL_OR_EUROPE_HISTORY_RESULTS");})
+      ? browserHistoryAlreadyImported
+        ? {
+          teams_requested:Math.max(0,Number(clientHistoryStats["teams_requested"]??0)||0),
+          fixtures_received:Math.max(0,Number(clientHistoryStats["server_imported_fixtures_received"]??0)||0),
+          results_saved:Math.max(0,Number(clientHistoryStats["server_imported_results_saved"]??0)||0),
+          fixtures_skipped:Math.max(0,Number(clientHistoryStats["server_imported_fixtures_skipped"]??0)||0),
+          persistence_warnings:Array.isArray(clientHistoryStats["server_imported_persistence_warnings"])
+            ?clientHistoryStats["server_imported_persistence_warnings"].filter(item=>Boolean(item)&&typeof item==="object"&&!Array.isArray(item)).slice(0,50)
+            :[],
+          skipped_reason:Number(clientHistoryStats["server_imported_fixtures_skipped"]??0)>0
+            ?"D1_HISTORY_PARTIAL_FOREIGN_KEY_ROWS":null,
+        }
+        : await syncApiFootballHistory(
+          db,user.id,scanInput.api_football_history,scanScope,
+          (stage)=>logScanStage(stage==="MATCHES"?"PERSIST_GLOBAL_OR_EUROPE_HISTORY_MATCHES":"PERSIST_GLOBAL_OR_EUROPE_HISTORY_RESULTS"),
+        )
       : {
         teams_requested:0,fixtures_received:0,results_saved:0,fixtures_skipped:0,
         persistence_warnings:[],skipped_reason:"PERSISTENT_D1_HISTORY",
       };
-    const clientHistoryStats=browserMode&&scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object" ? scanInput.api_football_history_stats as Record<string,unknown> : {};
     const historyRequested=Math.max(0,Number(clientHistoryStats["teams_requested"]??historySyncBase.teams_requested)||0);
     const historyCached=Math.max(0,Number(clientHistoryStats["cached_teams"]??0)||0);
     const historyPending=Math.max(0,Number(clientHistoryStats["teams_pending"]??0)||0);
