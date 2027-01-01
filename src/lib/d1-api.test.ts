@@ -264,20 +264,19 @@ describe("D1 read client", () => {
     expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe("POST");
   });
 
-  it("retries transient 503 responses only for read-only D1 requests", async () => {
-    const data = { matches: [], predictions: [], coupons: [], legs: [], results: [] };
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({
-        ok: false, error: "COUPON_PAGE_QUERY_FAILED", diagnostic_stage: "load_coupons",
-        diagnostic_code: "D1_OVERLOADED",
-      }), { status: 503, headers: { "Content-Type": "application/json" } }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, day: "2027-01-01", data }), {
-        status: 200, headers: { "Content-Type": "application/json" },
-      }));
+  it("preserves structured D1 503 diagnostics without replaying the complete overloaded endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: false,
+      error: "COUPON_PAGE_QUERY_FAILED",
+      diagnostic_stage: "load_coupons",
+      diagnostic_code: "D1_OVERLOADED",
+    }), { status: 503, headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(fetchD1CouponPageData()).resolves.toEqual(data);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await expect(fetchD1CouponPageData()).rejects.toThrow(
+      "Etap diagnostyczny: load_coupons (D1_OVERLOADED)",
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it("clears only the authenticated owner's JACKPOT history and uses the dedicated endpoint", async () => {
