@@ -807,7 +807,9 @@ function Mecze(){
   queryKey:["d1-coupon-market-calibration",scanScope],
   queryFn:()=>fetchD1CouponMarketCalibrationProfiles(scanScope),
   enabled:Boolean(query.data?.predictions?.length),
-  staleTime:5*60_000,
+  // Calibration changes only when verified matches settle. Cache the read-only
+  // page profile for fifteen minutes; generation reloads the authoritative profile.
+  staleTime:15*60_000,
   refetchOnWindowFocus:true,
  });
  const latestScanQuery=useQuery({...d1LatestScanRunQuery(selectedScanDate,providerOddsScope),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:5*60_000});
