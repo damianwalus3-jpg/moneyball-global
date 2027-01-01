@@ -273,6 +273,32 @@ export interface D1GlobalG3Metrics {
   top_label_ece: number | null;
 }
 
+export interface D1GlobalG3ProductionMarketBlendReport {
+  status: "PASS" | "BLOCKED_DEVELOPMENT_WEIGHT_MISMATCH" | "BLOCKED_INSUFFICIENT_MARKET_SAMPLE" | "BLOCKED_MODEL_OR_MARKET_METRICS";
+  production_market_weight: number;
+  development_selected_market_weight: number | null;
+  development_quote_sample: number;
+  development: D1GlobalG3Metrics;
+  validation: D1GlobalG3Metrics;
+  validation_baseline: D1GlobalG3Metrics;
+  validation_market: D1GlobalG3Metrics;
+  untouched_holdout: D1GlobalG3Metrics;
+  untouched_holdout_baseline: D1GlobalG3Metrics;
+  untouched_holdout_market: D1GlobalG3Metrics;
+  validation_passes_baseline: boolean;
+  validation_passes_market: boolean;
+  holdout_passes_baseline: boolean;
+  holdout_passes_market: boolean;
+  validation_sample_sufficient: boolean;
+  holdout_sample_sufficient: boolean;
+  development_weight_matches_live_config: boolean;
+  development_used_for_weight_selection: true;
+  validation_used_for_selection: false;
+  untouched_holdout_used_for_selection: false;
+  applied_to_live_scan: true;
+  model_version: "GLOBAL_BETA_G3_MARKET_80";
+}
+
 export interface D1GlobalG3Report {
   gate: "PASS" | "BLOCKED_INSUFFICIENT_OWNER_HISTORY" | "BLOCKED_MODEL_OR_SAMPLE" | "BLOCKED_MARKET_COMPARISON_UNAVAILABLE";
   owner_verified_history_fixtures: number;
@@ -314,6 +340,7 @@ export interface D1GlobalG3Report {
     validation_used_for_selection: false;
     applied_to_live_scan: false;
   };
+  production_market_blend: D1GlobalG3ProductionMarketBlendReport;
   validation: { targets: number; evaluated: number; model: D1GlobalG3Metrics; baseline: D1GlobalG3Metrics };
   untouched_holdout: { targets: number; evaluated: number; model: D1GlobalG3Metrics; baseline: D1GlobalG3Metrics };
   market_implied_comparison: {
