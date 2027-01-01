@@ -50,14 +50,13 @@ describe("bounded D1 coupon-generator context queries", () => {
     expect(query.bindings[2]).toBe("2027-01-03T00:00:00.000Z");
   });
 
-  it("reads only pending predictions for the requested owner and fixture IDs", () => {
+  it("reads all predictions only for the requested owner and fixture IDs", () => {
     const queries = buildD1CouponGeneratorPredictionQueries(
       "owner-1",
       ["match-1", "match-2", "match-1"],
     );
     expect(queries).toHaveLength(1);
     expect(queries[0]?.sql).toContain("owner_id = ?");
-    expect(queries[0]?.sql).toContain("settlement_status = 'pending'");
     expect(queries[0]?.sql).toContain("match_id IN (?,?)");
     expect(queries[0]?.sql).toContain("LIMIT " + (D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE + 1));
     expect(queries[0]?.bindings).toEqual(["owner-1", "match-1", "match-2"]);
