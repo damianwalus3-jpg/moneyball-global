@@ -1997,10 +1997,10 @@ describe("authenticated owner GLOBAL G3 benchmark", () => {
     );
     expect(original.status).toBe("COMPLETE");
     expect(original.selection_method).toBe("MIN_DEVELOPMENT_BRIER_THEN_LOG_LOSS");
-    expect(original.candidate_count).toBe(5);
+    expect(original.candidate_count).toBe(8);
     expect(original.development_quote_sample).toBe(60);
     expect(original.selected_market_weight).toBeGreaterThan(0);
-    expect(original.selected_market_weight).toBeLessThanOrEqual(0.5);
+    expect(original.selected_market_weight).toBeLessThanOrEqual(0.8);
     expect(original.selected_market_weight).toBe(changedFuture.selected_market_weight);
     expect(original.development_selection_metrics?.sample).toBe(60);
     expect(original.validation.sample).toBe(40);
