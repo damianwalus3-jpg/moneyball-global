@@ -11,6 +11,7 @@ import {
   shouldRequestGlobalTeamHistory,
   getGlobalTeamHistoryRequestIntervalMs,
   getApiFootballRequestIntervalMs,
+  hasEuropeanHistoryEnrichmentTimeBudget,
   isGlobalHistoryTargetFixture,
   isEligibleGlobalTeamHistoryTimestamp,
   clearBrowserApiFootballKey,
@@ -568,12 +569,20 @@ describe("browser-direct API-Football full daily scan transport", () => {
     expect(getGlobalTeamHistoryRequestIntervalMs(null)).toBe(7_500);
   });
 
-  it("allocates Pro quota to team history while reserving capacity for odds pages", () => {
-    expect(calculateTeamHistoryRequestBudget(300, 500)).toBe(200);
+  it("allocates a bounded EUROPA history batch while reserving capacity for odds pages", () => {
+    expect(calculateTeamHistoryRequestBudget(300, 500)).toBe(60);
     expect(calculateTeamHistoryRequestBudget(7, 20)).toBe(4);
     expect(calculateTeamHistoryRequestBudget(1, 20)).toBe(0);
-    expect(calculateTeamHistoryRequestBudget(7_500, 500)).toBe(200);
+    expect(calculateTeamHistoryRequestBudget(7_500, 500)).toBe(60);
     expect(calculateTeamHistoryRequestBudget(300, 12)).toBe(12);
+  });
+
+  it("ends the optional EUROPA history batch at its 45-second time budget", () => {
+    const startedAt = 1_000_000;
+    expect(hasEuropeanHistoryEnrichmentTimeBudget(startedAt, startedAt + 44_999)).toBe(true);
+    expect(hasEuropeanHistoryEnrichmentTimeBudget(startedAt, startedAt + 45_000)).toBe(false);
+    expect(hasEuropeanHistoryEnrichmentTimeBudget(startedAt, startedAt - 1)).toBe(false);
+    expect(hasEuropeanHistoryEnrichmentTimeBudget(Number.NaN, startedAt)).toBe(false);
   });
 
   beforeEach(() => window.localStorage.clear());
