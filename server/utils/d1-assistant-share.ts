@@ -1,4 +1,4 @@
-export interface AssistantShareScanRow {
+export interface AssistantShareScanRow extends Record<string, unknown> {
   id?: unknown;
   source?: unknown;
   scan_date?: unknown;
