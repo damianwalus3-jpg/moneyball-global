@@ -106,3 +106,47 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
   }
   return output;
 }
+
+
+/**
+ * Select from each bookmaker's latest confirmed pre-match observation for the
+ * exact market/selection. EV and MAIN odds floors are unchanged. Recency wins
+ * between quotes that clear the financial gates; if none clear, return the
+ * newest valid observation so the caller can report the EV/odds rejection
+ * without losing the underlying model candidate.
+ */
+export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends HistoricalPrematchQuoteRow>(
+  rows: readonly T[],
+  probabilityPercent: number,
+  kickoffAt: string,
+  minimumExpectedValue = 0.03,
+  minimumOdds = 1,
+  nowMs = Date.now(),
+): T | null {
+  const valid = rows.filter((row) =>
+    isConfirmedPrematchProviderQuoteForKickoff(row, kickoffAt, nowMs),
+  );
+  if (!Number.isFinite(probabilityPercent) || probabilityPercent <= 0 ||
+      probabilityPercent > 100 || !Number.isFinite(minimumExpectedValue) ||
+      minimumExpectedValue < 0 || !Number.isFinite(minimumOdds) || minimumOdds <= 1) {
+    return null;
+  }
+  const aboveOddsFloor = valid.filter((row) => Number(row.odds) + Number.EPSILON >= minimumOdds);
+  const aboveEvFloor = aboveOddsFloor.filter((row) =>
+    (probabilityPercent / 100) * Number(row.odds) - 1 + Number.EPSILON >= minimumExpectedValue,
+  );
+  const pool = aboveEvFloor.length
+    ? aboveEvFloor
+    : aboveOddsFloor.length
+      ? aboveOddsFloor
+      : valid;
+  pool.sort((left, right) => {
+    const leftCaptured = Date.parse(String(left.captured_at ?? ""));
+    const rightCaptured = Date.parse(String(right.captured_at ?? ""));
+    const leftTime = Number.isFinite(leftCaptured) ? leftCaptured : 0;
+    const rightTime = Number.isFinite(rightCaptured) ? rightCaptured : 0;
+    return rightTime - leftTime || compareProviderQuotes(left, right) ||
+      String(left.id).localeCompare(String(right.id));
+  });
+  return pool[0] ?? null;
+}
