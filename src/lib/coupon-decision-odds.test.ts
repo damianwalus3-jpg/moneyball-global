@@ -214,7 +214,7 @@ describe("calibrated coupon EV preflight", () => {
 describe("EUROPA confirmed historical pre-match decision snapshots", () => {
   const historicalNow = Date.parse("2026-12-29T10:00:00.000Z");
 
-  function historicalPrediction(odds: number) {
+  function scopeHistoricalPrediction(odds: number) {
     const historical = {
       ...quote("history-observation-1", odds),
       source_quote_id: "provider-source-quote-1",
@@ -238,7 +238,7 @@ describe("EUROPA confirmed historical pre-match decision snapshots", () => {
   }
 
   it("accepts a saved pre-match quote older than six hours when EUROPA historical mode is enabled", () => {
-    const candidate = historicalPrediction(1.60);
+    const candidate = scopeHistoricalPrediction(1.60);
     const result = assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", historicalNow, true);
     expect(result.eligible).toBe(true);
     expect(result.reason).toBe("ELIGIBLE");
@@ -252,27 +252,27 @@ describe("EUROPA confirmed historical pre-match decision snapshots", () => {
   });
 
   it("does not enable historical quotes by default or for the unchanged fresh-only caller", () => {
-    const candidate = historicalPrediction(1.60);
+    const candidate = scopeHistoricalPrediction(1.60);
     expect(assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", historicalNow).reason)
       .toBe("NO_FRESH_DECISION_QUOTE");
   });
 
   it("keeps the existing MAIN minimum odds and EV thresholds on an old price", () => {
     const belowOddsFloor = assessFreshCouponDecisionCandidate(
-      historicalPrediction(1.39), 80, "MAIN", historicalNow, true,
+      scopeHistoricalPrediction(1.39), 80, "MAIN", historicalNow, true,
     );
     expect(belowOddsFloor.eligible).toBe(false);
     expect(belowOddsFloor.reason).toBe("MAIN_ODDS_BELOW_MINIMUM");
 
     const belowEv = assessFreshCouponDecisionCandidate(
-      historicalPrediction(1.40), 70, "MAIN", historicalNow, true,
+      scopeHistoricalPrediction(1.40), 70, "MAIN", historicalNow, true,
     );
     expect(belowEv.eligible).toBe(false);
     expect(belowEv.reason).toBe("EXPECTED_VALUE_TOO_LOW");
   });
 
   it("keeps GLOBAL locked snapshots on their separate existing path", () => {
-    const candidate = historicalPrediction(1.60);
+    const candidate = scopeHistoricalPrediction(1.60);
     Object.assign(candidate.data_coverage, { global_analysis_only: true });
     const result = assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", historicalNow, true);
     expect(result.eligible).toBe(false);
@@ -281,11 +281,34 @@ describe("EUROPA confirmed historical pre-match decision snapshots", () => {
 });
 
 
+function scopeHistoricalPrediction(odds: number) {
+  const historical = {
+    ...quote("history-observation-1", odds),
+    source_quote_id: "provider-source-quote-1",
+    record_kind: "LIVE_OBSERVATION" as const,
+    captured_at: "2026-12-29T03:55:00.000Z",
+    provider_polled_at: "2026-12-29T03:54:00.000Z",
+    price_timestamp: "2026-12-29T03:53:00.000Z",
+  };
+  const candidate = prediction(odds, [historical]);
+  Object.assign(candidate.data_coverage, {
+    decision_quote_status: "CONFIRMED_PREMATCH",
+    decision_quote_record_kind: "LIVE_OBSERVATION",
+    decision_quote_source_quote_id: "provider-source-quote-1",
+    decision_quote_id: "history-observation-1",
+    decision_quote_captured_at: historical.captured_at,
+    decision_quote_provider_polled_at: historical.provider_polled_at,
+    decision_quote_price_timestamp: historical.price_timestamp,
+    decision_quote_decided_at: "2026-12-29T03:56:00.000Z",
+  });
+  return { ...candidate, kickoff_at: "2026-12-29T12:00:00.000Z" };
+}
+
 describe("scope-aware coupon decision quote preflight", () => {
   const historicalNow = Date.parse("2026-12-29T10:00:00.000Z");
 
   it("uses the same confirmed historical pre-match observation in EUROPA diagnostics and selection", () => {
-    const candidate = historicalPrediction(1.60);
+    const candidate = scopeHistoricalPrediction(1.60);
     const result = assessCouponDecisionCandidateForScope(
       candidate, 70, "MEGA", historicalNow, "europe",
     );
@@ -301,7 +324,7 @@ describe("scope-aware coupon decision quote preflight", () => {
   });
 
   it("does not enable historical pre-match pricing for GLOBAL", () => {
-    const candidate = historicalPrediction(1.60);
+    const candidate = scopeHistoricalPrediction(1.60);
     const result = assessCouponDecisionCandidateForScope(
       candidate, 70, "MEGA", historicalNow, "global",
     );
@@ -312,11 +335,11 @@ describe("scope-aware coupon decision quote preflight", () => {
 
   it("keeps the MAIN 1.40 floor and +3% EV gate for an old EUROPA price", () => {
     const belowFloor = assessCouponDecisionCandidateForScope(
-      historicalPrediction(1.39), 80, "MAIN", historicalNow, "europe",
+      scopeHistoricalPrediction(1.39), 80, "MAIN", historicalNow, "europe",
     );
     expect(belowFloor.reason).toBe("MAIN_ODDS_BELOW_MINIMUM");
     const belowEv = assessCouponDecisionCandidateForScope(
-      historicalPrediction(1.40), 70, "MAIN", historicalNow, "europe",
+      scopeHistoricalPrediction(1.40), 70, "MAIN", historicalNow, "europe",
     );
     expect(belowEv.reason).toBe("EXPECTED_VALUE_TOO_LOW");
   });
