@@ -128,6 +128,28 @@ function Kupony() {
   const results = query.data?.results ?? [];
   const proposals = query.data?.proposals ?? [];
   const proposalLegs = query.data?.proposal_legs ?? [];
+  const outcomeOnlyCoupons = allCoupons.filter((coupon) =>
+    String(coupon.source_class ?? "").trim().toUpperCase() === "PAPER" &&
+    String(coupon.notes ?? "").includes("EUROPA_OUTCOME_ONLY_V1"),
+  );
+  const outcomeOnlyCouponIds = new Set(outcomeOnlyCoupons.map((coupon) => coupon.id));
+  const outcomeOnlyWins = outcomeOnlyCoupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "won").length;
+  const outcomeOnlyLosses = outcomeOnlyCoupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "lost").length;
+  const outcomeOnlyPending = outcomeOnlyCoupons.filter((coupon) => isActiveCouponStatus(coupon.status)).length;
+  const outcomeOnlySettled = outcomeOnlyWins + outcomeOnlyLosses;
+  const outcomeOnlyWinRate = outcomeOnlySettled > 0 ? outcomeOnlyWins / outcomeOnlySettled * 100 : null;
+  const outcomeOnlyLegs = legs.filter((leg) => outcomeOnlyCouponIds.has(leg.coupon_id));
+  const outcomeOnlyLegWins = outcomeOnlyLegs.filter((leg) => normalizeCouponStatus(leg.status) === "won").length;
+  const outcomeOnlyLegLosses = outcomeOnlyLegs.filter((leg) => normalizeCouponStatus(leg.status) === "lost").length;
+  const outcomeOnlyLegSettled = outcomeOnlyLegWins + outcomeOnlyLegLosses;
+  const outcomeOnlyLegHitRate = outcomeOnlyLegSettled > 0 ? outcomeOnlyLegWins / outcomeOnlyLegSettled * 100 : null;
+  const outcomeOnlyByType = (["MAIN", "MEGA"] as const).map((type) => {
+    const rows = outcomeOnlyCoupons.filter((coupon) => String(coupon.coupon_type).toUpperCase() === type);
+    const wins = rows.filter((coupon) => normalizeCouponStatus(coupon.status) === "won").length;
+    const losses = rows.filter((coupon) => normalizeCouponStatus(coupon.status) === "lost").length;
+    const settled = wins + losses;
+    return { type, total: rows.length, wins, losses, winRate: settled > 0 ? wins / settled * 100 : null };
+  });
 
   const cleanCoupons = allCoupons.filter(isCouponInCleanHistory)
     .filter((coupon) => !isHiddenCancelledEuropeanAutomaticCoupon(coupon));
