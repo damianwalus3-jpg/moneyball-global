@@ -1,4 +1,5 @@
 import {
+  compareProviderQuotes,
   isFreshConfirmedProviderQuote,
   type ProviderOddsQuote,
 } from "./provider-odds-validation";
@@ -91,6 +92,48 @@ export function isConfirmedPrematchProviderQuoteForKickoff(
 }
 
 /**
+/**
+ * Select from the last confirmed pre-match observation per bookmaker for this
+ * exact fixture. No age cutoff is applied; every observation must still predate
+ * kickoff and have valid, non-future timestamps. Existing probability, EV and
+ * market-specific minimum-odds rules remain unchanged.
+ */
+export function selectConfirmedPrematchProviderQuoteForExpectedValue<T extends ProviderOddsQuote>(
+  rows: readonly T[],
+  probabilityPercent: number,
+  kickoffAt: string,
+  minimumExpectedValue = 0.03,
+  minimumOdds = 1,
+  nowMs = Date.now(),
+): T | null {
+  if (!Number.isFinite(probabilityPercent) || probabilityPercent <= 0 ||
+      probabilityPercent > 100 || !Number.isFinite(minimumExpectedValue) ||
+      minimumExpectedValue < 0 || !Number.isFinite(minimumOdds) || minimumOdds <= 1) return null;
+  const valid = rows.filter((quote) =>
+    isConfirmedPrematchProviderQuoteForKickoff(quote, kickoffAt, nowMs),
+  );
+  const aboveOddsFloor = valid.filter((quote) => Number(quote.odds) + Number.EPSILON >= minimumOdds);
+  const aboveEvFloor = aboveOddsFloor.filter((quote) =>
+    (probabilityPercent / 100) * Number(quote.odds) - 1 + Number.EPSILON >= minimumExpectedValue,
+  );
+  // Prefer an observation whose saved price clears the unchanged financial
+  // gates. When none does, retain the newest valid price for explicit rejection
+  // diagnostics rather than pretending the market has no odds at all.
+  const pool = aboveEvFloor.length
+    ? aboveEvFloor
+    : aboveOddsFloor.length
+      ? aboveOddsFloor
+      : valid;
+  pool.sort((left, right) => {
+    const leftAt = Date.parse(String(left.captured_at ?? ""));
+    const rightAt = Date.parse(String(right.captured_at ?? ""));
+    const leftMs = Number.isFinite(leftAt) ? leftAt : 0;
+    const rightMs = Number.isFinite(rightAt) ? rightAt : 0;
+    return rightMs - leftMs || compareProviderQuotes(left, right);
+  });
+  return pool[0] ?? null;
+}
+
  * Manual odds have no provider poll/history row. A saved manual price is
  * accepted for EUROPA when its source URL, bookmaker and pre-match capture are
  * valid and the capture predates kickoff. No six-hour cutoff is applied.
