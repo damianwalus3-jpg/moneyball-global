@@ -149,6 +149,29 @@ describe("OddsPapi historical G3 1X2", () => {
     expect(selected).toEqual(market);
   });
 
+  it("ignores a same-name market whose marketType is not 1x2", () => {
+    const selected = selectOddsPapiFullTime1X2Market([
+      {
+        marketId: 101, marketName: "Full Time Result", marketType: "1x2",
+        period: "fulltime", handicap: 0, playerProp: false, sportId: 10,
+        outcomes: [
+          { outcomeId: 101, outcomeName: "1" },
+          { outcomeId: 102, outcomeName: "X" },
+          { outcomeId: 103, outcomeName: "2" },
+        ],
+      },
+      {
+        marketId: 999, marketName: "Match Winner", marketType: "moneyline",
+        period: "fulltime", handicap: 0, playerProp: false, sportId: 10,
+        outcomes: [
+          { outcomeId: 991, outcomeName: "Home" },
+          { outcomeId: 992, outcomeName: "Away" },
+        ],
+      },
+    ]);
+    expect(selected).toEqual(market);
+  });
+
   it("rejects a catalogue without a complete and unique 1/X/2 market", () => {
     expect(selectOddsPapiFullTime1X2Market([
       { marketId: 101, marketName: "Full Time Result", marketType: "1x2", period: "fulltime",
