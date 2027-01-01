@@ -41,10 +41,15 @@ The first quote audit lock remains immutable for traceability. The separate EURO
 
 GLOBAL G3/G4 and its separate locked-snapshot policy are not intentionally changed. MAIN 1.40, normal EV +3%, TADZIA/JACKPOT +5%, probability thresholds and PAPER/virtual coupon accounting are unchanged.
 
-## Verification still required
+## Verified delivery
 
-- Run repository CI and inspect test, TypeScript, build and Worker checks on this branch.
-- If CI passes, merge through PR and verify post-merge CI plus Cloudflare deployment.
-- The authenticated same-day EUROPA scan from the user's Android session still needs a live check, because its browser-local API-Football key/session is not available to the CI runner.
-- Do not claim production activation based only on PR preview or public health status; verify the active production Worker version/SHA.
+- PR #905: https://github.com/damianwalus3-jpg/moneyball-global/pull/905 — merged to `main`.
+- Merge commit: `ca05cb0af37819f1a73b307e5c44acba5b1748e2`.
+- PR CI run `53206088449`: SUCCESS; 1,864 tests passed, TypeScript, build, Cron handler validation and Wrangler Worker dry-run all passed.
+- Post-merge Moneyball CI run `53206409075`: SUCCESS.
+- Production Cloudflare deploy run `53206409002`: SUCCESS. Deployment log confirms Worker `moneyball-global` deployed at `https://moneyball-global.damianwalus3.workers.dev`, production version `d8193265-b314-450b-89be-623d713b4a79`.
+- Production D1 migrations were correctly skipped because this code-only change adds no migrations.
+- GLOBAL production prematch G4 audit run `53206409071`: SUCCESS.
+- Vercel preview is rate-limited by its free daily deployment cap (>100 deployments); this did not block the Moneyball CI or Cloudflare production deployment.
+- The authenticated same-day EUROPA scan from the user's Android session remains the final user-context acceptance check, because the browser-local API-Football key/session is not available to CI. Confirm the selected bookmaker and timestamp in the live scan before treating the full user-facing acceptance as complete.
 - No whole-product completion percentage is recalculated by this quote-selection fix.
