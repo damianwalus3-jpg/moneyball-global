@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
-import sys
 import tempfile
 import unittest
 import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import query_global_g3_scheduler_logs as diagnostic
+MODULE_PATH = Path(__file__).with_name("query-global-g3-scheduler-logs.py")
+SPEC = importlib.util.spec_from_file_location("query_global_g3_scheduler_logs", MODULE_PATH)
+if SPEC is None or SPEC.loader is None:
+    raise RuntimeError("Unable to load G3 diagnostic module for testing.")
+diagnostic = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(diagnostic)
 
 
 class G3ObservabilityPermissionTests(unittest.TestCase):
