@@ -942,6 +942,9 @@ export default defineHandler(async (event) => {
         price_timestamp: oddsSnapshot!.odds_price_timestamp,
         source_url: oddsSnapshot!.odds_source_url,
         decision_quote_id: oddsSnapshot!.odds_quote_id,
+        source_quote_id: oddsSnapshot!.odds_quote_id,
+        observation_id: oddsSnapshot!.odds_observation_id,
+        record_kind: oddsSnapshot!.odds_record_kind,
         decision_at: quote!.decidedAt,
         quote_policy: oddsSnapshot!.odds_snapshot_policy,
       }));
@@ -959,7 +962,7 @@ export default defineHandler(async (event) => {
           ? "EUROPA_OUTCOME_ONLY_V1: kupon statystyczny oparty na prognozach po kalibracji; bez kursu, EV, stawki, potencjalnej wypłaty i wpisu portfela."
           : input.options.scanScope === "global"
             ? "GLOBAL_PRICE_LOCK_V1: first confirmed pre-match odds snapshot is immutable after capture; later scans do not reprice saved predictions or coupon legs."
-            : "EUROPA_PRICE_SNAPSHOT_V1: the saved coupon leg uses the exact bookmaker price selected by its scan.",
+            : "EUROPA_PRICE_SNAPSHOT_V2: the saved coupon leg uses the last confirmed pre-match bookmaker observation found by its scan; the saved price is immutable and is not guaranteed to remain available at the bookmaker.",
         input.options.bootstrapG6 === true ? "GLOBAL_G6_BOOTSTRAP_V1: one-off, single-leg virtual MAIN coupon created only after G3 PASS and live G4 PASS; ordinary GLOBAL generation remains closed until G6 PASS." : "",
         input.options.notes?.trim() ?? "",
         "COUPON_TARGET_DATE_V1:" + targetDateKey,
