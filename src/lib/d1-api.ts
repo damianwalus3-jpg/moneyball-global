@@ -2013,12 +2013,23 @@ export async function runD1DailyScan(
  if(targetDate!==today&&!tomorrowAnalysisOnly)throw new Error("Można analizować tylko dzisiejsze lub jutrzejsze mecze.");
  if(scanScope==="global"&&targetDate!==today)throw new Error("Tryb GLOBAL obsługuje wyłącznie dzisiejsze mecze.");
  const providerScope:ApiFootballScanScope=scanScope==="global"?"global":tomorrowAnalysisOnly?"europe_tomorrow":"europe";
- const cooldown=await fetchD1ApiFootballCooldown();
  const localApiKey=readBrowserApiFootballKey();
  // A local browser key can use the phone's own network when Worker egress is
  // rate-limited. Otherwise, GLOBAL prefers the already-configured server key
  // (never sent to the browser) before using the independent PropLine fallback.
  const globalBrowserTransport=scanScope==="global"&&!forceIndependentGlobal&&Boolean(localApiKey);
+ // Read the on-device recovery copy before asking the Worker for its cooldown
+ // state. If the Worker is temporarily unable to answer, this still guarantees
+ // that the payload remains available and no API-Football request is repeated.
+ let stagedPayload:BrowserOddsInput|null=null;
+ if(scanScope==="europe"||globalBrowserTransport){
+  try{
+   stagedPayload=await loadPendingBrowserApiFootballScan(targetDate,providerScope);
+  }catch(error){
+   throw new Error("Nie mogę bezpiecznie odczytać lokalnej kopii skanu. Nie pobieram ponownie API-Football. "+(error instanceof Error?error.message:"Błąd pamięci wznowienia."));
+  }
+ }
+ const cooldown=await fetchD1ApiFootballCooldown();
  const manualEuropeanHistoryFallback=canUseManualEuropeanHistoryFallback(
   scanScope,includeTeamHistory,Boolean(localApiKey),
  );
@@ -2082,17 +2093,6 @@ export async function runD1DailyScan(
     api_football_predictions:[],
    };
    return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(fallbackInput)});
- }
- // A previously prepared payload is independent of the current provider
- // cooldown. Read it before the cooldown guard so a retry never has to request
- // API-Football again, even if the account/egress is now rate-limited.
- let stagedPayload:BrowserOddsInput|null=null;
- if(scanScope==="europe"||globalBrowserTransport){
-  try{
-   stagedPayload=await loadPendingBrowserApiFootballScan(targetDate,providerScope);
-  }catch(error){
-   throw new Error("Nie mogę bezpiecznie odczytać lokalnej kopii skanu. Nie pobieram ponownie API-Football. "+(error instanceof Error?error.message:"Błąd pamięci wznowienia."));
-  }
  }
  if(cooldown.blocked&&!globalBrowserTransport&&!manualEuropeanHistoryFallback&&!localEuropeanTomorrowTransport&&!stagedPayload){
   const next=cooldown.blocked_until
