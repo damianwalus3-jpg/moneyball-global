@@ -65,3 +65,28 @@ This is a low eligible-fixture supply day (only two fixtures still pre-match), n
 ## Project completion percentage
 
 Do not change the whole-project completion percentage based only on this EUROPA fix. The checked-in `docs/PROJECT_STATE.md` percentage found in the repository is a Stage 3 engineering-readiness metric (71.67% / 72% rounded) for the separate GLOBAL G3/G4/G6 workstream, not a defensible total completion percentage for the full Moneyball product. A whole-product score needs a current, explicit, weighted acceptance ledger across EUROPA, GLOBAL, auth, finance, results, Android E2E and operations; none is recorded authoritatively in the current project-state header.
+
+
+## Merge, CI, production deployment and live health — 2027-01-01
+
+- PR #898 merged to `main`: https://github.com/damianwalus3-jpg/moneyball-global/pull/898
+- Merge commit: `49cd246547860b60cee380197fd8312ab33eb2e3`.
+- PR CI run `53187517072`: SUCCESS; 157/157 test files and 1,854/1,854 tests; TypeScript, app build, Cron handler validation and Wrangler dry-run all passed.
+- Main CI run `53187863738`: SUCCESS; 157/157 test files and 1,854/1,854 tests; TypeScript, app build, Cron handler validation and Wrangler dry-run all passed.
+- Cloudflare production deploy run `53187863682`: SUCCESS. Worker URL: https://moneyball-global.damianwalus3.workers.dev. Production Worker Version ID: `c8e12b12-2ec9-4ea2-97eb-84fa739d79f2`.
+- Verified `main` branch HEAD equals the merge commit above.
+- Read-only live GET `/api/d1/health` after deploy returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`.
+- All four production D1 databases are ready with 37/37 migrations and no missing tables.
+- D1 import markers: core, predictions A/B, odds dependencies and provider odds report complete; `user_data_migrated=true`, `odds_dependencies_migrated=true`, `provider_odds_migrated=true`. `production_cutover=false` remains intentionally unchanged pending authenticated Android E2E, owner isolation, active-route verification, rollback rehearsal and explicit approval.
+- Live European archive status: public results dataset 68/68 leagues complete, 36,087 results, 28 countries, history from 2024-01-01; OpenFootball archive 147/147 league-season rows complete, 30,410 imported results.
+- Live provider diagnostics at this health snapshot: API-Football key configured; EUROPA PropLine scheduled check had two matches seen, one queried and zero quotes saved (`no_quotes`). This does not invalidate already stored immutable prematch observations. It means this snapshot did not provide a new live quote.
+- Automatic results sync most recently reported `partial` because API-Football was paused by the shared RATE_LIMIT cooldown. Highlightly had a separate successful run and verified results saved. Keep the dual-source agreement requirement intact; no unconfirmed result may be used for settlement.
+- Finance integrity snapshot: 5 official coupons settled in the last 24h, all 5 had one correct return, zero lost-coupon return errors, zero duplicate returns, zero return/stake mismatches and zero bankroll-balance mismatches.
+- The production deploy does not execute an authenticated owner-specific EUROPA scan, does not verify the account's generator report or coupon-page read-back, and does not prove a new financial coupon exists. That Android acceptance remains pending.
+
+## Final release boundary
+
+**Code fix status: merged, CI-verified and production-deployed.**  
+**Authenticated user workflow status: pending.**  
+Do not claim a financial coupon was created until the user's manual EUROPA scan returns its coupon ID and the saved coupon plus all legs are read back from authenticated D1. A lack of a new live quote does not permit inventing one; a valid stored confirmed prematch observation can still be selected under the existing historical-quote rule.  
+Do not increase whole-product completion percentage from this isolated EUROPA fix. The only maintained percentage in current project records is a Stage 3 G3/G4/G6 engineering-readiness score; it is not the whole MONEYBALL product acceptance score.
