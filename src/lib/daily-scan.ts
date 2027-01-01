@@ -131,14 +131,17 @@ export function canGenerateAutomaticCouponsAfterScan(input: {
   /** Defaults to true; false only when this history request is an optional supplement. */
   historyRequired?: boolean | null | undefined;
   freshBookmakerQuotes?: number | null | undefined;
+  /** EUROPA may write a separate no-stake statistical coupon sample without waiting for bookmaker pagination. */
+  allowStatisticalCouponsWithoutOdds?: boolean | null | undefined;
 }): boolean {
   const hasFreshStoredQuotes =
     typeof input.freshBookmakerQuotes === "number" &&
     Number.isSafeInteger(input.freshBookmakerQuotes) &&
     input.freshBookmakerQuotes > 0;
   const requiredHistoryIsIncomplete = input.historyRequired !== false && input.historyComplete === false;
-  return !requiredHistoryIsIncomplete &&
-    (input.oddsComplete !== false || hasFreshStoredQuotes);
+  const oddsGatePasses = input.allowStatisticalCouponsWithoutOdds === true ||
+    input.oddsComplete !== false || hasFreshStoredQuotes;
+  return !requiredHistoryIsIncomplete && oddsGatePasses;
 }
 
 

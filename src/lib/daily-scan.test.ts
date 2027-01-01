@@ -238,6 +238,23 @@ describe("automatic coupon generation readiness", () => {
     expect(canGenerateAutomaticCouponsAfterScan({ oddsComplete: true })).toBe(true);
   });
 
+  it("allows EUROPA outcome-only coupon tracking after a successful scan without waiting for any odds pages", () => {
+    expect(canGenerateAutomaticCouponsAfterScan({
+      oddsComplete: false,
+      freshBookmakerQuotes: 0,
+      historyComplete: false,
+      historyRequired: false,
+      allowStatisticalCouponsWithoutOdds: true,
+    })).toBe(true);
+    expect(canGenerateAutomaticCouponsAfterScan({
+      oddsComplete: false,
+      freshBookmakerQuotes: 0,
+      historyComplete: false,
+      historyRequired: true,
+      allowStatisticalCouponsWithoutOdds: true,
+    })).toBe(false);
+  });
+
   it("allows a safe generator attempt from existing fresh quotes when new odds pagination fails", () => {
     expect(canGenerateAutomaticCouponsAfterScan({
       oddsComplete: false,

@@ -1633,14 +1633,16 @@ async function importGlobalG3ManualCsv(){
     // stored G4 quotes even when the most recent API-Football page batch is partial.
     // It still requires a complete production G3 report and a live G4 PASS.
     void runGlobalGeneratorFlow(result.scan_id??null);
-   }else if(result.api_football_odds_complete===true&&canGenerateAutomaticCouponsAfterScan({
+   }else if(canGenerateAutomaticCouponsAfterScan({
     oddsComplete:result.api_football_odds_complete,
     // The browser history batch supplements the persistent verified D1 + shared
-    // Europe archive. Each coupon candidate still has to pass 10 matches/team,
-    // 55% model coverage, calibrated P and fresh quote/EV checks independently.
+    // Europe archive. Statistical PAPER coupons need no bookmaker pagination;
+    // each candidate still passes its own 10/10 history, model coverage and calibrated-P gates.
+    // Any ordinary financial coupon is still validated against real fresh odds and EV by the server.
     historyComplete:result.history_sync?.complete,
     historyRequired:false,
     freshBookmakerQuotes:result.fresh_bookmaker_quotes??0,
+    allowStatisticalCouponsWithoutOdds:true,
    })){
     void runAutomaticCouponGeneration(result.scan_id??null,"europe",false,today,false);
    }else{
