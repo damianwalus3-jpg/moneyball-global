@@ -226,9 +226,10 @@ describe("coupon-type-specific rejection scope", () => {
     expect(isCouponRejectionGroupSpecific("MEGA", "MAIN_ODDS_BELOW_MINIMUM")).toBe(false);
   });
 
-  it("keeps JACKPOT-only probability and +5% EV failures available to MEGA", () => {
+  it("keeps JACKPOT and TADZIA threshold failures available to less restrictive groups", () => {
     expect(isCouponRejectionGroupSpecific("JACKPOT", "JACKPOT_PROBABILITY_TOO_LOW")).toBe(true);
     expect(isCouponRejectionGroupSpecific("JACKPOT", "EXPECTED_VALUE_TOO_LOW")).toBe(true);
+    expect(isCouponRejectionGroupSpecific("TADZIA", "EXPECTED_VALUE_TOO_LOW")).toBe(true);
     expect(isCouponRejectionGroupSpecific("MEGA", "EXPECTED_VALUE_TOO_LOW")).toBe(false);
   });
 
