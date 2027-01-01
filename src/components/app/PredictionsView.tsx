@@ -51,6 +51,23 @@ function coverageLabel(coverage?: Record<string, unknown> | null, dataSource?: s
 }
 
 function oddsFreshnessLabel(coverage?: Record<string, unknown> | null) {
+  const decisionStatus = String(coverage?.["decision_quote_status"] ?? "").toUpperCase();
+  const decisionRecordKind = String(coverage?.["decision_quote_record_kind"] ?? "");
+  const decisionQuoteId = String(coverage?.["decision_quote_id"] ?? "").trim();
+  const decisionSource = coverage?.["decision_quote_source"] ? String(coverage["decision_quote_source"]) : "";
+  const decisionBookmaker = coverage?.["decision_quote_bookmaker"] ? " / " + String(coverage["decision_quote_bookmaker"]) : "";
+  const decisionCapturedAt = coverage?.["decision_quote_captured_at"]
+    ? String(coverage["decision_quote_captured_at"])
+    : "";
+  if (decisionStatus === "CONFIRMED_PREMATCH" &&
+      (decisionRecordKind === "BASELINE_CACHE" || decisionRecordKind === "LIVE_OBSERVATION") &&
+      decisionQuoteId && Number.isFinite(Date.parse(decisionCapturedAt))) {
+    return "ostatni potwierdzony kurs przedmeczowy" +
+      (decisionSource ? " · " + decisionSource : "") +
+      decisionBookmaker + " · " +
+      new Date(decisionCapturedAt).toLocaleString("pl-BE", { timeZone: "Europe/Brussels" }) +
+      " · historyczna obserwacja (bukmacher mógł już zmienić cenę)";
+  }
   const status = String(coverage?.["odds_status"] ?? "");
   const source = coverage?.["odds_source"] ? String(coverage["odds_source"]) : "";
   const bookmaker = coverage?.["odds_bookmaker"] ? " / " + String(coverage["odds_bookmaker"]) : "";
