@@ -218,6 +218,7 @@ export interface CouponPageData {
   results: TableRows["match_results"][];
   proposals?: CouponProposal[];
   proposal_legs?: CouponProposalLeg[];
+  history_truncated?: boolean;
 }
 
 /** Loads only today's candidate pool plus records referenced by saved coupons.
