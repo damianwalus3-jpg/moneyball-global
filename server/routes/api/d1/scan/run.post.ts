@@ -2354,8 +2354,8 @@ export default defineHandler(async(event)=>{
           MODEL_NOT_CALCULATED:"Brak minimum 3 zweryfikowanych wyników każdej drużyny — model nie wyliczył prognozy.",
           INSUFFICIENT_HISTORY:"Za mało zweryfikowanej historii: wymagane minimum "+MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES+" meczów każdej drużyny i pokrycie co najmniej 55%.",
           PROBABILITY_BELOW_THRESHOLD:"Prawdopodobieństwo modelu nie przekracza 65%.",
-          NO_FRESH_QUOTE:"Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
-          EV_BELOW_THRESHOLD:"Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
+          NO_FRESH_QUOTE:"Brak potwierdzonego kursu przedmeczowego dla dokładnego rynku i selekcji.",
+          EV_BELOW_THRESHOLD:"Ostatni potwierdzony kurs przedmeczowy nie zapewnia wymaganego EV +3%.",
         } as const;
         const globalDisposition=globalAnalysisOnly?globalBetaAnalysisDisposition():null;
         const rejection=globalDisposition?globalDisposition.rejectionReason:rejectionReason?rejectionMessages[rejectionReason]:null;
