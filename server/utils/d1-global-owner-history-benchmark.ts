@@ -2282,11 +2282,11 @@ export function buildGlobalOwnerG3ProductionMarketBlendReport(
     notMateriallyWorse(untouchedHoldout, untouchedHoldoutMarket);
 
   let status: GlobalOwnerG3ProductionMarketBlendReport["status"] = "PASS";
-  if (!developmentWeightMatchesLiveConfig) {
-    status = "BLOCKED_DEVELOPMENT_WEIGHT_MISMATCH";
-  } else if (developmentMarketRows.length < GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS ||
+  if (developmentMarketRows.length < GLOBAL_OWNER_G3_MIN_VALIDATION_FORECASTS ||
       !validationSampleSufficient || !holdoutSampleSufficient) {
     status = "BLOCKED_INSUFFICIENT_MARKET_SAMPLE";
+  } else if (!developmentWeightMatchesLiveConfig) {
+    status = "BLOCKED_DEVELOPMENT_WEIGHT_MISMATCH";
   } else if (!validationPassesBaseline || !validationPassesMarket ||
       !holdoutPassesBaseline || !holdoutPassesMarket) {
     status = "BLOCKED_MODEL_OR_MARKET_METRICS";
