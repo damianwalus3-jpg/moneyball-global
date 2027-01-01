@@ -49,6 +49,15 @@ describe("latest confirmed pre-match odds history", () => {
     expect(chosen?.odds).toBe(1.62);
   });
 
+  it("keeps the existing Bwin-first bookmaker preference even when another book was observed later", () => {
+    const earlierBwin = observation("bwin-earlier", "Bwin Belgium", 1.58, "2026-12-29T03:50:00.000Z");
+    const laterUnibet = observation("unibet-later", "Unibet Belgium", 1.74, "2026-12-29T03:56:00.000Z");
+    const chosen = selectLatestConfirmedPrematchQuoteForExpectedValue(
+      [laterUnibet, earlierBwin], 70, kickoff, 0.03, 1, now,
+    );
+    expect(chosen?.id).toBe("bwin-earlier");
+  });
+
   it("does not revive an earlier price when a later row for that same bookmaker is suspended or live", () => {
     const rows = [
       observation("bwin-latest-suspended", "Bwin Belgium", 1.72, "2026-12-29T03:56:00.000Z", { suspended: 1 }),
