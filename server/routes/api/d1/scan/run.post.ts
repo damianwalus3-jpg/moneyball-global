@@ -1709,7 +1709,7 @@ export default defineHandler(async(event)=>{
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
     if(scanScope==="europe")logScanStage("EUROPE_MIRROR_SCAN_MATCHES_TO_ODDS");
-    await mirrorD1MatchesToOdds(oddsDb,matches);
+    await mirrorD1MatchesToOdds(db,oddsDb,matches);
     console.log("[d1-scan-odds-mirror]",{scan_id:scanId,fixtures:matches.length});
     let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
     let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
