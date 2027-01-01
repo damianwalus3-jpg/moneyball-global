@@ -15,6 +15,8 @@ import {
   saveD1BankrollTransaction,
   deleteD1BankrollTransaction,
   fetchD1CouponPageData,
+  fetchD1CouponGeneratorContext,
+  fetchD1CouponBatchVerification,
   fetchD1LatestScanRun,
   fetchD1ScanPreflight,
   fetchD1ResultsPage,
@@ -231,6 +233,65 @@ describe("D1 read client", () => {
     expect(url).toBe("/api/d1/coupon-page-data");
     expect(init.credentials).toBe("same-origin");
     expect(init.cache).toBe("no-store");
+  });
+
+  it("loads the compact EUROPA generator context from the bounded endpoint", async () => {
+    const data = {
+      matches: [{ id: "match-1" }],
+      predictions: [{ id: "prediction-1" }],
+      coupons: [{ id: "coupon-1" }],
+      legs: [{ id: "leg-1" }],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, day: "2027-01-02", scope: "europe", data }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1CouponGeneratorContext("2027-01-02", "europe")).resolves.toEqual(data);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/d1/coupon-generator-context?date=2027-01-02&scope=europe");
+    expect(init.credentials).toBe("same-origin");
+    expect(init.cache).toBe("no-store");
+  });
+
+  it("verifies saved coupon IDs and exact legs without downloading coupon history", async () => {
+    const data = {
+      coupons: [{ id: "coupon-1", source_class: "MODEL", stake: 5 }],
+      legs: [{ coupon_id: "coupon-1", prediction_id: "prediction-1", odds: 1.8 }],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, ...data }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1CouponBatchVerification(["coupon-1", "coupon-1"])).resolves.toEqual(data);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/d1/coupon-batch-verification?ids=coupon-1");
+    expect(init.credentials).toBe("same-origin");
+    expect(init.cache).toBe("no-store");
+  });
+
+  it("does not call the server to verify an empty coupon batch", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchD1CouponBatchVerification([])).resolves.toEqual({ coupons: [], legs: [] });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects oversized coupon verification batches before making a request", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const ids = Array.from({ length: 21 }, (_, index) => "coupon-" + index);
+    await expect(fetchD1CouponBatchVerification(ids)).rejects.toThrow("COUPON_BATCH_VERIFICATION_LIMIT_EXCEEDED");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("retries a transient browser fetch failure for an idempotent coupon-page GET", async () => {
