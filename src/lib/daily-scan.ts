@@ -74,9 +74,11 @@ export function shouldKeepDailyScanClockActive(input: {
 /**
  * Run the initial full EUROPA scan when today's record is absent/legacy, then
  * refresh the active browser view at the same conservative three-hour cadence
- * as GLOBAL. Stuck "started" runs can be resumed after a ten-minute lease.
- * Old payloads with only europe_scan_completed_today retain their once-daily
- * behavior to avoid accidentally repeating a scan without a timestamp.
+ * as GLOBAL. Failed or still-started runs require an explicit manual retry.
+ * A Worker termination may occur after provider pages were fetched; the D1
+ * client replays its saved IndexedDB payload on that action without spending
+ * API-Football quota again. Old payloads with only europe_scan_completed_today
+ * retain their once-daily behavior to avoid accidental repeated scans.
  */
 export function shouldRunEuropeDailyScan(
   latest: DailyScanIdentity | null | undefined,
@@ -92,17 +94,19 @@ export function shouldRunEuropeDailyScan(
   if (europeScan) {
     const status = String(europeScan.status ?? "").trim().toLowerCase();
     const startedAt = Date.parse(String(europeScan.started_at ?? ""));
-    if (status === "started") {
-      return !Number.isFinite(startedAt) || nowMs - startedAt >= EUROPE_DAILY_SCAN_STALE_STARTED_MS;
+    if (status === "started" || status === "failed" || status === "partial") {
+      // Do not automatically call the provider again after an interrupted or
+      // failed scan. The user must explicitly retry; runD1DailyScan replays
+      // its staged provider payload without making duplicate API requests.
+      return false;
     }
     if (status === "completed") {
       const completedAt = Date.parse(String(europeScan.completed_at ?? ""));
       const lastRunAt = Number.isFinite(completedAt) ? completedAt : startedAt;
-      if (!Number.isFinite(lastRunAt)) return true;
+      if (!Number.isFinite(lastRunAt)) return false;
       return nowMs - lastRunAt >= EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS;
     }
-    // Failed/partial runs are eligible for a retry on the next active-page check.
-    return true;
+    return false;
   }
   if (latest?.europe_scan_completed_today === true ||
       String(latest?.europe_scan_completed_today ?? "").toLowerCase() === "true") return false;
