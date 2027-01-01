@@ -1846,14 +1846,41 @@ export default defineHandler(async(event)=>{
     // no exact market/selection price or no source clears the +3% EV requirement.
     if(scanScope==="europe")scanStage="EUROPE_READ_PRIMARY_QUOTES";
     let quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
+
+    // The odds-fallback eligibility pass and the prediction persistence pass
+    // need identical history/form/Poisson inputs. Build them once per fixture
+    // and reuse them instead of scanning all history rows and recalculating the
+    // same model twice in one Worker invocation.
+    type CachedMatchModelInputs={
+      home:TeamFormSummary;
+      away:TeamFormSummary;
+      coverage:ReturnType<typeof modelCoverage>;
+      picks:ReturnType<typeof calculatePoissonPicks>;
+    };
+    const matchModelInputsById=new Map<string,CachedMatchModelInputs>();
+    let modelInputComputations=0,modelInputCacheHits=0;
+    const getMatchModelInputs=(match:MatchRow):CachedMatchModelInputs=>{
+      const cached=matchModelInputsById.get(match.id);
+      if(cached){modelInputCacheHits++;return cached;}
+      modelInputComputations++;
+      const maxMatches=globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM;
+      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,maxMatches,globalAnalysisOnly?match.competition:undefined);
+      const away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,maxMatches,globalAnalysisOnly?match.competition:undefined);
+      const value={
+        home,
+        away,
+        coverage:modelCoverage(home,away),
+        picks:calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),
+      };
+      matchModelInputsById.set(match.id,value);
+      return value;
+    };
     const findMatchesNeedingOddsFallback=(candidates:MatchRow[]):MatchRow[]=>{
       const output:MatchRow[]=[];
       for(const match of candidates){
         if(!isUpcomingPreMatchFixture(match.status,match.kickoff_at))continue;
         const available=quotes.get(match.id)??[];
-        const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
-        const away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined);
-        const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS});
+        const {picks}=getMatchModelInputs(match);
         // Quote discovery is deliberately independent of the coupon probability
         // floor. Even sub-65% markets need an exact live price/EV on the analysis
         // card; the separate decision gate still rejects them for coupons.
@@ -1964,9 +1991,8 @@ export default defineHandler(async(event)=>{
         continue;
       }
       fixturesAnalyzed++;
-      const home=summarizeTeamForm(history,match.home_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),away=summarizeTeamForm(history,match.away_team,match.kickoff_at,undefined,match.country,globalAnalysisOnly?GLOBAL_BETA_MAX_MATCHES_PER_TEAM:EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,globalAnalysisOnly?match.competition:undefined),coverage=modelCoverage(home,away);
+      const {home,away,coverage,picks}=getMatchModelInputs(match),available=quotes.get(match.id)??[];
       archiveHistoryMatchesUsed+=home.archive_matches+away.archive_matches;
-      const picks=calculatePoissonPicks(home,away,{recency_half_life_days:PRODUCTION_POISSON_RECENCY_HALF_LIFE_DAYS}),available=quotes.get(match.id)??[];
       let europeanEloSnapshot:ReturnType<typeof calculateEuropeanLiveEloSnapshot>|null=null;
       let europeanEloShadowPicks:ReturnType<typeof calculatePoissonPicks>=[];
       let europeanEloShadowStatus="NOT_APPLICABLE";
@@ -2360,6 +2386,11 @@ export default defineHandler(async(event)=>{
         }
       }
     }
+    console.log("[d1-scan-model-cache]",{
+      scan_id:scanId,scope:scanScope,fixtures:matches.length,model_input_computations:modelInputComputations,
+      model_input_cache_hits:modelInputCacheHits,history_rows:history.length,
+      predictions_prepared:statements.length,locked_predictions_prepared:lockStatements.length,
+    });
     scanStage="PERSIST_PREDICTIONS";
     for(const store of ["main","a","b"] as const){
       const batch=lockStatements.filter(item=>item.store===store).map(item=>item.statement);
