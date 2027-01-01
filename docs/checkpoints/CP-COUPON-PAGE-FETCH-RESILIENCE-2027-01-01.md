@@ -78,3 +78,12 @@ Two Android screenshots at approximately 18:46 Europe/Brussels show:
 - Production D1 health payload observed during the first post-migration deployment: `schema_ready=true`; main, predictions_a, predictions_b and odds each `ready=true`, `migrations_applied=37`, `migrations_required=37`, `missing_tables=[]`.
 - The final code-only deployment skipped repeating the D1 migration and health-gate steps by design; the 37/37 health payload above was returned by the immediately preceding deployment after migration 0037 was applied successfully. The follow-up deployment only corrected the hard-coded workflow expectation and republished the already-tested application.
 - Authenticated Android coupon-page acceptance remains outstanding. This session cannot see the user's private Moneyball browser session. A coupon is not claimed until the user-specific `/api/d1/coupon-page-data` GET succeeds, generator counts appear, and a saved coupon ID plus exact legs are read back.
+
+## Follow-up after Android screenshot at 19:16 — stale client bundle suspected
+
+- The user retried the EUROPA generator at 19:15 using the same scan ID `85a1d010-0060-489b-9115-0ad122f0d807`; the screen again displayed `TypeError: Failed to fetch` from `/api/d1/coupon-page-data` and all counts remained zero.
+- The displayed message still has the pre-fix wording and does not include the new `próby: 3` suffix implemented in `src/lib/d1-api.ts`. This is evidence that the Android client may still be executing an older JS bundle or may be opened from a different origin than the current production Worker. It is not proof by itself; the screenshot does not expose the browser URL.
+- Independent live read of the production Worker `https://moneyball-global.damianwalus3.workers.dev/api/d1/health` returned `ok=true`, `schema_ready=true`, with main, predictions_a, predictions_b and odds each ready at 37/37 and no missing tables.
+- Independent unauthenticated GET to `/api/d1/coupon-page-data` returned HTTP 401. This confirms that the public route is reachable and correctly protected; it does not prove an authenticated user's read is successful.
+- Public `/login` route returned the MONEYBALL GLOBAL 2.0 login page successfully.
+- Do not claim user-specific coupon loading or coupon persistence is fixed until an authenticated Android GET succeeds. The exact host/origin used by the installed Android app is still not visible in the screenshot.
