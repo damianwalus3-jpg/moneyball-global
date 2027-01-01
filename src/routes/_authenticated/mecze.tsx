@@ -1598,7 +1598,7 @@ async function importGlobalG3ManualCsv(){
   },
   onError:(e:Error)=>{
    const message=e.message;
-   if(/\b503\b/.test(message)){
+   if(message.includes("endpoint=/api/d1/scan/run")&&/\b503\b/.test(message)){
     toast.error(message+" Przygotowane dane skanu pozostają zapisane na tym telefonie. Nie klikaj ponownie wielokrotnie — kolejna ręczna próba użyje tej kopii bez ponownego pobierania API-Football.");
    }else toast.error(message);
   },
