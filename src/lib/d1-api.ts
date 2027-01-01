@@ -215,6 +215,7 @@ export interface D1ScanPreflightResult {
   checked_at: string;
   no_provider_calls: true;
   no_writes: true;
+  [key: string]: unknown;
 }
 
 export async function fetchD1ScanPreflight(): Promise<D1ScanPreflightResult> {
