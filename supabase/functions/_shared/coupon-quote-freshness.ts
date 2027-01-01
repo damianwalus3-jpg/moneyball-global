@@ -78,6 +78,7 @@ export function isConfirmedPrematchProviderQuoteForKickoff(
     Date.parse(String(quote.provider_polled_at ?? "")),
     Date.parse(String(quote.price_timestamp ?? "")),
   ];
+  const capturedAt = timestamps[0];
   return Number.isFinite(kickoffMs) && kickoffMs > nowMs &&
     Number.isFinite(Number(quote.odds)) && Number(quote.odds) > 1 &&
     hasNamedBookmaker(quote.bookmaker) &&
@@ -88,7 +89,10 @@ export function isConfirmedPrematchProviderQuoteForKickoff(
     selection.length > 0 &&
     timestamps.every(timestamp =>
       Number.isFinite(timestamp) && timestamp <= nowMs && timestamp < kickoffMs
-    );
+    ) &&
+    // The provider poll and the price observation must have existed by the
+    // time Moneyball captured this immutable history row.
+    timestamps[1] <= capturedAt && timestamps[2] <= capturedAt;
 }
 
 /**
