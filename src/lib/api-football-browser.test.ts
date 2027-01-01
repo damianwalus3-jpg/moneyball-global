@@ -650,7 +650,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
-    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(fetchMock).toHaveBeenCalledTimes(9);
 
     const [fixturesUrl, fixturesInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(fixturesUrl).toContain("https://v3.football.api-sports.io/fixtures?");
@@ -1099,7 +1099,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
 
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/fixtures?team="))).toBe(false);
     expect(result.api_football_history_stats).toMatchObject({
       teams_total: 2,
@@ -1259,7 +1259,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
 
-    expect(fetchMock).toHaveBeenCalledTimes(10);
+    expect(fetchMock).toHaveBeenCalledTimes(11);
     expect(result.api_football_account?.requests_per_minute_remaining).toBeNull();
     expect(result.api_football_scan_scope).toBe("europe");
     expect(result.api_football_history).toMatchObject([
@@ -1330,7 +1330,7 @@ describe("browser-direct API-Football full daily scan transport", () => {
 
     const result = await prepareBrowserApiFootballScanInput("2026-12-16", KEY, true);
 
-    expect(fetchMock).toHaveBeenCalledTimes(8);
+    expect(fetchMock).toHaveBeenCalledTimes(9);
     expect(String(fetchMock.mock.calls[3]?.[0])).toContain("/fixtures?team=2010&last=99");
     expect(String(fetchMock.mock.calls[4]?.[0])).toContain("/fixtures?team=2010&season=2025");
     expect(String(fetchMock.mock.calls[5]?.[0])).toContain("/fixtures?team=3010&last=99");
