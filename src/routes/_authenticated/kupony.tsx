@@ -726,6 +726,7 @@ function Kupony() {
           ) : (
             <div className="grid gap-3">
               {tomorrowCoupons.map((coupon) => {
+                const isPaperCoupon = String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
                 const couponLegs = legs
                   .filter((leg) => leg.coupon_id === coupon.id)
                   .sort((left, right) => left.leg_number - right.leg_number);
