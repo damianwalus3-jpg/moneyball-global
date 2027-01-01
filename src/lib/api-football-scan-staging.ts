@@ -5,7 +5,30 @@ const DATABASE_VERSION = 1;
 const STORE_NAME = "pending-scans";
 const STAGING_TTL_MS = 12 * 60 * 60 * 1000;
 const PROBE_ID = "__storage_probe__";
-const inMemoryFallback = new Map<string, { saved_at: number; payload: BrowserOddsInput }>();
+
+export interface BrowserApiFootballHistoryImportProgress {
+  cursor: number;
+  fixtures_received: number;
+  eligible_fixtures: number;
+  results_saved: number;
+  fixtures_skipped: number;
+  persistence_warnings: Array<{
+    external_fixture_id: string;
+    stage: "MATCHES" | "RESULTS";
+    code: string;
+    statement_offset?: number;
+    detail?: string;
+  }>;
+}
+
+const EMPTY_HISTORY_PROGRESS: BrowserApiFootballHistoryImportProgress = {
+  cursor: 0,
+  fixtures_received: 0,
+  eligible_fixtures: 0,
+  results_saved: 0,
+  fixtures_skipped: 0,
+  persistence_warnings: [],
+};
 
 interface StagedScanRecord {
   id: string;
@@ -13,7 +36,14 @@ interface StagedScanRecord {
   scope: ApiFootballScanScope;
   saved_at: number;
   payload: BrowserOddsInput;
+  history_progress?: BrowserApiFootballHistoryImportProgress;
 }
+
+const inMemoryFallback = new Map<string, {
+  saved_at: number;
+  payload: BrowserOddsInput;
+  history_progress: BrowserApiFootballHistoryImportProgress;
+}>();
 
 function recordId(date: string, scope: ApiFootballScanScope): string {
   return scope + ":" + date;
@@ -150,7 +180,11 @@ export async function savePendingBrowserApiFootballScan(
   const savedAt = Date.now();
   // Keep the prepared payload in memory first. If IndexedDB runs out of space
   // after provider fetch, the current page can still retry without new API calls.
-  inMemoryFallback.set(id, { saved_at: savedAt, payload });
+  inMemoryFallback.set(id, {
+    saved_at: savedAt,
+    payload,
+    history_progress: { ...EMPTY_HISTORY_PROGRESS, persistence_warnings: [] },
+  });
   const database = await openDatabase();
   try {
     const transaction = database.transaction(STORE_NAME, "readwrite");
@@ -160,9 +194,139 @@ export async function savePendingBrowserApiFootballScan(
       scope: payload.api_football_scan_scope,
       saved_at: savedAt,
       payload,
+      history_progress: { ...EMPTY_HISTORY_PROGRESS, persistence_warnings: [] },
     } satisfies StagedScanRecord);
     await waitForTransaction(transaction);
     inMemoryFallback.delete(id);
+  } finally {
+    database.close();
+  }
+}
+
+export async function loadPendingBrowserApiFootballHistoryProgress(
+  date: string,
+  scope: ApiFootballScanScope,
+): Promise<BrowserApiFootballHistoryImportProgress> {
+  const id = recordId(date, scope);
+  const memoryRecord = inMemoryFallback.get(id);
+  if (memoryRecord) return {
+    ...EMPTY_HISTORY_PROGRESS,
+    ...memoryRecord.history_progress,
+    persistence_warnings: [...memoryRecord.history_progress.persistence_warnings],
+  };
+
+  let database: IDBDatabase;
+  try {
+    database = await openDatabase();
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("PAMIĘĆ_WZNOWIENIA_NIEDOSTĘPNA")) {
+      return { ...EMPTY_HISTORY_PROGRESS, persistence_warnings: [] };
+    }
+    throw error;
+  }
+  try {
+    return await new Promise<BrowserApiFootballHistoryImportProgress>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, "readonly");
+      const request = transaction.objectStore(STORE_NAME).get(id);
+      let result: BrowserApiFootballHistoryImportProgress = {
+        ...EMPTY_HISTORY_PROGRESS,
+        persistence_warnings: [],
+      };
+      request.onsuccess = () => {
+        const record = request.result as StagedScanRecord | undefined;
+        if (record?.date === date && record.scope === scope) {
+          const saved = record.history_progress;
+          if (saved && Number.isSafeInteger(saved.cursor) && saved.cursor >= 0) {
+            result = {
+              ...EMPTY_HISTORY_PROGRESS,
+              ...saved,
+              persistence_warnings: Array.isArray(saved.persistence_warnings)
+                ? saved.persistence_warnings.slice(0, 50)
+                : [],
+            };
+          }
+        }
+      };
+      request.onerror = () => {
+        reject(request.error ?? new Error("Nie udało się odczytać postępu importu historii."));
+      };
+      transaction.oncomplete = () => resolve(result);
+      transaction.onabort = () => reject(transaction.error ?? new Error("Odczyt postępu historii został przerwany."));
+      transaction.onerror = () => reject(transaction.error ?? new Error("Błąd odczytu postępu historii."));
+    });
+  } finally {
+    database.close();
+  }
+}
+
+export async function advancePendingBrowserApiFootballHistoryProgress(
+  date: string,
+  scope: ApiFootballScanScope,
+  next: {
+    cursor: number;
+    fixtures_received: number;
+    eligible_fixtures: number;
+    results_saved: number;
+    fixtures_skipped: number;
+    persistence_warnings?: BrowserApiFootballHistoryImportProgress["persistence_warnings"];
+  },
+): Promise<BrowserApiFootballHistoryImportProgress> {
+  const id = recordId(date, scope);
+  const current = await loadPendingBrowserApiFootballHistoryProgress(date, scope);
+  if (!Number.isSafeInteger(next.cursor) || next.cursor < current.cursor) {
+    throw new Error("HISTORY_IMPORT_CURSOR_INVALID");
+  }
+  const combined: BrowserApiFootballHistoryImportProgress = {
+    cursor: next.cursor,
+    fixtures_received: current.fixtures_received + Math.max(0, next.fixtures_received),
+    eligible_fixtures: current.eligible_fixtures + Math.max(0, next.eligible_fixtures),
+    results_saved: current.results_saved + Math.max(0, next.results_saved),
+    fixtures_skipped: current.fixtures_skipped + Math.max(0, next.fixtures_skipped),
+    persistence_warnings: [
+      ...current.persistence_warnings,
+      ...(next.persistence_warnings ?? []),
+    ].slice(0, 50),
+  };
+  const existingMemory = inMemoryFallback.get(id);
+  if (existingMemory) {
+    inMemoryFallback.set(id, {
+      ...existingMemory,
+      history_progress: combined,
+    });
+  }
+
+  let database: IDBDatabase;
+  try {
+    database = await openDatabase();
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("PAMIĘĆ_WZNOWIENIA_NIEDOSTĘPNA") && existingMemory) {
+      return combined;
+    }
+    throw error;
+  }
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, "readwrite");
+      const store = transaction.objectStore(STORE_NAME);
+      const request = store.get(id);
+      request.onsuccess = () => {
+        const record = request.result as StagedScanRecord | undefined;
+        if (!record || record.date !== date || record.scope !== scope) {
+          try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+          reject(new Error("BRAK_ZAPISANEGO_SKANU_DO_WZNOWIENIA"));
+          return;
+        }
+        store.put({ ...record, history_progress: combined } satisfies StagedScanRecord);
+      };
+      request.onerror = () => {
+        try { transaction.abort(); } catch { /* transaction may already be inactive */ }
+        reject(request.error ?? new Error("Nie udało się zapisać postępu importu historii."));
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error ?? new Error("Zapis postępu historii został przerwany."));
+      transaction.onerror = () => reject(transaction.error ?? new Error("Błąd zapisu postępu historii."));
+    });
+    return combined;
   } finally {
     database.close();
   }
