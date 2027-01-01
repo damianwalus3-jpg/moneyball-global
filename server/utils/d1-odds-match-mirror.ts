@@ -1,4 +1,4 @@
-import type { D1DatabaseBinding, D1Result } from "./d1-auth";
+import type { D1DatabaseBinding } from "./d1-auth";
 import { runD1StatementBatches } from "./d1-write-batches";
 import {
   classifyD1ApiFootballCooldownReadError,
