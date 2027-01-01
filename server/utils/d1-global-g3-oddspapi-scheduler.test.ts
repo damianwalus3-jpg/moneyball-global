@@ -9,6 +9,7 @@ import {
   shouldDeferGlobalG3UntilQuotaReset,
   shouldDeferGlobalG3ScheduledRetry,
   getGlobalG3ScheduledRetryAt,
+  getGlobalG3MarketCatalogueRetryAt,
   saveGlobalG3SchedulerState,
   resolveGlobalG3ScheduledFailureReason,
   isGlobalG3OddsPapiQuotaExhausted,
@@ -76,6 +77,22 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
     expect(getGlobalG3ScheduledRetryAt("ODDSPAPI_PAID_PLAN_NOT_ALLOWED", now)).toBeNull();
     expect(getGlobalG3ScheduledRetryAt("TypeError: fetch failed", now))
       .toBe("2026-12-31T12:05:00.000Z");
+  });
+
+  it("backs off a stable missing full-time 1X2 catalogue without spending quota every Cron slot", () => {
+    const state = {
+      status: "blocked",
+      reason: "ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE",
+      updated_at: "2027-01-01T01:00:00.000Z",
+    };
+    expect(getGlobalG3MarketCatalogueRetryAt(state, Date.parse("2027-01-01T01:09:59.999Z")))
+      .toBe("2027-01-01T01:10:00.000Z");
+    expect(getGlobalG3MarketCatalogueRetryAt(state, Date.parse("2027-01-01T01:10:00.000Z")))
+      .toBeNull();
+    expect(getGlobalG3MarketCatalogueRetryAt({
+      ...state,
+      reason: "ODDSPAPI_PAID_PLAN_NOT_ALLOWED",
+    }, Date.parse("2027-01-01T01:05:00.000Z"))).toBeNull();
   });
 
   it("defers transient retries only until their persisted resume time", () => {
