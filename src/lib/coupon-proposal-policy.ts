@@ -11,7 +11,6 @@ export interface EuropeanCouponProposalCandidate {
 export interface EuropeanCouponProposalGroup {
   proposalType: EuropeanCouponProposalType;
   predictionIds: string[];
-
 }
 
 /** Retain only rows rejected for a missing fresh exact-market price.
