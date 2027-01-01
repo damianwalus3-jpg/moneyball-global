@@ -212,6 +212,8 @@ describe("calibrated coupon EV preflight", () => {
 
 
 describe("EUROPA confirmed historical pre-match decision snapshots", () => {
+  const historicalNow = Date.parse("2026-12-29T10:00:00.000Z");
+
   function historicalPrediction(odds: number) {
     const historical = {
       ...quote("history-observation-1", odds),
@@ -237,7 +239,7 @@ describe("EUROPA confirmed historical pre-match decision snapshots", () => {
 
   it("accepts a saved pre-match quote older than six hours when EUROPA historical mode is enabled", () => {
     const candidate = historicalPrediction(1.60);
-    const result = assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", now, true);
+    const result = assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", historicalNow, true);
     expect(result.eligible).toBe(true);
     expect(result.reason).toBe("ELIGIBLE");
     expect(result.quote).toMatchObject({
@@ -251,7 +253,7 @@ describe("EUROPA confirmed historical pre-match decision snapshots", () => {
 
   it("does not enable historical quotes by default or for the unchanged fresh-only caller", () => {
     const candidate = historicalPrediction(1.60);
-    expect(assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", now).reason)
+    expect(assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", historicalNow).reason)
       .toBe("NO_FRESH_DECISION_QUOTE");
   });
 
@@ -272,7 +274,7 @@ describe("EUROPA confirmed historical pre-match decision snapshots", () => {
   it("keeps GLOBAL locked snapshots on their separate existing path", () => {
     const candidate = historicalPrediction(1.60);
     Object.assign(candidate.data_coverage, { global_analysis_only: true });
-    const result = assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", now, true);
+    const result = assessFreshCouponDecisionCandidate(candidate, 70, "MEGA", historicalNow, true);
     expect(result.eligible).toBe(false);
     expect(result.reason).toBe("NO_FRESH_DECISION_QUOTE");
   });
