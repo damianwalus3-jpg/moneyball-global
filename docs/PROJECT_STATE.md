@@ -1,3 +1,18 @@
+## Current verified release — PR #903, EUROPA latest confirmed odds and fixture coverage (2027-01-01)
+
+- Latest main merge commit: `35bf6e4bfe4eadf5e980af2f1768adf70e9109a5`; PR #903 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/903.
+- EUROPA now selects the most recently captured valid, confirmed pre-kickoff quote across providers for the exact fixture/market/selection. It no longer lets an older Bwin price or an older higher-EV price displace a newer valid observation. Existing source/timestamp/mapping/suspension checks and all downstream probability/odds/EV gates remain intact.
+- EUROPA individual fixture-odds probe candidate cap raised 30 → 100. Real API-Football quota, per-minute headroom, pacing, page budget and reserve still limit actual provider calls; no synthetic odds are ever created. GLOBAL limits and G3/G4/G6 model policy are unchanged.
+- Exact PR CI #903 / run `53200853925`: SUCCESS (tests, TypeScript, build, Cron validation, Wrangler dry-run). Post-merge main CI #53201097227: SUCCESS.
+- Cloudflare Workers production build check: SUCCESS, build ID `87a83383-a768-49b7-bfba-b900297fbe5c`. Production deploy run `53201097282`: SUCCESS at 21:19:59 UTC. G4 read-only production audit run `53201097263`: SUCCESS.
+- Live post-deploy health: `ok=true`, `schema_ready=true`, all four D1 databases ready at 37/37 migrations, no missing tables. European results archive: 68/68 leagues, 36,087 results from 2024-01-01. No schema migration was needed.
+- **Pending authenticated acceptance:** user must run one manual EUROPA scan from the authenticated Android browser. CI/deploy do not have the user's local API-Football key/session. Confirm ODDS mirror, fixtures, odds-page coverage, per-fixture probe counters, exact quote provenance and coupon D1 read-back before claiming full end-to-end acceptance.
+- Whole-product completion is not calculated. The separately recorded 71.67% is only the GLOBAL Stage 3 engineering-readiness score, not the total Moneyball app percentage.
+
+Detailed checkpoint: `docs/checkpoints/CP-EUROPA-LATEST-ODDS-AND-FIXTURE-COVERAGE-2027-01-01.md`.
+
+---
+
 ## Current verified release — PR #899, EUROPA/ODDS mirror owner FK repair (2027-01-01)
 
 - Latest main merge commit: `fa64b292dbbf8bf4287139fd8a70d7b53483adbf`; PR #899 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/899.
