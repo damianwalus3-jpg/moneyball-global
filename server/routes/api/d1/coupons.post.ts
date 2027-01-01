@@ -23,6 +23,7 @@ import {
   hasMinimumMainSingleOdds,
   hasMinimumJackpotLegProbability,
   JACKPOT_MIN_EXPECTED_VALUE,
+  isActiveCouponGenerationModelVersion,
   isCouponCandidateForFreshQuote,
   isEligibleCouponPredictionForFreshQuote,
   isEligibleEuropeanMatch,
@@ -478,6 +479,7 @@ export default defineHandler(async (event) => {
       const outcomeOnly = input.options.outcomeOnly === true;
       if (outcomeOnly
         ? input.options.scanScope !== "europe" ||
+          !isActiveCouponGenerationModelVersion(prediction.model_version, "europe") ||
           !isCouponCandidateForFreshQuote(prediction as never, match as never, nowMs)
         : !isEligibleCouponPredictionForFreshQuote(eligiblePrediction as never, input.options.scanScope === "global")) {
         return jsonResponse({ ok: false, error: "PREDICTION_NOT_ELIGIBLE", prediction_id: predictionId }, 409);
@@ -548,6 +550,16 @@ export default defineHandler(async (event) => {
       };
 
       if (outcomeOnly) {
+        if (input.options.couponType === "JACKPOT" &&
+            !hasMinimumJackpotLegProbability(calibrationDecision.effective_probability)) {
+          return jsonResponse({
+            ok: false,
+            error: "JACKPOT_PROBABILITY_TOO_LOW",
+            prediction_id: predictionId,
+            effective_probability: calibrationDecision.effective_probability,
+            message: "Każda noga statystycznego JACKPOT PRIME wymaga prawdopodobieństwa po kalibracji co najmniej 80%.",
+          }, 409);
+        }
         const fixtureKey = europeanFixtureKey(match as unknown as Match);
         const marketSelectionKey = europeanFixtureMarketSelectionKey(
           fixtureKey,
