@@ -11,7 +11,15 @@ import {
   reconcileBrowserApiFootballOddsCursor,
   restoreBrowserApiFootballOddsCursor,
   snapshotBrowserApiFootballOddsCursor,
+  type ApiFootballScanScope,
+  type BrowserOddsInput,
 } from "./api-football-browser";
+import {
+  assertBrowserApiFootballScanStagingAvailable,
+  clearPendingBrowserApiFootballScan,
+  loadPendingBrowserApiFootballScan,
+  savePendingBrowserApiFootballScan,
+} from "./api-football-scan-staging";
 
 export type D1CouponType = "MAIN" | "MEGA" | "JACKPOT" | "TADZIA";
 
@@ -1801,7 +1809,8 @@ export interface D1ScanResult {
   bookmaker_catalog_names:string[];bookmaker_catalog_total:number;bookmaker_catalog_status:string;
   bookmaker_catalog_error:{code:string;message:string;http_status:number|null}|null;
  }|null;
- archive_history?:{countries_queried:number;search_terms:number;fixtures_read:number;fixtures_added:number;duplicates_ignored:number;history_matches_used:number;history_start_date:string;max_matches_per_team:number};
+ archive_history?:{countries_queried:number;search_terms:number;fixtures_read:number;fixtures_added:number;duplicates_ignored:number;history_matches_used:number;history_start_date:string;max_matches_per_team:number;degraded_reason?:"D1_RESOURCE_LIMIT"|null};
+ staged_payload_reused?:boolean;
   history_source?:string;
   stake_per_coupon:number;
  history_sync?:{
@@ -2003,7 +2012,7 @@ export async function runD1DailyScan(
  const tomorrowAnalysisOnly=scanScope==="europe"&&targetDate===nextBrusselsDayKey(today);
  if(targetDate!==today&&!tomorrowAnalysisOnly)throw new Error("Można analizować tylko dzisiejsze lub jutrzejsze mecze.");
  if(scanScope==="global"&&targetDate!==today)throw new Error("Tryb GLOBAL obsługuje wyłącznie dzisiejsze mecze.");
- const providerScope=scanScope==="global"?"global":tomorrowAnalysisOnly?"europe_tomorrow":"europe";
+ const providerScope:ApiFootballScanScope=scanScope==="global"?"global":tomorrowAnalysisOnly?"europe_tomorrow":"europe";
  const cooldown=await fetchD1ApiFootballCooldown();
  const localApiKey=readBrowserApiFootballKey();
  // A local browser key can use the phone's own network when Worker egress is
@@ -2013,9 +2022,6 @@ export async function runD1DailyScan(
  const manualEuropeanHistoryFallback=canUseManualEuropeanHistoryFallback(
   scanScope,includeTeamHistory,Boolean(localApiKey),
  );
- // EUROPA tomorrow is a browser-key fixture/odds scan, but deliberately does
- // not request supplemental team-history batches. Its local transport must
- // remain usable during a Worker egress cooldown just like a manual Europe run.
  const localEuropeanTomorrowTransport=tomorrowAnalysisOnly&&Boolean(localApiKey);
  let workerApiFootballConfigured=false;
  let workerApiFootballStatusUnavailable=false;
@@ -2048,7 +2054,6 @@ export async function runD1DailyScan(
    // GLOBAL has a no-API fallback path: send an empty, explicitly failed
    // provider payload so the server can discover fixtures from independent
    // FootyNomad data. This does not retry API-Football or consume its quota.
-   const today=brusselsDateKey();
    const fallbackInput={
     api_football_source:"browser",
     api_football_date:today,
@@ -2065,16 +2070,9 @@ export async function runD1DailyScan(
     api_football_odds_pages_fetched:0,
     api_football_odds_pages_total:0,
     api_football_odds_complete:false,
-    // Preserve the fact that the optional history supplement was deliberately
-    // suppressed by the shared provider cooldown. No API-Football request is made.
     api_football_history:[],
     api_football_history_stats:{
-     teams_total:0,
-     teams_requested:0,
-     teams_pending:0,
-     fixtures_received:0,
-     cached_teams:0,
-     complete:false,
+     teams_total:0,teams_requested:0,teams_pending:0,fixtures_received:0,cached_teams:0,complete:false,
      error:{
       code:independentReason==="RATE_LIMIT"?"RATE_LIMIT":"PROVIDER_ERROR",
       message:forceIndependentGlobal?"Lokalny limit API-Football wstrzymał uzupełnianie historii. GLOBAL użył niezależnego terminarza bez zapytań do API-Football.":"Uzupełnianie historii GLOBAL pominięto z powodu aktywnego cooldownu API-Football. Nie wysłano zapytań historii.",
@@ -2095,9 +2093,9 @@ export async function runD1DailyScan(
   throw new Error("Skan API-Football wstrzymany do "+next+": "+reason+". EUROPA pozostaje wstrzymana; GLOBAL może użyć niezależnego źródła terminarza.");
  }
 
- // Check the server-side lock for the exact target date/scope before
- // downloading odds pages. EUROPA tomorrow has an independent D1 run and
- // pagination cursor; it must not block or rewind today's EUROPA scan.
+ // Check the server-side lock for the exact target date/scope before any
+ // provider request. A Worker terminated by Cloudflare leaves a started row
+ // for ten minutes; the saved local payload is replayed after that lease.
  const latestScan=await fetchD1LatestScanRun(targetDate,providerScope);
  const latestMatchesScope=latestScan!==null;
  if(latestMatchesScope&&latestScan?.scan_date===targetDate&&latestScan.status==="started"){
@@ -2115,20 +2113,68 @@ export async function runD1DailyScan(
   scope:providerScope,
  });
 
- // The provider fetch writes its page cursor incrementally. Treat that cursor
- // as a transaction: restore it if D1 rejects or fails to commit this payload.
- const cursorBefore=snapshotBrowserApiFootballOddsCursor(providerScope);
+ // D1 is checked before any API-Football request. If the database is already
+ // overloaded, fail here without spending the user's provider quota.
+ if(scanScope==="europe"){
+  let preflight:D1ScanPreflightResult;
+  try{
+   preflight=await fetchD1ScanPreflight();
+  }catch(error){
+   throw new Error("Kontrola D1 nie powiodła się przed pobraniem danych. Nie wysłano żadnych zapytań API-Football. "+(error instanceof Error?error.message:"Błąd diagnostyki D1."));
+  }
+  if(preflight.ready!==true){
+   const detail=preflight.diagnostic_code??preflight.diagnostic_stage??"D1_NOT_READY";
+   throw new Error("D1 nie jest gotowe ("+detail+"). Nie wysłano żadnych zapytań API-Football ani nie zmieniono kursów. Skan pozostaje bezpiecznie wstrzymany.");
+  }
+ }
+
+ // If a prior Worker attempt was terminated, replay the exact provider payload
+ // saved on this device. This path makes zero API-Football requests and never
+ // advances or rewinds the already captured odds cursor.
+ let stagedPayload:BrowserOddsInput|null;
  try{
-  // Per-team history is an explicit manual opt-in for both scopes.
-  // Daily automatic scans do not spend extra provider requests on history.
-  const providerInput=await prepareBrowserApiFootballScanInput(
+  stagedPayload=await loadPendingBrowserApiFootballScan(targetDate,providerScope);
+ }catch(error){
+  throw new Error("Nie mogę bezpiecznie sprawdzić lokalnej kopii skanu. Nie pobieram ponownie API-Football. "+(error instanceof Error?error.message:"Błąd pamięci wznowienia."));
+ }
+ if(stagedPayload){
+  const result=await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{
+   method:"POST",body:JSON.stringify(stagedPayload),
+  });
+  await clearPendingBrowserApiFootballScan(targetDate,providerScope);
+  return {...result,staged_payload_reused:true};
+ }
+
+ // Verify that this device can durably keep the prepared scan before spending
+ // provider quota. IndexedDB is separate from localStorage and preserves the
+ // full fixture/odds response across app reloads and failed Worker requests.
+ await assertBrowserApiFootballScanStagingAvailable();
+ const cursorBefore=snapshotBrowserApiFootballOddsCursor(providerScope);
+ let providerInput:BrowserOddsInput;
+ try{
+  providerInput=await prepareBrowserApiFootballScanInput(
    targetDate,undefined,includeTeamHistory,providerScope,
   );
-  return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(providerInput)});
+  await savePendingBrowserApiFootballScan(providerInput);
  }catch(error){
-  restoreBrowserApiFootballOddsCursor(cursorBefore,providerScope);
-  throw error;
+  const stagedAfterError=await loadPendingBrowserApiFootballScan(targetDate,providerScope).catch(()=>null);
+  if(!stagedAfterError)restoreBrowserApiFootballOddsCursor(cursorBefore,providerScope);
+  throw new Error(
+   "Nie udało się przygotować i zabezpieczyć danych skanu na urządzeniu. "+
+   (stagedAfterError
+    ?"Dane zostały zachowane do wznowienia; nie pobieraj ich ponownie."
+    :"Nie wysłano ich do Workera; kursor przywrócono.")+
+   " "+(error instanceof Error?error.message:"Błąd przygotowania danych."),
+  );
  }
+
+ // Once staged, never roll the provider cursor back on a D1/Worker failure.
+ // The next manual retry reuses this payload and does not consume quota again.
+ const result=await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{
+  method:"POST",body:JSON.stringify(providerInput),
+ });
+ await clearPendingBrowserApiFootballScan(targetDate,providerScope);
+ return result;
 }
 export async function fetchD1History(limit = 100, cursor: D1HistoryCursor | null = null): Promise<D1HistoryResult> {
   const params = new URLSearchParams({ limit: String(Math.max(1, Math.min(100, limit))) });
