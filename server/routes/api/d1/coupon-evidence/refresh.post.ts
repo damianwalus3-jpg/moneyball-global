@@ -488,7 +488,7 @@ export default defineHandler(async event => {
     if (!scan || String(scan["scan_date"] ?? "") !== today ||
         String(scan["source"] ?? "") !== "API-Football Europe + D1 Poisson" ||
         String(scan["status"] ?? "").toLowerCase() !== "completed" ||
-        !readD1ScanCompletion(scan["notes"], scan["status"]).automaticCouponGenerationReady) {
+        !readD1ScanCompletion(scan["notes"], scan["status"], "europe").automaticCouponGenerationReady) {
       return jsonResponse({ ok: false, error: "EUROPE_SCAN_NOT_READY" }, 409);
     }
 
