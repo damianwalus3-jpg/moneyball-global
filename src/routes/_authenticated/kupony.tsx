@@ -550,6 +550,13 @@ function Kupony() {
         }
       />
 
+      {query.data?.history_truncated && (
+        <section role="status" className="surface-card mb-4 border border-warning/40 p-3 text-sm">
+          Wyświetlana jest najnowsza część historii kuponów (do 500 wpisów), aby chronić stabilność
+          serwera. Starsza historia pozostaje w bazie i nie została usunięta.
+        </section>
+      )}
+
       {query.isError && (
         <section role="alert" className="surface-card mb-4 border border-destructive/40 p-4">
           <div className="font-semibold text-destructive">Nie udało się pobrać danych kuponów</div>
