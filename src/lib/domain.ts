@@ -66,6 +66,7 @@ export function isCouponRejectionGroupSpecific(
   if (couponType === "JACKPOT") {
     return rejectionCode === "JACKPOT_PROBABILITY_TOO_LOW" || rejectionCode === "EXPECTED_VALUE_TOO_LOW";
   }
+  if (couponType === "TADZIA") return rejectionCode === "EXPECTED_VALUE_TOO_LOW";
   return false;
 }
 

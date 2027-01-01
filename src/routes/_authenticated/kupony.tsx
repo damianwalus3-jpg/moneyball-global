@@ -126,31 +126,6 @@ function Kupony() {
   const allCoupons = query.data?.coupons ?? [];
   const legs = query.data?.legs ?? [];
   const results = query.data?.results ?? [];
-  const proposals = query.data?.proposals ?? [];
-  const proposalLegs = query.data?.proposal_legs ?? [];
-  const outcomeOnlyCoupons = allCoupons.filter((coupon) =>
-    String(coupon.source_class ?? "").trim().toUpperCase() === "PAPER" &&
-    String(coupon.notes ?? "").includes("EUROPA_OUTCOME_ONLY_V1"),
-  );
-  const outcomeOnlyCouponIds = new Set(outcomeOnlyCoupons.map((coupon) => coupon.id));
-  const outcomeOnlyWins = outcomeOnlyCoupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "won").length;
-  const outcomeOnlyLosses = outcomeOnlyCoupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "lost").length;
-  const outcomeOnlyPending = outcomeOnlyCoupons.filter((coupon) => isActiveCouponStatus(coupon.status)).length;
-  const outcomeOnlySettled = outcomeOnlyWins + outcomeOnlyLosses;
-  const outcomeOnlyWinRate = outcomeOnlySettled > 0 ? outcomeOnlyWins / outcomeOnlySettled * 100 : null;
-  const outcomeOnlyLegs = legs.filter((leg) => outcomeOnlyCouponIds.has(leg.coupon_id));
-  const outcomeOnlyLegWins = outcomeOnlyLegs.filter((leg) => normalizeCouponStatus(leg.status) === "won").length;
-  const outcomeOnlyLegLosses = outcomeOnlyLegs.filter((leg) => normalizeCouponStatus(leg.status) === "lost").length;
-  const outcomeOnlyLegSettled = outcomeOnlyLegWins + outcomeOnlyLegLosses;
-  const outcomeOnlyLegHitRate = outcomeOnlyLegSettled > 0 ? outcomeOnlyLegWins / outcomeOnlyLegSettled * 100 : null;
-  const outcomeOnlyByType = (["MAIN", "MEGA"] as const).map((type) => {
-    const rows = outcomeOnlyCoupons.filter((coupon) => String(coupon.coupon_type).toUpperCase() === type);
-    const wins = rows.filter((coupon) => normalizeCouponStatus(coupon.status) === "won").length;
-    const losses = rows.filter((coupon) => normalizeCouponStatus(coupon.status) === "lost").length;
-    const settled = wins + losses;
-    return { type, total: rows.length, wins, losses, winRate: settled > 0 ? wins / settled * 100 : null };
-  });
-
   const cleanCoupons = allCoupons.filter(isCouponInCleanHistory)
     .filter((coupon) => !isHiddenCancelledEuropeanAutomaticCoupon(coupon));
   const todayKey = brusselsDayKey(new Date());
@@ -595,187 +570,6 @@ function Kupony() {
         </section>
       )}
 
-      {!query.isPending && !query.isError && outcomeOnlyCoupons.length > 0 && (
-        <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Skuteczność kuponów statystycznych EUROPA">
-          <div className="eyebrow text-primary">EUROPA · kupony statystyczne</div>
-          <h2 className="mt-1 font-display text-xl font-bold">Skuteczność typów bez kursów</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Kupony rozliczamy według rzeczywistych, zweryfikowanych wyników. Nie mają kursów, stawek ani wypłat i nie wpływają na portfel.
-          </p>
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-lg border border-border p-3">
-              <div className="text-xs text-muted-foreground">Trafione kupony</div>
-              <div className="mt-1 text-lg font-bold num">{outcomeOnlyWins}/{outcomeOnlySettled}</div>
-            </div>
-            <div className="rounded-lg border border-border p-3">
-              <div className="text-xs text-muted-foreground">Skuteczność kuponów</div>
-              <div className="mt-1 text-lg font-bold num">{outcomeOnlyWinRate == null ? "—" : outcomeOnlyWinRate.toFixed(1) + "%"}</div>
-            </div>
-            <div className="rounded-lg border border-border p-3">
-              <div className="text-xs text-muted-foreground">Trafione nogi</div>
-              <div className="mt-1 text-lg font-bold num">{outcomeOnlyLegWins}/{outcomeOnlyLegSettled}</div>
-            </div>
-            <div className="rounded-lg border border-border p-3">
-              <div className="text-xs text-muted-foreground">W trakcie</div>
-              <div className="mt-1 text-lg font-bold num">{outcomeOnlyPending}</div>
-            </div>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span>Skuteczność nóg: <strong className="text-foreground">{outcomeOnlyLegHitRate == null ? "—" : outcomeOnlyLegHitRate.toFixed(1) + "%"}</strong></span>
-            {outcomeOnlyByType.map((item) => (
-              <span key={item.type}>{item.type}: <strong className="text-foreground">{item.wins}/{item.wins + item.losses}</strong> · {item.winRate == null ? "—" : item.winRate.toFixed(1) + "%"}</span>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {!query.isPending && !query.isError && (
-        <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Propozycje kuponów oczekujące na kurs">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="eyebrow text-primary">EUROPA · analiza bez kursów</div>
-              <h2 className="mt-1 font-display text-xl font-bold">Starsze propozycje oczekujące na kurs</h2>
-              <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
-                Te typy nie znikają, gdy dostawca nie zwróci ceny. To propozycje analityczne, a nie aktywne kupony:
-                nie mają kursu, EV, stawki ani potencjalnej wypłaty i nie zmieniają bankrolla.
-              </p>
-            </div>
-            <Badge variant={proposals.length ? "secondary" : "outline"}>
-              {proposals.length} propozycji
-            </Badge>
-          </div>
-          {proposals.length === 0 ? (
-            <EmptyState
-              icon={Ticket}
-              title="Brak starszych propozycji"
-              description="Nowe skany EUROPA zapisują teraz kupony statystyczne i rozliczają je po zweryfikowanych wynikach."
-            />
-          ) : (
-            <div className="grid gap-3">
-              {proposals.map((proposal) => {
-                const legsForProposal = proposalLegs
-                  .filter((leg) => leg.proposal_id === proposal.id)
-                  .sort((left, right) => left.leg_number - right.leg_number);
-                const typeLabel = proposal.proposal_type === "JACKPOT"
-                  ? "JACKPOT PRIME · propozycja"
-                  : proposal.proposal_type === "TADZIA"
-                    ? "TADZIA · propozycja"
-                    : proposal.proposal_type === "MEGA"
-                      ? "MEGA · propozycja"
-                      : "MAIN · propozycja";
-                return (
-                  <article key={proposal.id} className="rounded-xl border border-border bg-background/60 p-3 sm:p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold">{typeLabel}</div>
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          {proposal.target_date} · {legsForProposal.length}/{proposal.target_legs} zdarzeń · ważna do {new Date(proposal.expires_at).toLocaleString("pl-BE", { timeZone: "Europe/Brussels" })}
-                        </div>
-                      </div>
-                      <Badge variant="outline">OCZEKUJE NA KURS</Badge>
-                    </div>
-                    <div className="mt-3 grid gap-2">
-                      {legsForProposal.map((leg) => (
-                        <div key={leg.id} className="rounded-lg border border-border/80 bg-background p-3">
-                          <div className="text-sm font-semibold">
-                            {leg.home_team} – {leg.away_team}
-                          </div>
-                          <div className="mt-1 text-xs text-muted-foreground">
-                            {leg.competition} · {whenProposalKickoff(leg.kickoff_at)} · {couponMarketLabel(leg.market)} · {couponSelection(leg.market, leg.selection)}
-                          </div>
-                          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-                            <span>P modelu <strong>{Number(leg.raw_probability).toFixed(1)}%</strong></span>
-                            <span>P po kalibracji <strong>{Number(leg.calibrated_probability).toFixed(1)}%</strong></span>
-                            <span>Historia <strong>{leg.home_history_matches}/10 · {leg.away_history_matches}/10</strong></span>
-                            <span>Pokrycie <strong>{Number(leg.model_coverage_percent).toFixed(0)}%</strong></span>
-                          </div>
-                          <div className="mt-2 text-[11px] text-muted-foreground">
-                            Kurs: brak potwierdzonej oferty · EV i wypłata nie są obliczane
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
-      {!query.isPending && !query.isError && (
-        <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Kupony na następny dzień">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="eyebrow text-primary">Następny dzień · Europe/Brussels</div>
-              <h2 className="mt-1 font-display text-xl font-bold">Kupony na jutro</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {tomorrowKey} · osobny pakiet. Po północy te same kupony automatycznie pojawią się w widoku dzisiejszym.
-              </p>
-            </div>
-            <Badge variant={tomorrowCoupons.length ? "success" : "secondary"}>
-              {tomorrowCoupons.length} kuponów
-            </Badge>
-          </div>
-          {tomorrowCoupons.length === 0 ? (
-            <EmptyState
-              icon={Ticket}
-              title="Brak kuponów na jutro"
-              description="Po ukończeniu jutrzejszego skanu Moneyball zapisze tutaj tylko kupony, których wszystkie mecze przejdą aktualne bramki jakości."
-            />
-          ) : (
-            <div className="grid gap-3">
-              {tomorrowCoupons.map((coupon) => {
-                const isPaperCoupon = String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
-                const couponLegs = legs
-                  .filter((leg) => leg.coupon_id === coupon.id)
-                  .sort((left, right) => left.leg_number - right.leg_number);
-                return (
-                  <article key={coupon.id} className="rounded-xl border border-primary/25 bg-primary/[0.03] p-3 sm:p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold">{coupon.name}</div>
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          {couponTypeLabel(coupon.coupon_type, coupon.target_legs)} · {couponLegs.length} zdarzenia · zapisano {new Date(coupon.created_at).toLocaleString("pl-BE", { timeZone: "Europe/Brussels" })}
-                        </div>
-                      </div>
-                      <Badge variant={isActiveCouponStatus(coupon.status) ? "secondary" : "outline"}>
-                        {isPaperCoupon && isActiveCouponStatus(coupon.status) ? "Statystyczny · oczekuje" : statusLabel(coupon.status)}
-                      </Badge>
-                    </div>
-                    <div className="mt-3 grid gap-2">
-                      {couponLegs.map((leg) => {
-                        const market = leg.prediction_type === "DC" ? "DOUBLE_CHANCE" : leg.prediction_type ?? "UNKNOWN";
-                        return (
-                          <div key={leg.id} className="rounded-lg border border-border/80 bg-background/60 p-2.5">
-                            <div className="text-sm font-semibold">{matchLabel(matchById.get(leg.match_id ?? ""))}</div>
-                            <div className="mt-1 text-xs text-muted-foreground">
-                              {couponMarketLabel(market)} · {couponSelection(market, leg.pick)} · kurs {fmtOdds(leg.odds)}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                      <div className="flex flex-wrap gap-4 text-sm">
-                        <span>Stawka <strong>{fmtMoney(coupon.stake)}</strong></span>
-                        <span>Kurs AKO <strong>{fmtOdds(coupon.combined_odds ?? coupon.total_odds)}</strong></span>
-                        <span>Potencjalny zwrot <strong>{fmtMoney(coupon.potential_return)}</strong></span>
-                      </div>
-                      {isActiveCouponStatus(coupon.status) && (
-                        <Button size="sm" variant="outline" onClick={() => cancel.mutate(coupon.id)} disabled={cancel.isPending}>
-                          <Trash2 /> Anuluj kupon
-                        </Button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
       <section id="coupon-list" className="mb-6 scroll-mt-24">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -847,7 +641,7 @@ function Kupony() {
           <EmptyState
             icon={Ticket}
             title="Brak kuponów od 17 grudnia"
-            description="Po zapisaniu kupony MAIN, MEGA i JACKPOT pojawią się tutaj."
+            description="Po zapisaniu kupony MAIN, MEGA, JACKPOT PRIME i TADZIA pojawią się tutaj."
           />
         ) : (
           <div className="grid gap-3">
@@ -885,7 +679,7 @@ function Kupony() {
                   ? ledgerFinancials.complete ? ledgerFinancials.netProfit : null
                   : totals.netProfit;
               const grossReturnLabel = isPaperCoupon
-                ? "Kupon statystyczny · bez wypłaty"
+                ? "Bez kursu · bez wypłaty"
                 : isCouponSettled
                   ? "Rzeczywista wypłata / zwrot"
                   : "Potencjalny zwrot";
@@ -897,7 +691,7 @@ function Kupony() {
                       <div className="flex flex-wrap items-center gap-2">
                         <strong className="text-base leading-6">{coupon.name}</strong>
                         {isPaperCoupon && (
-                          <Badge variant="outline">STATYSTYCZNY · BEZ STAWKI</Badge>
+                          <Badge variant="outline">BEZ KURSU · BEZ STAWKI</Badge>
                         )}
                         {totals.combinedOdds != null ? (
                           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary">
@@ -906,7 +700,7 @@ function Kupony() {
                           </span>
                         ) : (
                           <span className="inline-flex shrink-0 items-center rounded-full border border-warning/25 bg-warning/5 px-2.5 py-1 text-[11px] font-semibold text-warning">
-                            {isPaperCoupon ? "STATYSTYCZNY" : "AKO niedostępne"}
+                            {isPaperCoupon ? "BEZ KURSU" : "AKO niedostępne"}
                           </span>
                         )}
                       </div>
@@ -922,7 +716,7 @@ function Kupony() {
                               : "outline"
                       }
                     >
-                      {isPaperCoupon && isActiveCouponStatus(coupon.status) ? "Statystyczny · oczekuje" : statusLabel(coupon.status)}
+                      {isPaperCoupon && isActiveCouponStatus(coupon.status) ? "Oczekuje na wynik · bez kursu" : statusLabel(coupon.status)}
                     </Badge>
                   </div>
 
@@ -1008,7 +802,7 @@ function Kupony() {
                           )}
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
                             {isPaperCoupon
-                              ? <span className="text-muted-foreground">Typ statystyczny · bez kursu</span>
+                              ? <span className="text-muted-foreground">Typ bez kursu</span>
                               : <span>Kurs kuponu <strong>{fmtOdds(price)}</strong></span>}
                             <span className="text-muted-foreground">
                               {isPaperCoupon
