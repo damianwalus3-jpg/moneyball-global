@@ -130,6 +130,11 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   ) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
   }
+  const scanScopeValue = opts["scanScope"];
+  const scanScope = scanScopeValue == null ? "europe" : scanScopeValue;
+  if (scanScope !== "europe" && scanScope !== "global") {
+    throw new Error("Nieprawidłowy zakres kuponu.");
+  }
   const outcomeOnlyValue = opts["outcomeOnly"];
   if (outcomeOnlyValue != null && typeof outcomeOnlyValue !== "boolean") {
     throw new Error("Nieprawidłowy tryb kuponu statystycznego.");
@@ -165,11 +170,6 @@ export function parseMoneyballCouponCreateRequest(value: unknown): MoneyballCoup
   }
   if (targetLegs === 1 && couponType !== "MAIN" && !isMarkedPartialMega) {
     throw new Error("Typ kuponu nie pasuje do liczby zdarzeń.");
-  }
-  const scanScopeValue = opts["scanScope"];
-  const scanScope = scanScopeValue == null ? "europe" : scanScopeValue;
-  if (scanScope !== "europe" && scanScope !== "global") {
-    throw new Error("Nieprawidłowy zakres kuponu.");
   }
   const targetDateValue = opts["targetDate"];
   let targetDate: string | undefined;
