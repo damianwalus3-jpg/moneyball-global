@@ -129,16 +129,54 @@ describe("D1 read client", () => {
     );
   });
 
-  it("identifies the D1 endpoint when a server returns an unclassified 503", async () => {
+  it("surfaces Cloudflare request ID and JSON keys for an unclassified 503", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ ok: false }), {
+        status: 503,
+        statusText: "Service Unavailable",
+        headers: {
+          "Content-Type": "application/json",
+          "cf-ray": "abc123-ZZZ",
+        },
+      }),
+    ));
+
+    await expect(fetchD1MatchPage("2026-12-29")).rejects.toThrow(
+      "Operacja MONEYBALL D1 nie powiodła się (503) [endpoint=/api/d1/matches; http_status=503; status_text=Service Unavailable; content_type=application/json; cf_ray=abc123-ZZZ; json_keys=ok]",
+    );
+  });
+
+  it("includes a bounded plain-text Cloudflare response excerpt for a non-JSON 503", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response("upstream connect error or disconnect/reset before headers", {
+        status: 503,
+        statusText: "Service Unavailable",
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "cf-ray": "ray-503-01",
+        },
+      }),
+    ));
+
+    await expect(fetchD1MatchPage("2027-01-01")).rejects.toThrow(
+      "content_type=text/plain; charset=utf-8; cf_ray=ray-503-01; upstream connect error or disconnect/reset before headers",
+    );
+  });
+
+  it("surfaces structured Worker statusCode and statusMessage fields", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({
+        ok: false,
+        statusCode: 503,
+        statusMessage: "D1 database overloaded",
+      }), {
         status: 503,
         headers: { "Content-Type": "application/json" },
       }),
     ));
 
-    await expect(fetchD1MatchPage("2026-12-29")).rejects.toThrow(
-      "Operacja MONEYBALL D1 nie powiodła się (503) [endpoint=/api/d1/matches]",
+    await expect(fetchD1MatchPage("2027-01-01")).rejects.toThrow(
+      "statusCode=503; statusMessage=D1 database overloaded",
     );
   });
 
