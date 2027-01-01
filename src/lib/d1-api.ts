@@ -31,7 +31,8 @@ export interface D1CouponWriteOptions {
   nameStartNumber?: number;
   couponType: D1CouponType;
   scanRunId?: string | null;
-  stake: 5;
+  stake: 0 | 5;
+  outcomeOnly?: boolean;
   notes?: string | null;
   targetLegs: 1 | 3;
   scanScope?: "europe" | "global";
@@ -1554,7 +1555,13 @@ export async function createD1CouponBatch(
   if (options.couponType === "TADZIA" && batches.length !== 1) {
     throw new Error("Kupony Tadzia pozwalają zapisać maksymalnie jeden kupon dziennie.");
   }
-  if (options.stake !== 5) throw new Error("Stała stawka MONEYBALL wynosi dokładnie 5,00 €.");
+  if (options.outcomeOnly
+    ? options.scanScope !== "europe" || options.stake !== 0
+    : options.stake !== 5) {
+    throw new Error(options.outcomeOnly
+      ? "Kupon statystyczny bez stawki może być zapisany wyłącznie w EUROPA."
+      : "Stała stawka MONEYBALL wynosi dokładnie 5,00 €.");
+  }
   const isMarkedPartialMega = options.couponType === "MEGA" &&
     options.targetLegs === 1 &&
     String(options.notes ?? "").startsWith("MEGA_PARTIAL_SINGLE_V1");
@@ -1577,7 +1584,8 @@ export async function createD1CouponBatch(
         nameStartNumber: options.nameStartNumber ?? 1,
         couponType: options.couponType,
         scanRunId: options.scanRunId ?? null,
-        stake: 5,
+        stake: options.stake,
+        ...(options.outcomeOnly ? { outcomeOnly: true } : {}),
         notes: options.notes ?? null,
         targetLegs: options.targetLegs,
         scanScope: options.scanScope ?? "europe",
