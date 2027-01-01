@@ -1356,6 +1356,57 @@ describe("coupon persistence eligibility", () => {
   });
 });
 
+describe("EUROPA retryable prematch price rejection parity", () => {
+  it("allows the exact historic-prematch missing-quote reason in the server writer", () => {
+    const candidate = prediction("historic-prematch", "historic-match", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak potwierdzonego kursu przedmeczowego dla tego rynku i selekcji.",
+      data_coverage: {
+        fixture_scope: "europe",
+        model_source_type: "D1_VERIFIED_HISTORY_POISSON",
+        model_coverage: 80,
+        home_history_matches: 10,
+        away_history_matches: 10,
+      },
+    });
+    expect(isEligibleCouponPredictionForFreshQuote(candidate)).toBe(true);
+    expect(isEligibleCouponPrediction(candidate)).toBe(false);
+  });
+
+  it("uses the same reason on the browser candidate-selection path", () => {
+    const now = Date.parse("2027-01-01T10:00:00.000Z");
+    const candidate = prediction("historic-prematch-client", "historic-match-client", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Brak potwierdzonego kursu przedmeczowego dla tego rynku i selekcji.",
+      data_coverage: {
+        fixture_scope: "europe",
+        model_source_type: "D1_VERIFIED_HISTORY_POISSON",
+        model_coverage: 80,
+        home_history_matches: 10,
+        away_history_matches: 10,
+      },
+    });
+    expect(isCouponCandidateForFreshQuote(
+      candidate,
+      match("historic-match-client", "2027-01-01T20:00:00.000Z"),
+      now,
+    )).toBe(true);
+  });
+
+  it("does not turn unrelated rejected predictions into coupon candidates", () => {
+    const candidate = prediction("unrelated-rejection", "unrelated-match", 82, {
+      verdict: "ODRZUCONY",
+      rejection_reason: "Niewystarczająca historia drużyny.",
+    });
+    expect(isEligibleCouponPredictionForFreshQuote(candidate)).toBe(false);
+    expect(isCouponCandidateForFreshQuote(
+      candidate,
+      match("unrelated-match", "2027-01-01T20:00:00.000Z"),
+      Date.parse("2027-01-01T10:00:00.000Z"),
+    )).toBe(false);
+  });
+});
+
 describe("coupon builder", () => {
   it("builds exactly 3 distinct matches per coupon and never reuses a match in the batch", () => {
     const candidates = [

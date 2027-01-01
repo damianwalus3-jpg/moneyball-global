@@ -527,18 +527,26 @@ export function isCouponCandidate(prediction: Prediction, match: Match | undefin
 
 /** Candidate gate for the automatic generator: permit only provisional price/EV rejections,
  * because the authoritative coupon endpoint obtains a fresh quote and recalculates EV. */
+export const RETRYABLE_COUPON_PRICE_REJECTION_REASONS = new Set([
+  "Brak świeżego, potwierdzonego kursu bukmacherskiego.",
+  "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji.",
+  "Brak potwierdzonego kursu przedmeczowego dla tego rynku i selekcji.",
+  "EV modelu jest niższe niż wymagane +3%.",
+  "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%.",
+]);
+
+/** One shared allow-list for browser candidate recovery and the authoritative server writer. */
+function isRetryableCouponPriceRejection(reason: string | null | undefined): boolean {
+  return typeof reason === "string" && RETRYABLE_COUPON_PRICE_REJECTION_REASONS.has(reason);
+}
+
 export function isCouponCandidateForFreshQuote(
   prediction: Prediction,
   match: Match | undefined,
   nowMs: number,
 ): boolean {
-  const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
-    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
-    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji." ||
-    prediction.rejection_reason === "Brak potwierdzonego kursu przedmeczowego dla tego rynku i selekcji." ||
-    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%." ||
-    prediction.rejection_reason === "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%."
-  );
+  const retryablePriceRejection = prediction.verdict === "ODRZUCONY" &&
+    isRetryableCouponPriceRejection(prediction.rejection_reason);
   if (!match || !isEligibleEuropeanMatch(match)) return false;
   if ((prediction.verdict !== "WYBRANY" && !retryablePriceRejection) ||
       prediction.settlement_status !== "pending") return false;
@@ -651,12 +659,8 @@ export function isEligibleCouponPredictionForFreshQuote(
   prediction: Pick<Prediction, "verdict" | "rejection_reason" | "settlement_status" | "probability" | "model_version" | "data_source" | "rationale" | "data_coverage" | "confidence">,
   allowGlobalAnalysis = false,
 ): boolean {
-  const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
-    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
-    prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji." ||
-    prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%." ||
-    prediction.rejection_reason === "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%."
-  );
+  const retryablePriceRejection = prediction.verdict === "ODRZUCONY" &&
+    isRetryableCouponPriceRejection(prediction.rejection_reason);
   return (prediction.verdict === "WYBRANY" || retryablePriceRejection)
     && prediction.settlement_status === "pending"
     && prediction.probability != null
