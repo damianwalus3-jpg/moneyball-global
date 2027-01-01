@@ -254,3 +254,41 @@ describe("D1 coupon structure guards", () => {
     ))).toThrow("Ten sam mecz nie może wystąpić więcej niż raz w zapisywanym zestawie kuponów.");
   });
 });
+
+
+describe("EUROPA outcome-only coupon request guard", () => {
+  it("accepts a zero-stake statistical coupon only in EUROPA", () => {
+    const input = request("MAIN", 1, "EUROPA_OUTCOME_ONLY_V1");
+    input.options["stake"] = 0 as never;
+    input.options["outcomeOnly"] = true;
+    const parsed = parseMoneyballCouponCreateRequest(input);
+    expect(parsed.options).toMatchObject({
+      scanScope: "europe",
+      outcomeOnly: true,
+      stake: 0,
+    });
+  });
+
+  it("rejects statistical coupons outside EUROPA", () => {
+    const input = request("MAIN", 1, "EUROPA_OUTCOME_ONLY_V1");
+    input.options["stake"] = 0 as never;
+    input.options["outcomeOnly"] = true;
+    input.options["scanScope"] = "global";
+    expect(() => parseMoneyballCouponCreateRequest(input)).toThrow(
+      "Kupony statystyczne bez stawki są dostępne wyłącznie w zakresie EUROPA.",
+    );
+  });
+
+  it("rejects any non-zero stake for an outcome-only coupon", () => {
+    const input = request("MAIN", 1, "EUROPA_OUTCOME_ONLY_V1");
+    input.options["outcomeOnly"] = true;
+    expect(() => parseMoneyballCouponCreateRequest(input)).toThrow(
+      "Kupon statystyczny nie może mieć stawki finansowej.",
+    );
+  });
+
+  it("keeps the normal five-euro stake rule for financial coupons", () => {
+    const input = request("MAIN", 1, "ordinary");
+    expect(parseMoneyballCouponCreateRequest(input).options.stake).toBe(5);
+  });
+});
