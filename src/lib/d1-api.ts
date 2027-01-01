@@ -773,12 +773,55 @@ async function d1Request<T extends D1ApiEnvelope>(
     );
   }
 
-  let payload: D1ApiEnvelope;
+  const endpoint = path.split("?")[0] ?? path;
+  const cfRay = response.headers.get("cf-ray") ?? response.headers.get("x-request-id") ?? "";
+  const contentType = (response.headers.get("content-type") ?? "unknown").slice(0, 100);
+  let responseText = "";
   try {
-    payload = await response.json() as D1ApiEnvelope;
+    responseText = await response.text();
   } catch {
-    throw new Error("Serwer MONEYBALL D1 zwrócił nieprawidłową odpowiedź.");
+    responseText = "";
   }
+
+  let payload: D1ApiEnvelope = {};
+  let payloadIsJsonObject = false;
+  try {
+    const decoded: unknown = JSON.parse(responseText);
+    if (decoded && typeof decoded === "object" && !Array.isArray(decoded)) {
+      payload = decoded as D1ApiEnvelope;
+      payloadIsJsonObject = true;
+    }
+  } catch {
+    // The response body may be an HTML/plain-text Cloudflare or upstream error.
+  }
+
+  const safeBodyDiagnostic = (): string => {
+    if (payloadIsJsonObject) {
+      const safeKeys = [
+        "statusCode", "statusMessage", "error", "message", "code", "detail",
+        "diagnostic_stage", "diagnostic_code", "diagnostic_hint", "request_id",
+      ];
+      const fields = safeKeys.flatMap(key => {
+        const value = payload[key];
+        if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") return [];
+        const safeValue = String(value).replace(/[\r\n\t]+/g, " ").slice(0, 140);
+        return safeValue ? [key + "=" + safeValue] : [];
+      });
+      return fields.length
+        ? fields.join("; ")
+        : "json_keys=" + Object.keys(payload).slice(0, 12).join(",");
+    }
+    const excerpt = responseText
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/(authorization|cookie|set-cookie|x-apisports-key)\s*[:=]\s*[^;\s]+/gi, "$1=[redacted]")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\s{2,}/g, " ")
+      .trim()
+      .slice(0, 220);
+    return excerpt || (responseText ? "non_json_body" : "empty_body");
+  };
 
   if (!response.ok || payload.ok !== true) {
     const error = String(payload.error ?? "");
@@ -823,10 +866,20 @@ async function d1Request<T extends D1ApiEnvelope>(
       diagnosticHint ? "diagnostic_hint=" + diagnosticHint : "",
       requestId ? "request_id=" + requestId : "",
     ].filter(Boolean).join(" ");
-    const endpoint = path.split("?")[0] ?? path;
-    const statusDetail = responseStatusMessage ? " " + responseStatusMessage : "";
-    const fallback = "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ")" + (statusDetail ? " " + responseStatusMessage : "") + " [endpoint=" + endpoint + "].";
-    throw new Error((message || known[error] || fallback) + (diagnostic ? " [" + diagnostic + "]" : ""));
+    const statusText = response.statusText ? response.statusText.slice(0, 80) : "";
+    // Preserve established structured server errors; attach raw transport details
+    // only when the response has no recognized error/message to explain the 503.
+    const responseDetails = error || message || known[error] ? "" : [
+      "http_status=" + response.status,
+      statusText ? "status_text=" + statusText : "",
+      "content_type=" + contentType,
+      cfRay ? "cf_ray=" + cfRay : "",
+      safeBodyDiagnostic(),
+    ].filter(Boolean).join("; ");
+    const fallback = "Operacja MONEYBALL D1 nie powiodła się (" + (error || response.status) + ") [endpoint=" + endpoint +
+      (responseDetails ? "; " + responseDetails : "") + "].";
+    throw new Error((message || known[error] || fallback) + (diagnostic ? " [" + diagnostic + "]" : "") +
+      (cfRay && !requestId ? " [cf_ray=" + cfRay + "]" : ""));
   }
 
   return payload as T;
