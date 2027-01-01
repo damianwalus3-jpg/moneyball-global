@@ -2147,7 +2147,7 @@ export default defineHandler(async(event)=>{
       // Snapshot capture is stricter than legacy scan defaults: the caller must explicitly confirm every odds page was fetched.
       const marketConsensusSnapshots=buildMarketConsensusSnapshotsIfComplete(available,oddsPaginationComplete,Date.parse(now));
       const globalG3MarketBlend=globalAnalysisOnly
-        ?applyGlobalG3MarketBlend(picks,marketConsensusSnapshots,match.kickoff_at,Date.parse(now),GLOBAL_G3_PRODUCTION_MARKET_WEIGHT)
+        ?applyGlobalG3MarketBlend(picks,marketConsensusSnapshots,match.id,match.kickoff_at,Date.parse(now),GLOBAL_G3_PRODUCTION_MARKET_WEIGHT)
         :null;
       // Global Beta uses the same strict minimum history floor, but never invents
       // placeholder market rows when a team lacks enough verified same-country results.
