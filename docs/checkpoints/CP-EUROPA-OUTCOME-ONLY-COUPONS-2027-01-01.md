@@ -43,6 +43,13 @@ Before a pick can become a statistical PAPER coupon, the code still requires:
 
 The candidate helper permits the known provisional price/EV rejection states. A screenshot count of candidates before the quote/EV stage is not, by itself, the count that will be written: the later history, model evidence, calibration, fixture and duplicate checks still apply.
 
+## Generator trigger — fresh quote count versus scan completion
+
+- The EUROPA post-scan path invokes coupon generation when the odds-page scan is complete, even when `fresh_bookmaker_quotes=0`. The trigger helper returns true for `oddsComplete=true` without requiring a positive quote count.
+- When odds pagination is explicitly incomplete and there are zero stored fresh quotes, generation waits for the remaining pages. This is a scan-completion safeguard, not a per-pick fresh-price requirement.
+- If pagination is incomplete but already-saved fresh quotes exist, the existing generator may still make a safe attempt using those quotes; each financial coupon is still validated server-side.
+- Existing `src/lib/daily-scan.test.ts` covers these cases: complete pagination with zero quotes permits generator invocation; incomplete pagination with zero quotes waits; incomplete pagination with fresh stored quotes permits an attempt. For EUROPA, the call marks browser team history as optional supplement, while every statistical candidate independently passes its stored history/model-evidence gate.
+
 ## Financial coupon policy remains unchanged
 
 - Normal active coupons still require an exact, real, fresh and confirmed prematch quote for the fixture/market/selection, revalidated by the server.
