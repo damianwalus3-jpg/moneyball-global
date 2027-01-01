@@ -535,6 +535,7 @@ export function isCouponCandidateForFreshQuote(
   const retryablePriceRejection = prediction.verdict === "ODRZUCONY" && (
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego." ||
     prediction.rejection_reason === "Brak świeżego, potwierdzonego kursu bukmacherskiego dla tego rynku i selekcji." ||
+    prediction.rejection_reason === "Brak potwierdzonego kursu przedmeczowego dla tego rynku i selekcji." ||
     prediction.rejection_reason === "EV modelu jest niższe niż wymagane +3%." ||
     prediction.rejection_reason === "Świeży kurs istnieje, ale EV modelu jest niższe niż wymagane +3%."
   );
