@@ -150,7 +150,7 @@ export function buildAssistantSharePayload(input: {
     status: safeText(row["status"], 32),
   }));
 
-  const predictions = input.predictions.slice(0, 500).map((row) => {
+  const predictions = input.predictions.slice(0, 100).map((row) => {
     const sourceCoverage = safeObject(row["data_coverage"]) ?? {};
     const coverage: Record<string, unknown> = {};
     for (const field of COVERAGE_TEXT_FIELDS) {
@@ -174,6 +174,7 @@ export function buildAssistantSharePayload(input: {
         coverage[field] = rawOptions.slice(0, 10)
           .map(quoteOption)
           .filter((option): option is Record<string, unknown> => option !== null);
+        if (rawOptions.length > 10) coverage[field + "_truncated"] = true;
         if (coverage[optionField] === undefined && rawOptions.length > 0) {
           coverage[optionField] = rawOptions.length <= 30;
         }
@@ -198,23 +199,22 @@ export function buildAssistantSharePayload(input: {
     };
   });
 
-  const bookmakerCounts: Record<string, number> = {};
-  let decisionsWithQuote = 0;
-  let decisionsWithoutQuote = 0;
-  for (const row of predictions) {
-    const coverage = row.data_coverage as Record<string, unknown>;
-    const bookmaker = safeText(
-      coverage["decision_quote_bookmaker"] ?? coverage["coupon_retry_quote_bookmaker"] ?? coverage["odds_bookmaker"],
-      100,
-    );
-    const quoteId = coverage["decision_quote_id"] ?? coverage["coupon_retry_quote_id"] ?? coverage["odds_quote_id"];
-    if (bookmaker && quoteId) {
-      decisionsWithQuote += 1;
-      bookmakerCounts[bookmaker] = (bookmakerCounts[bookmaker] ?? 0) + 1;
-    } else {
-      decisionsWithoutQuote += 1;
+  const countBookmakers = (bookmakerField: string, idField: string) => {
+    const counts: Record<string, number> = {};
+    let withQuote = 0;
+    for (const row of predictions) {
+      const coverage = row.data_coverage as Record<string, unknown>;
+      const bookmaker = safeText(coverage[bookmakerField], 100);
+      const quoteId = coverage[idField];
+      if (!bookmaker || !quoteId) continue;
+      withQuote += 1;
+      counts[bookmaker] = (counts[bookmaker] ?? 0) + 1;
     }
-  }
+    return { counts, withQuote };
+  };
+  const decisionQuotes = countBookmakers("decision_quote_bookmaker", "decision_quote_id");
+  const retryQuotes = countBookmakers("coupon_retry_quote_bookmaker", "coupon_retry_quote_id");
+  const lockedQuotes = countBookmakers("odds_bookmaker", "odds_quote_id");
 
   return {
     schema: "moneyball-europa-assistant-share-v1",
@@ -242,9 +242,12 @@ export function buildAssistantSharePayload(input: {
     summary: {
       fixtures_in_report: matches.length,
       predictions_in_report: predictions.length,
-      predictions_with_quote_evidence: decisionsWithQuote,
-      predictions_without_quote_evidence: decisionsWithoutQuote,
-      selected_quote_records_by_bookmaker: bookmakerCounts,
+      predictions_with_decision_quote: decisionQuotes.withQuote,
+      predictions_with_retry_quote: retryQuotes.withQuote,
+      predictions_with_initial_locked_quote: lockedQuotes.withQuote,
+      decision_quote_records_by_bookmaker: decisionQuotes.counts,
+      retry_quote_records_by_bookmaker: retryQuotes.counts,
+      initial_locked_quote_records_by_bookmaker: lockedQuotes.counts,
       truncated: input.matches.length > matches.length || input.predictions.length > predictions.length,
     },
     matches,
