@@ -595,6 +595,40 @@ function Kupony() {
         </section>
       )}
 
+      {!query.isPending && !query.isError && outcomeOnlyCoupons.length > 0 && (
+        <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Skuteczność kuponów statystycznych EUROPA">
+          <div className="eyebrow text-primary">EUROPA · kupony statystyczne</div>
+          <h2 className="mt-1 font-display text-xl font-bold">Skuteczność typów bez kursów</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Kupony rozliczamy według rzeczywistych, zweryfikowanych wyników. Nie mają kursów, stawek ani wypłat i nie wpływają na portfel.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded-lg border border-border p-3">
+              <div className="text-xs text-muted-foreground">Trafione kupony</div>
+              <div className="mt-1 text-lg font-bold num">{outcomeOnlyWins}/{outcomeOnlySettled}</div>
+            </div>
+            <div className="rounded-lg border border-border p-3">
+              <div className="text-xs text-muted-foreground">Skuteczność kuponów</div>
+              <div className="mt-1 text-lg font-bold num">{outcomeOnlyWinRate == null ? "—" : outcomeOnlyWinRate.toFixed(1) + "%"}</div>
+            </div>
+            <div className="rounded-lg border border-border p-3">
+              <div className="text-xs text-muted-foreground">Trafione nogi</div>
+              <div className="mt-1 text-lg font-bold num">{outcomeOnlyLegWins}/{outcomeOnlyLegSettled}</div>
+            </div>
+            <div className="rounded-lg border border-border p-3">
+              <div className="text-xs text-muted-foreground">W trakcie</div>
+              <div className="mt-1 text-lg font-bold num">{outcomeOnlyPending}</div>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span>Skuteczność nóg: <strong className="text-foreground">{outcomeOnlyLegHitRate == null ? "—" : outcomeOnlyLegHitRate.toFixed(1) + "%"}</strong></span>
+            {outcomeOnlyByType.map((item) => (
+              <span key={item.type}>{item.type}: <strong className="text-foreground">{item.wins}/{item.wins + item.losses}</strong> · {item.winRate == null ? "—" : item.winRate.toFixed(1) + "%"}</span>
+            ))}
+          </div>
+        </section>
+      )}
+
       {!query.isPending && !query.isError && (
         <section className="surface-card mb-6 p-3 sm:p-4" aria-label="Propozycje kuponów oczekujące na kurs">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
