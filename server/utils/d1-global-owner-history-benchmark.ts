@@ -2058,11 +2058,8 @@ export interface GlobalOwnerG3RecencyParameterShadowReport {
   development: GlobalOwnerG3Metrics;
   validation: GlobalOwnerG3Metrics;
   untouched_holdout: GlobalOwnerG3Metrics;
-  validation_baseline: GlobalOwnerG3Metrics;
   validation_market: GlobalOwnerG3Metrics;
-  untouched_holdout_baseline: GlobalOwnerG3Metrics;
   untouched_holdout_market: GlobalOwnerG3Metrics;
-  selected_candidate_meets_unchanged_model_and_market_rules: boolean;
   holdout_used_for_selection: false;
   validation_used_for_selection: false;
   applied_to_live_scan: false;
@@ -2189,8 +2186,11 @@ export interface GlobalOwnerG3MarketBlendShadowReport {
   development: GlobalOwnerG3Metrics;
   validation: GlobalOwnerG3Metrics;
   untouched_holdout: GlobalOwnerG3Metrics;
+  validation_baseline: GlobalOwnerG3Metrics;
   validation_market: GlobalOwnerG3Metrics;
+  untouched_holdout_baseline: GlobalOwnerG3Metrics;
   untouched_holdout_market: GlobalOwnerG3Metrics;
+  selected_candidate_meets_unchanged_model_and_market_rules: boolean;
   holdout_used_for_selection: false;
   validation_used_for_selection: false;
   applied_to_live_scan: false;
