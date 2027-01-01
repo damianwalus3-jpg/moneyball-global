@@ -24,7 +24,8 @@ export const EUROPEAN_ARCHIVE_CRON = "5,20,35,50 * * * *";
 // A 500 ms gap is 2 requests/second, below the documented Pro rate of 5 requests/second.
 // Every provider 429/cooldown still stops this batch through the shared circuit breaker.
 export const EUROPEAN_ARCHIVE_API_REQUESTS_PER_RUN = 5;
-const API_REQUEST_GAP_MS = 500;
+export const EUROPEAN_ARCHIVE_API_REQUEST_GAP_MS = 500;
+const API_REQUEST_GAP_MS = EUROPEAN_ARCHIVE_API_REQUEST_GAP_MS;
 const RETRY_DELAY_MS = 6 * 60 * 60 * 1000;
 const RATE_LIMIT_RETRY_DELAY_MS = 12 * 60 * 60 * 1000;
 const CURRENT_SEASON_REFRESH_MS = 24 * 60 * 60 * 1000;
