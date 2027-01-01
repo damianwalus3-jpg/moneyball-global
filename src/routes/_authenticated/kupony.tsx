@@ -906,7 +906,7 @@ function Kupony() {
                           </span>
                         ) : (
                           <span className="inline-flex shrink-0 items-center rounded-full border border-warning/25 bg-warning/5 px-2.5 py-1 text-[11px] font-semibold text-warning">
-                            AKO niedostępne
+                            {isPaperCoupon ? "STATYSTYCZNY" : "AKO niedostępne"}
                           </span>
                         )}
                       </div>
@@ -922,7 +922,7 @@ function Kupony() {
                               : "outline"
                       }
                     >
-                      {statusLabel(coupon.status)}
+                      {isPaperCoupon && isActiveCouponStatus(coupon.status) ? "Statystyczny · oczekuje" : statusLabel(coupon.status)}
                     </Badge>
                   </div>
 
@@ -954,8 +954,8 @@ function Kupony() {
                         : leg.prediction_type ?? "UNKNOWN";
                       const matchId = leg.match_id ?? "";
                       const currentQuote = currentOddsByMatch.get(matchId);
-                      const price = leg.odds ?? currentQuote?.odds ?? null;
-                      const locked = Boolean(currentQuote) || leg.odds != null;
+                      const price = isPaperCoupon ? null : leg.odds ?? currentQuote?.odds ?? null;
+                      const locked = !isPaperCoupon && (Boolean(currentQuote) || leg.odds != null);
                       const matchResult = resultByMatchId.get(matchId);
                       const hasScore =
                         matchResult?.home_score != null && matchResult?.away_score != null;
@@ -992,7 +992,7 @@ function Kupony() {
                           </div>
                           {leg.probability != null ? (
                             <div className="mt-2 text-xs text-muted-foreground">
-                              P modelu:{" "}
+                              {isPaperCoupon ? "P po kalibracji: " : "P modelu: "}
                               <strong>{Number(leg.probability).toFixed(1)}%</strong>
                               {couponLegExpectedValuePercent(leg.probability, price) != null && (
                                 <>
