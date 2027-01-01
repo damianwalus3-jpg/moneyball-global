@@ -44,6 +44,7 @@ import {
   filterCouponsByBrusselsDay,
   getCouponEffectiveBrusselsDay,
   getTodayEuropeanAutomaticCoupons,
+  isHiddenCancelledEuropeanAutomaticCoupon,
   normalizeCouponNavigationSearch,
 } from "@/lib/coupon-date-filter";
 import { addCalendarDaysToDayKey, brusselsDayKey } from "@/lib/time";
@@ -128,7 +129,8 @@ function Kupony() {
   const proposals = query.data?.proposals ?? [];
   const proposalLegs = query.data?.proposal_legs ?? [];
 
-  const cleanCoupons = allCoupons.filter(isCouponInCleanHistory);
+  const cleanCoupons = allCoupons.filter(isCouponInCleanHistory)
+    .filter((coupon) => !isHiddenCancelledEuropeanAutomaticCoupon(coupon));
   const todayKey = brusselsDayKey(new Date());
   const tomorrowKey = addCalendarDaysToDayKey(todayKey, 1);
   const todayAutomaticEuropeanCoupons = getTodayEuropeanAutomaticCoupons(allCoupons);

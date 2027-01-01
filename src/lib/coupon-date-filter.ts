@@ -101,3 +101,19 @@ export function getTodayEuropeanAutomaticCoupons<T extends AutomaticCouponCancel
       getCouponEffectiveBrusselsDay(coupon) === today;
   });
 }
+
+/** Hide cancelled automatic EUROPA coupons from the active history list.
+ * Their financial ledger entries remain untouched; this only removes voided
+ * auto-coupon cards from the user-facing coupon list.
+ */
+export function isHiddenCancelledEuropeanAutomaticCoupon(
+  coupon: AutomaticCouponCancellationCandidate,
+): boolean {
+  const name = String(coupon.name ?? "").trim().toUpperCase();
+  const status = String(coupon.status ?? "").trim().toLowerCase().replace(/[ -]+/g, "_");
+  const notes = String(coupon.notes ?? "");
+  return name.startsWith("MONEYBALL AUTO ") &&
+    !name.includes("GLOBAL") &&
+    !notes.includes("GLOBAL_COUPON_SCOPE_V1") &&
+    ["cancelled", "canceled"].includes(status);
+}
