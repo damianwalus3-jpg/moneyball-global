@@ -9,15 +9,17 @@ export interface D1ScanCompletion {
 
 /**
  * The scan_runs table predates browser odds pagination and records its detail
- * in the durable notes field. Parse that authoritative audit text so a client
- * cannot start coupon generation while the local browser is still fetching
- * odds pages. Team-history enrichment is a resumable optional supplement:
- * every saved EUROPA candidate is independently checked against its own
- * verified history counts and model coverage by the coupon writer.
+ * in the durable notes field. Parse that authoritative audit text. For EUROPA,
+ * pagination completeness remains an audit/recovery signal: the coupon planner
+ * must still inspect any exact immutable prematch observations already stored
+ * in D1. The authoritative coupon writer independently revalidates the exact
+ * price, market, selection, calibrated probability, EV and verified history.
+ * GLOBAL retains its separate previous readiness policy.
  */
 export function readD1ScanCompletion(
   notesValue: unknown,
   statusValue: unknown,
+  scope: "europe" | "global" = "global",
 ): D1ScanCompletion {
   const notes = String(notesValue ?? "");
   const status = String(statusValue ?? "").trim().toLowerCase();
@@ -39,10 +41,10 @@ export function readD1ScanCompletion(
     oddsPagesFetched,
     oddsPagesTotal,
     analysisOnly,
-    // Partial browser history must not block recovery-triggered generation.
-    // The D1 coupon writer still rejects each candidate without sufficient
-    // verified history, model coverage, calibrated probability, fresh odds or EV.
-    automaticCouponGenerationReady: !analysisOnly && status === "completed",
+    // EUROPA checks already-stored prematch observations even when new odds
+    // pagination is partial. GLOBAL's prior readiness gate is unchanged.
+    automaticCouponGenerationReady: !analysisOnly && status === "completed" &&
+      (scope === "europe" || oddsComplete),
   };
 }
 
