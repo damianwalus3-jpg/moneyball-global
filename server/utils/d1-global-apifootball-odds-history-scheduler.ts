@@ -669,7 +669,7 @@ export async function runGlobalG3ApiFootballOddsHistoryStep(
       await new Promise<void>(resolve => setTimeout(resolve, API_REQUEST_DELAY_MS));
       continue;
     }
-    const saved = await writeHistoricalQuoteRows(oddsDb, target, parsed.quotes, capturedAt);
+    const saved = await writeHistoricalQuoteRows(db, oddsDb, target, parsed.quotes, capturedAt);
     quotesSaved += saved;
     fixturesWithQuotes++;
     processedIds.add(target.id);
