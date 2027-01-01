@@ -99,9 +99,12 @@ describe("EUROPA assistant share payload", () => {
     expect(report.summary).toMatchObject({
       fixtures_in_report: 1,
       predictions_in_report: 1,
-      predictions_with_quote_evidence: 1,
-      predictions_without_quote_evidence: 0,
-      selected_quote_records_by_bookmaker: { Unibet: 1 },
+      predictions_with_decision_quote: 1,
+      predictions_with_retry_quote: 0,
+      predictions_with_initial_locked_quote: 0,
+      decision_quote_records_by_bookmaker: { Unibet: 1 },
+      retry_quote_records_by_bookmaker: {},
+      initial_locked_quote_records_by_bookmaker: {},
       truncated: false,
     });
     const prediction = (report.predictions as Array<Record<string, unknown>>)[0]!;
