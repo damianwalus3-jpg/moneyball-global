@@ -9,6 +9,7 @@ import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/func
 import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { bookmakerPreferenceTier, compareProviderQuotes, isFreshConfirmedProviderQuote, selectGlobalProviderQuoteForMinimumExpectedValue, selectProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
+import { applyGlobalG3MarketBlend, GLOBAL_G3_PRODUCTION_MARKET_WEIGHT } from "../../../../utils/d1-global-market-blend";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { hasEuropeanCouponHistory, MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../../../../src/lib/european-history-policy";
 import { EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM, readD1EuropeanArchiveHistory, readD1EuropeanArchiveLeagueHistory, mergeEuropeanArchiveHistory } from "../../../../utils/d1-european-archive-history";
@@ -1233,7 +1234,7 @@ export default defineHandler(async(event)=>{
   const requestedScanDate=typeof scanInput.api_football_date==="string"?scanInput.api_football_date:today;
   const day=requestedScanDate;
   const globalAnalysisOnly=scanScope==="global";
-  const scanModelVersion=globalAnalysisOnly?MODEL+" GLOBAL_BETA":MODEL;
+  const scanModelVersion=globalAnalysisOnly?MODEL+" GLOBAL_BETA G3_MARKET_80":MODEL;
   if((browserMode||workerMode)&&scanInput.api_football_date!==day)return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
   if((browserMode||workerMode)&&!tomorrowAnalysisOnly&&day!==today)return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
   if(tomorrowAnalysisOnly&&day!==addCalendarDaysToDayKey(today,1))return jsonResponse({ok:false,error:"API_FOOTBALL_DATE_MISMATCH"},400);
@@ -2146,11 +2147,14 @@ export default defineHandler(async(event)=>{
       // Global Beta uses the same strict minimum history floor, but never invents
       // placeholder market rows when a team lacks enough verified same-country results.
       const globalModelPicks=globalAnalysisOnly
-        ?selectGlobalBetaAnalysisPicks(picks,{homeMatches:home.matches,awayMatches:away.matches,coveragePercent:coverage})
+        ?selectGlobalBetaAnalysisPicks(globalG3MarketBlend?.picks??picks,{homeMatches:home.matches,awayMatches:away.matches,coveragePercent:coverage})
         :picks;
       const globalHistoryReady=!globalAnalysisOnly||globalModelPicks.length>0;
       // Snapshot capture is stricter than legacy scan defaults: the caller must explicitly confirm every odds page was fetched.
       const marketConsensusSnapshots=buildMarketConsensusSnapshotsIfComplete(available,oddsPaginationComplete,Date.parse(now));
+      const globalG3MarketBlend=globalAnalysisOnly
+        ?applyGlobalG3MarketBlend(picks,marketConsensusSnapshots,match.kickoff_at,Date.parse(now),GLOBAL_G3_PRODUCTION_MARKET_WEIGHT)
+        :null;
       if(globalAnalysisOnly){
         globalBetaHistoryCoverageRows.push({
           country:match.country,
