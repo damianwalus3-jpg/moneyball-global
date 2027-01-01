@@ -1470,9 +1470,13 @@ export async function fetchD1CouponBatchVerification(
     throw new Error("COUPON_BATCH_VERIFICATION_LIMIT_EXCEEDED");
   }
   const params = new URLSearchParams({ ids: uniqueIds.join(",") });
-  return d1Request<D1ApiEnvelope & D1CouponBatchVerification>(
+  const result = await d1Request<D1ApiEnvelope & D1CouponBatchVerification>(
     "/api/d1/coupon-batch-verification?" + params.toString(),
   );
+  return {
+    coupons: result.coupons ?? [],
+    legs: result.legs ?? [],
+  };
 }
 
 export interface D1EuropeanCouponEvidenceRefreshResult {
