@@ -981,6 +981,66 @@ describe("independent GLOBAL scan quota isolation", () => {
     expect(JSON.parse(String(scanInit.body)).api_football_fixture_error.code).toBe("RATE_LIMIT");
   });
 
+  it("stops EUROPA before provider requests when D1 preflight reports resource pressure", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
+      .mockResolvedValueOnce(ok({ scan: null }))
+      .mockResolvedValueOnce(ok({
+        ready: false,
+        authenticated: true,
+        session_status: "authenticated",
+        databases: {
+          main: { binding_present: true, query_ok: true },
+          predictions_a: { binding_present: true, query_ok: true },
+          predictions_b: { binding_present: true, query_ok: true },
+          odds: { binding_present: true, query_ok: false, error_code: "D1_OVERLOADED" },
+        },
+        diagnostic_stage: "database_ping",
+        diagnostic_code: "D1_OVERLOADED",
+        no_provider_calls: true,
+        no_writes: true,
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan("europe")).rejects.toThrow(
+      "Nie wysłano żadnych zapytań API-Football",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(call => String(call[0]))).toEqual([
+      "/api/d1/api-football/cooldown",
+      expect.stringContaining("/api/d1/scan/latest?"),
+      "/api/d1/scan/preflight",
+    ]);
+  });
+
+  it("requires local scan staging before fetching API-Football pages", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(ok({ blocked: false, blocked_until: null, source: null, failure_code: null }))
+      .mockResolvedValueOnce(ok({ scan: null }))
+      .mockResolvedValueOnce(ok({
+        ready: true,
+        authenticated: true,
+        session_status: "authenticated",
+        databases: {
+          main: { binding_present: true, query_ok: true },
+          predictions_a: { binding_present: true, query_ok: true },
+          predictions_b: { binding_present: true, query_ok: true },
+          odds: { binding_present: true, query_ok: true },
+        },
+        diagnostic_stage: "ready",
+        no_provider_calls: true,
+        no_writes: true,
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(runD1DailyScan("europe")).rejects.toThrow("IndexedDB");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(call => String(call[0]))).not.toContain(
+      expect.stringContaining("api-sports.io"),
+    );
+  });
+
   it("continues to stop EUROPA when the shared provider cooldown is active", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(ok({
       blocked: true,
