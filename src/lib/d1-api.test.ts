@@ -9,6 +9,7 @@ import {
   deleteD1BankrollTransaction,
   fetchD1CouponPageData,
   fetchD1LatestScanRun,
+  fetchD1ScanPreflight,
   fetchD1ResultsPage,
   importD1TableRows,
   importD1Scan,
