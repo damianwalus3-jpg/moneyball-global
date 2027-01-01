@@ -1408,10 +1408,17 @@ export default defineHandler(async(event)=>{
     return jsonResponse({ok:false,error:"SCAN_COOLDOWN_ACTIVE",next_scan_at:new Date(last+10*60*1000).toISOString()},429);
   const scanId=crypto.randomUUID(),started=new Date().toISOString();
   let scanStage="CREATE_SCAN_RUN";
+  const logScanStage=(stage:string,details:Record<string,unknown>={})=>{
+    scanStage=stage;
+    console.log("[d1-scan-stage]",{
+      scan_id:scanId,scope:scanScope,stage,at:new Date().toISOString(),...details,
+    });
+  };
+  logScanStage("CREATE_SCAN_RUN",{browser_mode:browserMode,history_payload_rows:Array.isArray(scanInput.api_football_history)?scanInput.api_football_history.length:0});
   try{
     await db.prepare("INSERT INTO scan_runs (id,owner_id,scan_date,source,started_at,completed_at,status,matches_found,notes,created_at,matches_count) VALUES (?,?,?,?,?,NULL,'started',0,NULL,?,0)")
       .bind(scanId,user.id,day,scanSource,started,started).run();
-    scanStage="LOAD_FIXTURE_INPUTS";
+    logScanStage("LOAD_FIXTURE_INPUTS");
     const globalWindowEndDay=addCalendarDaysToDayKey(day,GLOBAL_FIXTURE_WINDOW_DAYS-1);
     const existingFixturesQuery=buildD1ScanExistingFixturesQuery(
       user.id,day,globalAnalysisOnly?"global":"europe",globalWindowEndDay,
@@ -1473,8 +1480,12 @@ export default defineHandler(async(event)=>{
     const footyNomadFixtureError=hasCanonicalBrowserFixtures?footySupplemental.error:null;
     // Previously discovered same-day fixtures from every persisted app source
     // are part of this scan too, not just records used for duplicate matching.
-    scanStage="PERSIST_DAILY_FIXTURES";
+    logScanStage("PERSIST_DAILY_FIXTURES");
     const matches=await saveMatches(db,user.id,scanId,fixtures,existing.results??[]);
+    console.log("[d1-scan-input-counts]",{
+      scan_id:scanId,scope:scanScope,fixtures_received:fixtures.length,
+      existing_fixture_rows:(existing.results??[]).length,fixtures_saved:matches.length,
+    });
     // Persist the provider's independent forecast against the fixture itself.
     // It must not depend on a Moneyball prediction row or bookmaker odds.
     const providerForecastStatements:ReturnType<D1DatabaseBinding["prepare"]>[]=[];
@@ -1507,13 +1518,17 @@ export default defineHandler(async(event)=>{
         typeof forecast["advice"]==="string"?forecast["advice"]:null
       ));
     }
-    scanStage="PERSIST_API_FOOTBALL_FORECASTS";
+    logScanStage("PERSIST_API_FOOTBALL_FORECASTS");
     await runD1StatementBatches(db,providerForecastStatements,{batchSize:40,pauseMs:75});
     const browserHistoryLookupRequested=Array.isArray(scanInput.api_football_history)||
       Boolean(scanInput.api_football_history_stats&&typeof scanInput.api_football_history_stats==="object");
-    scanStage="PERSIST_GLOBAL_OR_EUROPE_HISTORY";
+    logScanStage("PERSIST_GLOBAL_OR_EUROPE_HISTORY");
+    console.log("[d1-scan-history-payload]",{
+      scan_id:scanId,scope:scanScope,raw_rows:Array.isArray(scanInput.api_football_history)?scanInput.api_football_history.length:0,
+      history_lookup_requested:browserHistoryLookupRequested,
+    });
     const historySyncBase=browserMode&&browserHistoryLookupRequested
-      ? await syncApiFootballHistory(db,user.id,scanInput.api_football_history,scanScope,(stage)=>{scanStage=stage==="MATCHES"?"PERSIST_GLOBAL_OR_EUROPE_HISTORY_MATCHES":"PERSIST_GLOBAL_OR_EUROPE_HISTORY_RESULTS";})
+      ? await syncApiFootballHistory(db,user.id,scanInput.api_football_history,scanScope,(stage)=>{logScanStage(stage==="MATCHES"?"PERSIST_GLOBAL_OR_EUROPE_HISTORY_MATCHES":"PERSIST_GLOBAL_OR_EUROPE_HISTORY_RESULTS");})
       : {
         teams_requested:0,fixtures_received:0,results_saved:0,fixtures_skipped:0,
         persistence_warnings:[],skipped_reason:"PERSISTENT_D1_HISTORY",
@@ -1565,9 +1580,9 @@ export default defineHandler(async(event)=>{
       // reads; if the archive read hits the resource window, continue with
       // owner-verified history only rather than fanning out into per-target
       // retry queries that multiply the same archive scan.
-      scanStage="EUROPE_OWNER_VERIFIED_HISTORY_READ";
+      logScanStage("EUROPE_OWNER_VERIFIED_HISTORY_READ");
       verifiedHistory=await readHistory(db,user.id,scanScope);
-      scanStage="EUROPE_SHARED_ARCHIVE_HISTORY_READ";
+      logScanStage("EUROPE_SHARED_ARCHIVE_HISTORY_READ");
       archivedHistory=await readD1EuropeanArchiveHistory(
         db,matches,"EUROPEAN_ARCHIVE",EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,false,
       );
@@ -1581,6 +1596,11 @@ export default defineHandler(async(event)=>{
       ]);
     }
     const mergedHistory = mergeEuropeanArchiveHistory(verifiedHistory,archivedHistory.rows);
+    console.log("[d1-scan-history-loaded]",{
+      scan_id:scanId,scope:scanScope,owner_verified_rows:verifiedHistory.length,
+      archive_rows:archivedHistory.rows.length,merged_rows:mergedHistory.rows.length,
+      archive_degraded_reason:archivedHistory.degraded_reason??null,
+    });
     const history = mergedHistory.rows;
     const europeanEloLeagueIdByMatch=new Map<string,number>();
     const europeanEloLeagueIdsSelectedForScan=new Set<number>();
@@ -1622,7 +1642,7 @@ export default defineHandler(async(event)=>{
             .filter(Number.isFinite)
             .reduce((latest,value)=>Math.max(latest,value),0);
           try{
-            scanStage="EUROPE_ELO_SHADOW_FULL_LEAGUE_CONTEXT_READ";
+            logScanStage("EUROPE_ELO_SHADOW_FULL_LEAGUE_CONTEXT_READ");
             const eloArchive=await readD1EuropeanArchiveLeagueHistory(
               db,selectedLeagueIds,new Date(latestTargetKickoff).toISOString(),
               EUROPEAN_ELO_SHADOW_MAX_FIXTURES_PER_LEAGUE,
@@ -1640,8 +1660,9 @@ export default defineHandler(async(event)=>{
     }
     // provider_odds.match_id references matches inside the separate ODDS database.
     // Mirror fresh fixtures before any odds insert so the shard FK can be satisfied.
-    if(scanScope==="europe")scanStage="EUROPE_MIRROR_SCAN_MATCHES_TO_ODDS";
+    if(scanScope==="europe")logScanStage("EUROPE_MIRROR_SCAN_MATCHES_TO_ODDS");
     await mirrorD1MatchesToOdds(oddsDb,matches);
+    console.log("[d1-scan-odds-mirror]",{scan_id:scanId,fixtures:matches.length});
     let imported=0,apiStatus=env.API_FOOTBALL_KEY?"configured":"not_configured";
     let apiDiagnostic:{code:string;message:string;http_status:number|null}|null=null;
     let apiAccount:ApiFootballAccountStatus|null=browserApiAccount;
@@ -1844,8 +1865,11 @@ export default defineHandler(async(event)=>{
     // Load the primary source before deciding which fixtures need a secondary search.
     // The fallback is fixture-scoped and is also triggered when a likely pick has
     // no exact market/selection price or no source clears the +3% EV requirement.
-    if(scanScope==="europe")scanStage="EUROPE_READ_PRIMARY_QUOTES";
+    if(scanScope==="europe")logScanStage("EUROPE_READ_PRIMARY_QUOTES");
     let quotes=await loadQuotes(oddsDb,user.id,matches.map(x=>x.id));
+    console.log("[d1-scan-primary-quotes]",{
+      scan_id:scanId,fixtures:matches.length,quotes:[...quotes.values()].reduce((sum,list)=>sum+list.length,0),
+    });
 
     // The odds-fallback eligibility pass and the prediction persistence pass
     // need identical history/form/Poisson inputs. Build them once per fixture
@@ -1963,8 +1987,9 @@ export default defineHandler(async(event)=>{
       }
     }
     const quoteCount=[...quotes.values()].reduce((sum,list)=>sum+list.length,0);
-    if(scanScope==="europe")scanStage="EUROPE_READ_EXISTING_PREDICTIONS";
+    if(scanScope==="europe")logScanStage("EUROPE_READ_EXISTING_PREDICTIONS");
     const priorPredictions=await readExistingPredictions(db,user.id,matches.map(x=>x.id),env.PREDICTIONS_A,env.PREDICTIONS_B);
+    console.log("[d1-scan-prior-predictions]",{scan_id:scanId,rows:priorPredictions.length});
     const lockStatements:{store:"main"|"a"|"b";statement:ReturnType<D1DatabaseBinding["prepare"]>}[]=[];
     const predictionsWithLockedOdds=new Set<string>();
     let approved=0,rejected=0,lockedPredictionsReused=0,refreshedUnpricedPredictions=0,refreshedLockedRejections=0,modelMarketsEvaluated=0,modelMarketsWithQuotes=0,modelMarketsWithoutFreshQuotes=0,modelMarketsRawEvAtLeast3Pct=0,modelMarketsRawEvBelow3Pct=0,deferredUnpricedPredictions=0,globalAnalysisForecastsCreated=0,globalAnalysisForecastsUpdated=0;
@@ -2391,14 +2416,20 @@ export default defineHandler(async(event)=>{
       model_input_cache_hits:modelInputCacheHits,history_rows:history.length,
       predictions_prepared:statements.length,locked_predictions_prepared:lockStatements.length,
     });
-    scanStage="PERSIST_PREDICTIONS";
+    logScanStage("PERSIST_PREDICTIONS");
     for(const store of ["main","a","b"] as const){
       const batch=lockStatements.filter(item=>item.store===store).map(item=>item.statement);
       const target=store==="a"?env.PREDICTIONS_A:store==="b"?env.PREDICTIONS_B:db;
       if(batch.length&&target)await runD1StatementBatches(target,batch,{batchSize:40,pauseMs:75});
     }
     await runD1StatementBatches(db,statements,{batchSize:40,pauseMs:100});
-    scanStage="FINALIZE_SCAN_RUN";
+    logScanStage("FINALIZE_SCAN_RUN");
+    console.log("[d1-scan-predictions-ready]",{
+      scan_id:scanId,scope:scanScope,fixtures_analyzed:fixturesAnalyzed,
+      model_input_computations:modelInputComputations,model_input_cache_hits:modelInputCacheHits,
+      history_rows:history.length,prediction_statements:statements.length,
+      locked_prediction_statements:lockStatements.length,quotes:quoteCount,
+    });
     const completed=new Date().toISOString();
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='completed',matches_found=?,matches_count=?,notes=? WHERE id=? AND owner_id=?")
       .bind(completed,matches.length,matches.length,
