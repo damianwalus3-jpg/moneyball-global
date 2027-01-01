@@ -25,7 +25,7 @@ import { brusselsDateKey, clearBrowserApiFootballKey, getBrowserApiFootballOddsC
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { getCouponEffectiveBrusselsDay } from "@/lib/coupon-date-filter";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
-import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldKeepDailyScanClockActive, shouldRefreshEuropeanCouponEvidence, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
+import { GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldKeepDailyScanClockActive, shouldRefreshEuropeanCouponEvidence, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
 import { buildEuropeanCouponProposalPlan, isEuropeanWaitingForFreshQuote } from "@/lib/coupon-proposal-policy";
 
