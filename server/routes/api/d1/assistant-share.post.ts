@@ -6,9 +6,9 @@ import {
   randomToken,
   sha256,
   validOrigin,
-} from "../../../../utils/d1-auth";
-import { D1_MATCHES_SELECT, latestD1MatchPredictions } from "../../../../utils/d1-match-page";
-import { buildAssistantSharePayload } from "../../../../utils/d1-assistant-share";
+} from "../../../utils/d1-auth";
+import { D1_MATCHES_SELECT, latestD1MatchPredictions } from "../../../utils/d1-match-page";
+import { buildAssistantSharePayload } from "../../../utils/d1-assistant-share";
 
 const EUROPA_SCAN_SOURCE = "API-Football Europe + D1 Poisson";
 const SHARE_DATASET_PREFIX = "assistant_share_v1:";
@@ -91,7 +91,7 @@ export default defineHandler(async (event) => {
     stage = "share_rate_limit";
     const recent = await db.prepare(
       "SELECT COUNT(*) AS count FROM moneyball_import_state " +
-      "WHERE dataset LIKE ? AND updated_at >= ? AND json_extract(last_id,'$.owner_hash')=?",
+      "WHERE dataset LIKE ? AND updated_at >= ? AND json_valid(last_id)=1 AND json_extract(last_id,'$.owner_hash')=?",
     ).bind(
       SHARE_DATASET_PREFIX + "%",
       new Date(Date.now() - SHARE_RATE_WINDOW_MS).toISOString(),
