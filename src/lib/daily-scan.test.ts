@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EUROPE_DAILY_SCAN_SOURCE, EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "./daily-scan";
+import { EUROPE_DAILY_SCAN_SOURCE, EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldKeepDailyScanClockActive, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "./daily-scan";
 
 describe("Europe and Global Beta fixture scope", () => {
   it("keeps M49 European fixtures in Europe after their shared row was last touched by Global Beta", () => {
@@ -40,6 +40,37 @@ describe("Europe and Global Beta fixture scope", () => {
       competition: "Premier League",
       scanSource: "API-Football Global Beta · analysis only",
     }, "europe")).toBe(false);
+  });
+});
+
+describe("active scan page clock", () => {
+  it("keeps the clock running on today's EUROPA page even after odds pagination completes", () => {
+    expect(shouldKeepDailyScanClockActive({
+      scope: "europe",
+      dayMode: "today",
+      oddsContinuationPending: false,
+    })).toBe(true);
+  });
+
+  it("keeps GLOBAL's active-page clock and any pending odds continuation", () => {
+    expect(shouldKeepDailyScanClockActive({
+      scope: "global",
+      dayMode: "today",
+      oddsContinuationPending: false,
+    })).toBe(true);
+    expect(shouldKeepDailyScanClockActive({
+      scope: "europe",
+      dayMode: "tomorrow",
+      oddsContinuationPending: true,
+    })).toBe(true);
+  });
+
+  it("does not run an idle clock on the EUROPA tomorrow page", () => {
+    expect(shouldKeepDailyScanClockActive({
+      scope: "europe",
+      dayMode: "tomorrow",
+      oddsContinuationPending: false,
+    })).toBe(false);
   });
 });
 
