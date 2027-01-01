@@ -28,10 +28,22 @@ For every eligible European fixture, use the most recent real, confirmed pre-mat
 - Previously saved coupon legs and their locked prices are not rewritten.
 - No changes to the GLOBAL G3/G4/G6 model or bookmaker flow.
 
-## Verification status
+## Verification — merged and deployed 2027-01-01
 
-- Branch: `fix/europa-latest-odds-and-full-fixture-probes-20270101`.
-- PR CI, TypeScript, app build, Cron validation, Wrangler dry-run and Cloudflare deployment: pending.
-- Authenticated Android EUROPA scan after deployment: pending. It must confirm all listed fixtures were considered, the API probe stats show no unexplained 30-fixture truncation, and each found quote carries source/bookmaker/capture timestamps.
+- PR #903 merged to `main` at 21:18:02 UTC: https://github.com/damianwalus3-jpg/moneyball-global/pull/903.
+- Merge commit: `35bf6e4bfe4eadf5e980af2f1768adf70e9109a5`.
+- Exact PR-head CI run #53200853925: SUCCESS — tests, TypeScript, application build, Cron validation and Wrangler dry-run all passed.
+- Post-merge main CI run #53201097227: SUCCESS.
+- Cloudflare Workers production build check: SUCCESS; build ID `87a83383-a768-49b7-bfba-b900297fbe5c`.
+- Cloudflare production deploy run #53201097282: SUCCESS at 21:19:59 UTC.
+- Production G4 read-only odds audit run #53201097263: SUCCESS.
+- Post-deploy public health check: `ok=true`, `schema_ready=true`, all four D1 databases ready at 37/37 migrations with no missing tables. European public history remains complete: 68/68 leagues and 36,087 results from 2024-01-01.
+- No database migration or destructive data change was performed by this repair.
+
+## Remaining authenticated acceptance
+
+- A manual EUROPA scan after the deployment has not been run from the user's authenticated Android browser. The browser-local API-Football key and user session are not available to the CI/deployment environment.
+- Run one manual EUROPA scan and verify: the ODDS mirror stage succeeds; fixture list and odds-page completeness are reported; odds fixture-probe counters cover every eligible missing/stale fixture subject to real API quotas; each chosen quote shows bookmaker, provider and capture/poll/price timestamps; financial coupons are saved/read back with matching immutable observation IDs and legs.
+- If no real quote exists, the fixture must remain without a price; never fabricate odds or report a stale historical snapshot as a live offer.
 - Coupon read-back and bankroll/ledger reconciliation remain separate acceptance checks.
-- No project completion percentage is increased by this isolated fix. The 71.67% metric in project docs is only the GLOBAL Stage 3 engineering-readiness score, not whole-product completion.
+- Do not increase whole-product completion from this isolated fix. The 71.67% metric in project docs is only the GLOBAL Stage 3 engineering-readiness score, not whole-product completion.
