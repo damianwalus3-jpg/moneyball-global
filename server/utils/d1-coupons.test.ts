@@ -44,6 +44,8 @@ describe("immutable coupon-leg bookmaker price snapshot", () => {
       odds_source: "API-Football",
       odds_bookmaker: "Bwin",
       odds_quote_id: "provider-quote-123",
+      odds_observation_id: null,
+      odds_record_kind: null,
       odds_captured_at: "2026-12-24T08:30:00.000Z",
       odds_provider_polled_at: "2026-12-24T08:30:00.000Z",
       odds_price_timestamp: "2026-12-24T08:29:00.000Z",
@@ -55,6 +57,33 @@ describe("immutable coupon-leg bookmaker price snapshot", () => {
   it("keeps the EUROPA same-scan policy separately labelled", () => {
     expect(buildCouponLegOddsSnapshot({ ...quote, scanScope: "europe", nowMs: Date.parse("2026-12-24T09:00:00.000Z") }).odds_snapshot_policy)
       .toBe("SAME_SCAN_DECISION_SNAPSHOT");
+  });
+
+  it("persists an old but confirmed pre-match observation as an immutable historical quote snapshot", () => {
+    const snapshot = buildCouponLegOddsSnapshot({
+      odds: 1.88,
+      provider: "API-Football",
+      bookmaker: "Bwin Belgium",
+      quoteId: "provider-quote-original-id",
+      observationId: "history-observation-id",
+      recordKind: "LIVE_OBSERVATION",
+      capturedAt: "2026-12-24T00:30:00.000Z",
+      providerPolledAt: "2026-12-24T00:29:00.000Z",
+      priceTimestamp: "2026-12-24T00:20:00.000Z",
+      kickoffAt: "2026-12-24T12:00:00.000Z",
+      phase: "prematch",
+      suspended: false,
+      scanScope: "europe",
+      nowMs: Date.parse("2026-12-24T10:00:00.000Z"),
+    });
+    expect(snapshot).toMatchObject({
+      odds_quote_id: "provider-quote-original-id",
+      odds_observation_id: "history-observation-id",
+      odds_record_kind: "LIVE_OBSERVATION",
+      odds_snapshot_policy: "LATEST_CONFIRMED_PREMATCH_IMMUTABLE",
+      odds: 1.88,
+      odds_captured_at: "2026-12-24T00:30:00.000Z",
+    });
   });
 
   it("allows a manual source only with a real capture time, named bookmaker and valid prematch price", () => {
