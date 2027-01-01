@@ -28,7 +28,7 @@ import {
   isFinishedStatus,
 } from "../../../../src/lib/domain";
 import type { Match } from "../../../../src/lib/types";
-import { addCalendarDaysToDayKey, brusselsDayKey, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
+import { addCalendarDaysToDayKey, brusselsDayKey, brusselsInputToISO, isFutureBrusselsKickoffWithinDays } from "../../../../src/lib/time";
 import { getCouponEffectiveBrusselsDay } from "../../../../src/lib/coupon-date-filter";
 import { isFreshConfirmedManualQuote } from "../../../../supabase/functions/_shared/provider-odds-validation";
 import { isFreshManualCouponQuoteForKickoff } from "../../../../supabase/functions/_shared/coupon-quote-freshness";
