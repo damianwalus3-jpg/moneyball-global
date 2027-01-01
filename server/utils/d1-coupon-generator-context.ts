@@ -27,8 +27,8 @@ export function buildD1CouponGeneratorMatchesQuery(
       "SELECT * FROM matches WHERE owner_id = ? AND " +
       "((kickoff_at >= ? AND kickoff_at < ?) OR " +
       "(kickoff_at IS NULL AND kickoff_date BETWEEN ? AND ?)) " +
-      "ORDER BY COALESCE(kickoff_at, kickoff_date) ASC, id ASC LIMIT ?",
-    bindings: [ownerId, from, to, targetDay, nextDay, D1_COUPON_GENERATOR_MAX_MATCHES + 1],
+      "ORDER BY COALESCE(kickoff_at, kickoff_date) ASC, id ASC LIMIT ${D1_COUPON_GENERATOR_MAX_MATCHES + 1}",
+    bindings: [ownerId, from, to, targetDay, nextDay],
   };
 }
 
@@ -67,8 +67,8 @@ export function buildD1CouponGeneratorPredictionQueries(
     queries.push({
       sql:
         "SELECT * FROM predictions WHERE owner_id = ? AND settlement_status = 'pending' " +
-        "AND match_id IN (" + placeholders + ") ORDER BY created_at DESC, id DESC LIMIT ?",
-      bindings: [ownerId, ...chunk, D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE + 1],
+        "AND match_id IN (" + placeholders + ") ORDER BY created_at DESC, id DESC LIMIT ${D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE + 1}",
+      bindings: [ownerId, ...chunk],
     });
   }
   return queries;
@@ -85,8 +85,8 @@ export function buildD1CouponGeneratorLinkedPredictionQueries(
     const placeholders = chunk.map(() => "?").join(",");
     queries.push({
       sql:
-        "SELECT * FROM predictions WHERE owner_id = ? AND id IN (" + placeholders + ") LIMIT ?",
-      bindings: [ownerId, ...chunk, D1_COUPON_GENERATOR_MAX_LEGS + 1],
+        "SELECT * FROM predictions WHERE owner_id = ? AND id IN (" + placeholders + ") LIMIT ${D1_COUPON_GENERATOR_MAX_LEGS + 1}",
+      bindings: [ownerId, ...chunk],
     });
   }
   return queries;
