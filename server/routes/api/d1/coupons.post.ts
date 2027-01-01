@@ -845,7 +845,7 @@ export default defineHandler(async (event) => {
           "(id, owner_id, scan_run_id, name, coupon_type, status, target_legs, " +
           "combined_odds, stake, potential_return, created_at, notes, total_odds, " +
           "combined_probability, source_class) " +
-          "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, 'MODEL')",
+          "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       ).bind(
         couponId,
         user.id,
@@ -854,12 +854,13 @@ export default defineHandler(async (event) => {
         input.options.couponType,
         input.options.targetLegs,
         odds,
-        input.options.stake,
+        input.options.outcomeOnly ? null : input.options.stake,
         potentialReturn,
         createdAt,
         couponNotes,
         odds,
         selectedWithQuotes.reduce((total, item) => total * (item.effectiveProbability / 100), 1) * 100,
+        input.options.outcomeOnly ? "PAPER" : "MODEL",
       ));
 
       for (const [legIndex, item] of selectedWithQuotes.entries()) {
@@ -874,15 +875,15 @@ export default defineHandler(async (event) => {
           couponId,
           prediction.id,
           legIndex + 1,
-          item.oddsSnapshot.odds,
-          item.oddsSnapshot.odds_source,
-          item.oddsSnapshot.odds_bookmaker,
-          item.oddsSnapshot.odds_quote_id,
-          item.oddsSnapshot.odds_captured_at,
-          item.oddsSnapshot.odds_provider_polled_at,
-          item.oddsSnapshot.odds_price_timestamp,
-          item.oddsSnapshot.odds_source_url,
-          item.oddsSnapshot.odds_snapshot_policy,
+          item.oddsSnapshot?.odds ?? null,
+          item.oddsSnapshot?.odds_source ?? null,
+          item.oddsSnapshot?.odds_bookmaker ?? null,
+          item.oddsSnapshot?.odds_quote_id ?? null,
+          item.oddsSnapshot?.odds_captured_at ?? null,
+          item.oddsSnapshot?.odds_provider_polled_at ?? null,
+          item.oddsSnapshot?.odds_price_timestamp ?? null,
+          item.oddsSnapshot?.odds_source_url ?? null,
+          item.oddsSnapshot?.odds_snapshot_policy ?? null,
           createdAt,
           prediction.match_id,
           prediction.market,
@@ -891,7 +892,7 @@ export default defineHandler(async (event) => {
         ));
       }
 
-      statements.push(db.prepare(
+      if (!input.options.outcomeOnly) statements.push(db.prepare(
         "INSERT INTO bankroll_transactions " +
           "(id, owner_id, transaction_type, amount, balance_after, coupon_id, occurred_at, note, type) " +
           "SELECT ?, ?, 'stake', ?, ROUND(COALESCE(" +
