@@ -7,7 +7,7 @@ import { isEuropeanFootballCountry, isGeographicEuropeCountry } from "../../../.
 import { isEligibleApiFootballSeniorCompetition, isEligibleApiFootballGlobalTargetCompetition, isEligibleDomesticSeniorLeague, getGlobalCompetitionTypeFromName } from "../../../../../supabase/functions/_shared/domestic-league-scope";
 import { isExcludedSeniorTeam, isWomensTeam } from "../../../../../supabase/functions/_shared/team-normalization";
 import { isEligibleApiFootballHistoryLookupRecord } from "../../../../utils/d1-owner-history-eligibility";
-import { compareProviderQuotes, isFreshConfirmedProviderQuote, selectGlobalProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
+import { compareProviderQuoteRecency, compareProviderQuotes, isFreshConfirmedProviderQuote, selectGlobalProviderQuoteForMinimumExpectedValue } from "../../../../../supabase/functions/_shared/provider-odds-validation";
 import { buildMarketConsensusSnapshotsIfComplete } from "../../../../utils/provider-market-consensus";
 import { calculatePoissonPicks, modelCoverage, summarizeTeamForm, type HistoricalMatchRow, type TeamFormSummary } from "../../../../utils/d1-prediction-engine";
 import { hasEuropeanCouponHistory, MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES } from "../../../../../src/lib/european-history-policy";
@@ -1144,7 +1144,7 @@ async function importOpenMatchdayNamedOdds(
   return stats;
 }
 
-async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[]):Promise<Map<string,QuoteRow[]>>{
+async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[],scope:"europe"|"global"="global"):Promise<Map<string,QuoteRow[]>>{
   const output=new Map<string,QuoteRow[]>();
   const capturedSince=new Date(Date.now()-SIX_HOURS).toISOString();
   for(let offset=0;offset<matchIds.length;offset+=70){
@@ -1169,7 +1169,7 @@ async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[
       pageOffset+=rows.length;
     }
   }
-  for(const list of output.values())list.sort(compareProviderQuotes);
+  for(const list of output.values())list.sort(scope==="europe"?compareProviderQuoteRecency:compareProviderQuotes);
   return output;
 }
 
@@ -1184,7 +1184,7 @@ async function loadQuotesForScan(
   matches:readonly MatchRow[],
   scope:"europe"|"global",
 ):Promise<Map<string,QuoteRow[]>>{
-  if(scope==="global")return loadQuotes(oddsDb,owner,matches.map(match=>match.id));
+  if(scope==="global")return loadQuotes(oddsDb,owner,matches.map(match=>match.id),"global");
   try{
     return await loadLatestConfirmedPrematchQuoteObservations(oddsDb,owner,matches) as Map<string,QuoteRow[]>;
   }catch(error){
@@ -1192,7 +1192,7 @@ async function loadQuotesForScan(
       reason:error instanceof Error?error.message:"UNKNOWN",
       fallback:"RECENT_PROVIDER_ODDS_CACHE",
     });
-    return loadQuotes(oddsDb,owner,matches.map(match=>match.id));
+    return loadQuotes(oddsDb,owner,matches.map(match=>match.id),"europe");
   }
 }
 function formLabel(form:TeamFormSummary){return form.wins+"W-"+form.draws+"D-"+form.losses+"L, gole "+form.goals_for+":"+form.goals_against+" ("+form.matches+" meczów)";}
