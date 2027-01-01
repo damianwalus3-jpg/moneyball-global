@@ -79,15 +79,15 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
       .toBe("2026-12-31T12:05:00.000Z");
   });
 
-  it("backs off a stable missing full-time 1X2 catalogue without spending quota every Cron slot", () => {
+  it("retries a stable missing full-time 1X2 catalogue no more than once per day", () => {
     const state = {
       status: "blocked",
       reason: "ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE",
       updated_at: "2027-01-01T01:00:00.000Z",
     };
-    expect(getGlobalG3MarketCatalogueRetryAt(state, Date.parse("2027-01-01T01:09:59.999Z")))
-      .toBe("2027-01-01T01:10:00.000Z");
-    expect(getGlobalG3MarketCatalogueRetryAt(state, Date.parse("2027-01-01T01:10:00.000Z")))
+    expect(getGlobalG3MarketCatalogueRetryAt(state, Date.parse("2027-01-02T00:59:59.999Z")))
+      .toBe("2027-01-02T01:00:00.000Z");
+    expect(getGlobalG3MarketCatalogueRetryAt(state, Date.parse("2027-01-02T01:00:00.000Z")))
       .toBeNull();
     expect(getGlobalG3MarketCatalogueRetryAt({
       ...state,
