@@ -424,27 +424,43 @@ export function oddsPapiFixtureMatchesApp(
   return Number.isSafeInteger(statusId) && statusId === 0;
 }
 
-/** Standard full-time soccer markets only; the OddsPapi catalogue marks player props separately. */
+/** Only supported standard full-time soccer markets are admitted from the catalogue. */
+const ODDSPAPI_STANDARD_SOCCER_MARKET_TYPES = new Set([
+  "1x2",
+  "doublechance",
+  "bothteamsscore",
+  "totals",
+]);
+
+function normalizeOddsPapiMarketType(value: unknown): string {
+  return String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
 export function isOddsPapiStandardSoccerMarket(value: Record<string, unknown>): boolean {
-  return value["sportId"] === 10 && value["playerProp"] === false &&
-    String(value["period"] ?? "").trim().toLowerCase() === "fulltime";
+  const marketType = normalizeOddsPapiMarketType(value["marketType"]);
+  return value["sportId"] === 10 &&
+    value["playerProp"] === false &&
+    String(value["period"] ?? "").trim().toLowerCase() === "fulltime" &&
+    ODDSPAPI_STANDARD_SOCCER_MARKET_TYPES.has(marketType);
 }
 
 export function mapOddsPapiSelection(
   market: Record<string, unknown>,
   outcomeName: string,
 ): { market: "1X2" | "DOUBLE_CHANCE" | "GOALS"; selection: string } | null {
-  const type = String(market["marketType"] ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-  const name = String(market["marketName"] ?? "").toLowerCase();
+  const rawMarketType = String(market["marketType"] ?? "").trim();
+  const hasMarketType = rawMarketType.length > 0;
+  const type = normalizeOddsPapiMarketType(rawMarketType);
+  const name = String(market["marketName"] ?? "").trim().toLowerCase().replace(/\s+/g, " ");
   const outcome = outcomeName.toLowerCase().trim().replace(/\s+/g, " ");
-  const period = String(market["period"] ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
-  // Only accept explicitly full-match markets; never let first-half or other
-  // period markets masquerade as full-time selections in Moneyball.
+  const period = normalizeOddsPapiMarketType(market["period"]);
   if (period !== "fulltime") return null;
 
-  if (type === "1x2" || name.includes("full time result") || name === "match winner") {
-    // Official OddsPapi /markets catalogue uses 1 / X / 2; retain the
-    // translated Home / Draw / Away aliases for bookmaker-specific labels.
+  // If the provider supplies a canonical marketType, it takes precedence over
+  // translated labels. Name-only compatibility is allowed only when the type
+  // is genuinely absent, never when a different market type is present.
+  if (type === "1x2" || (!hasMarketType &&
+      (name === "full time result" || name === "full-time result" || name === "match winner"))) {
     const selection = ["1", "home", "home win", "home team"].includes(outcome)
       ? "1"
       : ["x", "draw", "the draw", "tie"].includes(outcome)
@@ -455,7 +471,7 @@ export function mapOddsPapiSelection(
     return selection ? { market: "1X2", selection } : null;
   }
 
-  if (type.includes("double") || name.includes("double chance")) {
+  if (type === "doublechance" || (!hasMarketType && name === "double chance")) {
     const compact = outcome.replace(/[^a-z0-9]+/g, "");
     const selection = ["1x", "homedraw", "homeordraw"].includes(compact)
       ? "1X"
@@ -467,7 +483,8 @@ export function mapOddsPapiSelection(
     return selection ? { market: "DOUBLE_CHANCE", selection } : null;
   }
 
-  if (name.includes("both teams to score") || name === "btts" || type === "btts") {
+  if (type === "bothteamsscore" || (!hasMarketType &&
+      (name === "both teams to score" || name === "btts"))) {
     return ["yes", "both teams to score yes"].includes(outcome)
       ? { market: "GOALS", selection: "BTTS_YES" }
       : ["no", "both teams to score no"].includes(outcome)
@@ -475,7 +492,10 @@ export function mapOddsPapiSelection(
         : null;
   }
 
-  if (type.includes("total") || name.includes("over under") || name.includes("total goals")) {
+  // Only "totals" is match-goals. Corners, bookings, shots and team totals
+  // are distinct canonical markets even when their outcomes say Over/Under.
+  if (type === "totals" || (!hasMarketType &&
+      (name === "total goals" || name === "over under" || name === "over under full time"))) {
     const outcomeMatch = outcome.match(/^(over|under)(?:\s+([0-9]+(?:[.,][0-9]+)?))?$/);
     if (!outcomeMatch) return null;
     const direction = outcomeMatch[1] === "over" ? "OVER" : "UNDER";
@@ -486,8 +506,6 @@ export function mapOddsPapiSelection(
       : /^\d+(?:[.,]\d+)?$/.test(String(rawHandicap).trim())
         ? String(rawHandicap).trim().replace(",", ".")
         : null;
-    // A non-numeric/Asian split line or disagreement between the provider's
-    // market handicap and outcome label must never be guessed.
     if (rawHandicap != null && handicapLine == null) return null;
     if (outcomeLine && handicapLine && outcomeLine !== handicapLine) return null;
     const line = handicapLine ?? outcomeLine ?? "";
@@ -497,6 +515,40 @@ export function mapOddsPapiSelection(
   }
 
   return null;
+}
+
+/** Revalidate persisted OddsPapi cache rows against the source market metadata. */
+export function isOddsPapiStoredQuoteMappingValid(
+  rawQuote: unknown,
+  mappedMarket: unknown,
+  mappedSelection: unknown,
+): boolean {
+  if (typeof rawQuote !== "string" || !rawQuote.trim()) return false;
+  let parsed: unknown;
+  try { parsed = JSON.parse(rawQuote); } catch { return false; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+  const raw = parsed as Record<string, unknown>;
+  const market = raw["market"];
+  if (!market || typeof market !== "object" || Array.isArray(market)) return false;
+  const marketRecord = market as Record<string, unknown>;
+  if (!isOddsPapiStandardSoccerMarket(marketRecord)) return false;
+
+  const type = normalizeOddsPapiMarketType(marketRecord["marketType"]);
+  const normalizedMarket = String(mappedMarket ?? "").trim().toUpperCase();
+  const normalizedSelection = String(mappedSelection ?? "").trim().toUpperCase();
+  const expectedType = normalizedMarket === "1X2" ? "1x2"
+    : normalizedMarket === "DOUBLE_CHANCE" ? "doublechance"
+    : normalizedMarket === "GOALS" && normalizedSelection.startsWith("BTTS_") ? "bothteamsscore"
+    : normalizedMarket === "GOALS" && /^(OVER|UNDER)_/.test(normalizedSelection) ? "totals"
+    : "";
+  if (!expectedType || type !== expectedType) return false;
+
+  const outcome = raw["outcome"];
+  const outcomeName = outcome && typeof outcome === "object" && !Array.isArray(outcome)
+    ? (outcome as Record<string, unknown>)["outcomeName"] : null;
+  if (typeof outcomeName !== "string" || !outcomeName.trim()) return true;
+  const remapped = mapOddsPapiSelection(marketRecord, outcomeName);
+  return remapped?.market === normalizedMarket && remapped.selection === normalizedSelection;
 }
 
 /**

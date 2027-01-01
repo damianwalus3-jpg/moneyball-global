@@ -25,7 +25,7 @@ import { buildDecisionQuoteSnapshotCoverage, findFrozenPredictionQuote, findReus
 import { GLOBAL_BETA_MAX_MATCHES_PER_TEAM, GLOBAL_BETA_MIN_HISTORY_COVERAGE_PERCENT, GLOBAL_BETA_MIN_TEAM_HISTORY_MATCHES, globalBetaAnalysisDisposition, selectGlobalBetaAnalysisPicks, summarizeGlobalBetaCountryHistoryCoverage } from "../../../../utils/d1-global-beta-analysis";
 import { API_FOOTBALL_ODDS_MAX_AGE_MS, classifyApiFootballOddsUpdate } from "../../../../utils/api-football-odds-freshness";
 import { validateApiFootballPaginationPage } from "../../../../../src/lib/api-football-pagination";
-import { calculateOddsPapiMonthlyAppRequestLimit, ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE, getOddsPapiAccountAccessFailure, isOddsPapiKeyConfigured, isOddsPapiSoccerFixtureInAppScope, isOddsPapiStandardSoccerMarket, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
+import { calculateOddsPapiMonthlyAppRequestLimit, ODDSPAPI_GLOBAL_G3_DISCOVERY_REQUEST_RESERVE, getOddsPapiAccountAccessFailure, isOddsPapiKeyConfigured, isOddsPapiSoccerFixtureInAppScope, isOddsPapiStandardSoccerMarket, isOddsPapiStoredQuoteMappingValid, isValidOddsPapiChangedAt, mapOddsPapiSelection, oddsPapiFixtureMatchesApp, oddsPapiRequestUrl, redactOddsPapiSecret, resolveOddsPapiAccountAccess } from "../../../../utils/d1-oddspapi";
 import { classifyD1ScanMarketDecision, createD1ScanMarketRejectionCounts, selectOddsFallbackModelPicks } from "../../../../utils/d1-scan-market-diagnostics";
 import { getOwnerVerifiedHistorySources, getOwnerVerifiedHistoryStartAt, isEligibleOwnerVerifiedGlobalHistoryRecord, isEligibleOwnerVerifiedHistoryRecord } from "../../../../utils/d1-owner-history-eligibility";
 import { hasCompleteOddsPagination } from "../../../../utils/d1-scan-completion";
@@ -45,7 +45,7 @@ type MatchRow = Fixture & { id:string; owner_id:string };
 type QuoteRow = Record<string,unknown> & {
   id:string; match_id:string; provider:string; bookmaker:string; odds:number; phase:string;
   suspended:number|boolean; price_timestamp:string; provider_polled_at:string; captured_at:string;
-  mapped_market:string; mapped_selection:string;
+  raw_quote?:string|null; mapped_market:string; mapped_selection:string;
 };
 async function withD1PreflightReadRetry<T>(operation: () => Promise<T>): Promise<T> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -571,6 +571,7 @@ type OddsPapiImportStats = {
   fixtures_queried: number;
   fixtures_with_quotes: number;
   quotes_saved: number;
+  invalid_market_rows_removed: number;
   older_price_change_timestamps: number;
   missing_timestamps: number;
   bookmakers_available: number;
@@ -676,6 +677,7 @@ async function importOddsPapi(
   scanScope: "europe" | "global" = "europe",
 ): Promise<OddsPapiImportStats> {
   let requests = 0;
+  let invalidMarketRowsRemoved = 0;
   const emptyStats = {
     requests: 0,
     tournaments_checked: 0,
@@ -684,6 +686,7 @@ async function importOddsPapi(
     fixtures_queried: 0,
     fixtures_with_quotes: 0,
     quotes_saved: 0,
+    invalid_market_rows_removed: 0,
     older_price_change_timestamps: 0,
     missing_timestamps: 0,
     bookmakers_available: 0,
@@ -784,6 +787,36 @@ async function importOddsPapi(
     const marketPayload = await fetchOddsPapiPayload("/markets?language=en", apiKey);
     const markets = oddsPapiList(marketPayload).filter(isOddsPapiStandardSoccerMarket);
     const marketById = new Map(markets.map(market => [String(market["marketId"]), market]));
+
+    // Purge only contaminated OddsPapi cache rows for fixtures matched in this
+    // scan. Coupon legs, bankroll transactions and the append-only observation
+    // ledger remain untouched. loadQuotes() independently revalidates raw
+    // provider metadata as a fail-closed second line of defence.
+    const matchedOwnerId = matched[0]!.match.owner_id;
+    const matchedIds = [...new Set(matched.map(item => item.match.id))];
+    for (let offset = 0; offset < matchedIds.length; offset += 70) {
+      const matchChunk = matchedIds.slice(offset, offset + 70);
+      const placeholders = matchChunk.map(() => "?").join(",");
+      const priorRows = await oddsDb.prepare(
+        "SELECT id,raw_quote,mapped_market,mapped_selection FROM provider_odds " +
+          "WHERE owner_id=? AND provider='OddsPapi' AND match_id IN (" + placeholders + ")"
+      ).bind(matchedOwnerId, ...matchChunk).all<{
+        id:string;raw_quote:string|null;mapped_market:string|null;mapped_selection:string|null;
+      }>();
+      const invalidIds = (priorRows.results ?? [])
+        .filter(row => !isOddsPapiStoredQuoteMappingValid(row.raw_quote, row.mapped_market, row.mapped_selection))
+        .map(row => row.id);
+      if (invalidIds.length) {
+        const cleanup = invalidIds.map(id => oddsDb.prepare(
+          "DELETE FROM provider_odds WHERE owner_id=? AND id=? AND provider='OddsPapi'"
+        ).bind(matchedOwnerId, id));
+        await runD1StatementBatches(oddsDb, cleanup, {
+          batchSize: 40, pauseMs: 50, operationName: "oddspapi_invalid_market_cleanup",
+        });
+        invalidMarketRowsRemoved += invalidIds.length;
+      }
+    }
+
     const columns = [
       "id", "owner_id", "match_id", "provider", "provider_fixture_id", "bookmaker",
       "sport", "market_group_id", "market_id", "market_name", "selection_id",
@@ -952,6 +985,7 @@ async function importOddsPapi(
     return {
       status: rows.length > 0 ? "imported" : "no_quotes",
       requests,
+      invalid_market_rows_removed: invalidMarketRowsRemoved,
       tournaments_checked: new Set(providerFixtures.map(item => String(item["tournamentId"] ?? ""))).size,
       provider_fixtures: providerFixtures.length,
       matched_fixtures: matched.length,
@@ -969,6 +1003,7 @@ async function importOddsPapi(
     return {
       ...emptyStats,
       requests,
+      invalid_market_rows_removed: invalidMarketRowsRemoved,
       status: "provider_error",
       error: redactOddsPapiSecret(
         error instanceof Error ? error.message : "ODDSPAPI_PROVIDER_ERROR",
@@ -1126,7 +1161,7 @@ async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[
     let pageOffset=0;
     while(true){
       const result=await oddsDb.prepare(
-        "SELECT id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp,provider_polled_at,captured_at,mapped_market,mapped_selection " +
+        "SELECT id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection " +
         "FROM provider_odds WHERE owner_id=? AND match_id IN ("+params+") AND captured_at>=? " +
         "ORDER BY match_id,captured_at DESC,id DESC LIMIT 2000 OFFSET ?"
       ).bind(owner,...chunk,capturedSince,pageOffset).all<QuoteRow>();
@@ -1134,6 +1169,8 @@ async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[
       for(const row of rows){
         const quote={...row,suspended:Number(row.suspended)===0||row.suspended===false?false:true} as QuoteRow;
         if(!isFreshConfirmedProviderQuote(quote))continue;
+        if(String(quote.provider).trim().toLowerCase()==="oddspapi"&&
+          !isOddsPapiStoredQuoteMappingValid(quote.raw_quote,quote.mapped_market,quote.mapped_selection))continue;
         const list=output.get(row.match_id)??[];list.push(quote);output.set(row.match_id,list);
       }
       if(rows.length<2000)break;

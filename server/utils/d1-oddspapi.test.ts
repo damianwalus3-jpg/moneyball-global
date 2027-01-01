@@ -9,6 +9,7 @@ import {
   oddsPapiFixtureMatchesApp,
   oddsPapiTeamKey,
   isOddsPapiStandardSoccerMarket,
+  isOddsPapiStoredQuoteMappingValid,
   getOddsPapiAccountAccessFailure,
   resolveOddsPapiAccountAccess,
   rankGlobalG3HistoricalBookmakers,
@@ -120,21 +121,32 @@ describe("OddsPapi EUROPA / GLOBAL fixture catalogue boundary", () => {
 });
 
 describe("OddsPapi market catalogue scope", () => {
-  it("accepts only explicitly standard full-time soccer markets", () => {
+  it("allows only canonical full-time soccer result, double-chance, BTTS and match-goals markets", () => {
+    for (const marketType of ["1x2", "doublechance", "bothteamsscore", "totals"]) {
+      expect(isOddsPapiStandardSoccerMarket({
+        sportId: 10, playerProp: false, period: "fulltime", marketType,
+      })).toBe(true);
+    }
+    for (const marketType of [
+      "totals-corners", "totals-bookings", "totals-shots",
+      "teamtotals-team1", "teamtotals-team2", "1x2-corners",
+      "spreads", "drawnobet", "players-goals",
+    ]) {
+      expect(isOddsPapiStandardSoccerMarket({
+        sportId: 10, playerProp: false, period: "fulltime", marketType,
+      })).toBe(false);
+    }
     expect(isOddsPapiStandardSoccerMarket({
       sportId: 10, playerProp: false, period: "fulltime",
-    })).toBe(true);
-    expect(isOddsPapiStandardSoccerMarket({
-      sportId: 10, playerProp: true, period: "fulltime",
     })).toBe(false);
     expect(isOddsPapiStandardSoccerMarket({
-      sportId: 10, period: "fulltime",
+      sportId: 10, playerProp: true, period: "fulltime", marketType: "totals",
     })).toBe(false);
     expect(isOddsPapiStandardSoccerMarket({
-      sportId: 11, playerProp: false, period: "fulltime",
+      sportId: 11, playerProp: false, period: "fulltime", marketType: "totals",
     })).toBe(false);
     expect(isOddsPapiStandardSoccerMarket({
-      sportId: 10, playerProp: false, period: "1st_half",
+      sportId: 10, playerProp: false, period: "1st_half", marketType: "totals",
     })).toBe(false);
   });
 });
@@ -544,7 +556,7 @@ describe("OddsPapi multi-bookmaker odds adapter", () => {
   });
 
   it("maps official numeric Double Chance outcomes", () => {
-    const market = { marketName: "Double Chance", period: "fulltime" };
+    const market = { marketType: "doublechance", marketName: "Double Chance", period: "fulltime" };
     expect(mapOddsPapiSelection(market, "1X")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
     expect(mapOddsPapiSelection(market, "X2")).toEqual({ market: "DOUBLE_CHANCE", selection: "X2" });
     expect(mapOddsPapiSelection(market, "12")).toEqual({ market: "DOUBLE_CHANCE", selection: "12" });
@@ -556,15 +568,17 @@ describe("OddsPapi multi-bookmaker odds adapter", () => {
     expect(mapOddsPapiSelection({ marketName: "Double Chance", period: "fulltime" }, "Home or Draw")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
     expect(mapOddsPapiSelection({ marketName: "Double Chance", period: "fulltime" }, "Home/Draw")).toEqual({ market: "DOUBLE_CHANCE", selection: "1X" });
     expect(mapOddsPapiSelection({ marketName: "Double Chance", period: "fulltime" }, "Draw/Away")).toEqual({ market: "DOUBLE_CHANCE", selection: "X2" });
-    expect(mapOddsPapiSelection({ marketName: "Both Teams to Score", period: "fulltime" }, "Yes")).toEqual({ market: "GOALS", selection: "BTTS_YES" });
+    expect(mapOddsPapiSelection({ marketType: "bothteamsscore", marketName: "Both Teams to Score", period: "fulltime" }, "Yes")).toEqual({ market: "GOALS", selection: "BTTS_YES" });
     expect(mapOddsPapiSelection({ marketType: "Totals", period: "fulltime", handicap: 2.5 }, "Over 2.5")).toEqual({ market: "GOALS", selection: "OVER_2.5" });
   });
 
   it("reads a supported total-goal line from the outcome when market metadata omits the handicap", () => {
-    expect(mapOddsPapiSelection({ marketType: "Total Goals", period: "fulltime" }, "Under 3.5"))
+    expect(mapOddsPapiSelection({ marketType: "totals", period: "fulltime" }, "Under 3.5"))
       .toEqual({ market: "GOALS", selection: "UNDER_3.5" });
     expect(mapOddsPapiSelection({ marketName: "Total Goals", period: "fulltime" }, "Over 2.5"))
       .toEqual({ market: "GOALS", selection: "OVER_2.5" });
+    expect(mapOddsPapiSelection({ marketType: "totalgoals", marketName: "Total Goals", period: "fulltime" }, "Over 2.5"))
+      .toBeNull();
   });
 
   it("rejects unknown markets and unsupported goal lines", () => {
@@ -585,6 +599,33 @@ describe("OddsPapi multi-bookmaker odds adapter", () => {
     expect(mapOddsPapiSelection({
       marketType: "totals", period: "fulltime", handicap: 2.5,
     }, "Over")).toEqual({ market: "GOALS", selection: "OVER_2.5" });
+  });
+
+  it("rejects corners, bookings, shots and team totals even when outcomes look like goal totals", () => {
+    for (const marketType of [
+      "totals-corners", "totals-bookings", "totals-shots",
+      "teamtotals-team1", "teamtotals-team2", "teamtotals-corners-team1",
+    ]) {
+      expect(mapOddsPapiSelection({
+        marketType, marketName: "Over Under", period: "fulltime", handicap: 1.5,
+      }, "Over 1.5")).toBeNull();
+      expect(isOddsPapiStandardSoccerMarket({
+        sportId: 10, playerProp: false, marketType, period: "fulltime",
+      })).toBe(false);
+    }
+  });
+
+  it("revalidates stored OddsPapi rows against their original canonical market type", () => {
+    const quote = (marketType: string) => JSON.stringify({
+      market: { sportId: 10, playerProp: false, marketType, period: "fulltime", handicap: 1.5 },
+      outcome: { outcomeName: "Over 1.5" },
+    });
+    expect(isOddsPapiStoredQuoteMappingValid(quote("totals"), "GOALS", "OVER_1.5")).toBe(true);
+    for (const marketType of ["totals-corners", "totals-bookings", "teamtotals-team1"]) {
+      expect(isOddsPapiStoredQuoteMappingValid(quote(marketType), "GOALS", "OVER_1.5")).toBe(false);
+    }
+    expect(isOddsPapiStoredQuoteMappingValid("{broken", "GOALS", "OVER_1.5")).toBe(false);
+    expect(isOddsPapiStoredQuoteMappingValid(null, "GOALS", "OVER_1.5")).toBe(false);
   });
 
   it("fails closed when the provider omits the match period", () => {
