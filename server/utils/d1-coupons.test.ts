@@ -144,6 +144,47 @@ describe("D1 coupon scope parser", () => {
   });
 });
 
+describe("EUROPA outcome-only statistical coupon request guards", () => {
+  it("accepts a zero-stake statistical coupon only in EUROPA", () => {
+    const input = request("MAIN", 1, "EUROPA_OUTCOME_ONLY_V1");
+    input.options["stake"] = 0;
+    input.options["outcomeOnly"] = true;
+    const parsed = parseMoneyballCouponCreateRequest(input);
+    expect(parsed.options).toMatchObject({
+      scanScope: "europe",
+      outcomeOnly: true,
+      stake: 0,
+      couponType: "MAIN",
+      targetLegs: 1,
+    });
+  });
+
+  it("rejects statistical coupons outside EUROPA and rejects a financial stake", () => {
+    const global = request("MAIN", 1, "EUROPA_OUTCOME_ONLY_V1");
+    global.options["scanScope"] = "global";
+    global.options["stake"] = 0;
+    global.options["outcomeOnly"] = true;
+    expect(() => parseMoneyballCouponCreateRequest(global)).toThrow(
+      "Kupony statystyczne są dostępne wyłącznie w module EUROPA.",
+    );
+
+    const withStake = request("MAIN", 1, "EUROPA_OUTCOME_ONLY_V1");
+    withStake.options["stake"] = 5;
+    withStake.options["outcomeOnly"] = true;
+    expect(() => parseMoneyballCouponCreateRequest(withStake)).toThrow(
+      "Kupon statystyczny nie może mieć stawki ani wpisu portfela.",
+    );
+  });
+
+  it("rejects malformed outcome-only flags", () => {
+    const invalid = request("MAIN", 1, "EUROPA_OUTCOME_ONLY_V1");
+    invalid.options["outcomeOnly"] = "true";
+    expect(() => parseMoneyballCouponCreateRequest(invalid)).toThrow(
+      "Nieprawidłowy tryb kuponu statystycznego.",
+    );
+  });
+});
+
 describe("GLOBAL G6 bootstrap request guards", () => {
   it("accepts only one one-leg MAIN coupon explicitly scoped to GLOBAL", () => {
     const input = request("MAIN", 1, "GLOBAL_G6_BOOTSTRAP_V1");
