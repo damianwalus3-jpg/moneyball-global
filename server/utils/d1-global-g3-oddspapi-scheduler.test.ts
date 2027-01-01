@@ -172,6 +172,7 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
       discovery_windows_queried: 2,
       discovery_windows_total: 5,
       resume_at: "2027-01-01T00:00:00.000Z",
+      market_catalogue_version: "zero-handicap-fulltime-1x2-v1",
     });
     expect(getGlobalG3SchedulerStateDataset(ownerId)).toBe("oddspapi_g3_scheduler_v1:owner-private-test");
     expect(sql).toContain("INSERT INTO moneyball_import_state");
@@ -186,6 +187,7 @@ describe("scheduled GLOBAL G3 OddsPapi import progression", () => {
       discovery_windows_queried: 2,
       discovery_windows_total: 5,
       resume_at: "2027-01-01T00:00:00.000Z",
+      market_catalogue_version: "zero-handicap-fulltime-1x2-v1",
     });
     expect(JSON.stringify(bindings)).not.toContain("ODDSPAPI_API_KEY");
     expect(bindings[4]).toBe("blocked");
