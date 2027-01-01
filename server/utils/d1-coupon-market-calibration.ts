@@ -54,21 +54,32 @@ export async function loadD1CouponMarketCalibrationProfiles(
     "AND COALESCE(upper(p.source_class),'MODEL')='MODEL' " +
     "AND p.created_at>=? AND p.created_at<? ORDER BY p.created_at DESC LIMIT 5000";
 
-  const [batches, results] = await Promise.all([
-    Promise.all([db, predictionsA, predictionsB].map(async (store) => {
-      const result = await store.prepare(sql)
-        .bind(ownerId, historyStart, nowIso)
-        .all<CouponMarketCalibrationRow>();
-      return result.results ?? [];
-    })),
-    db.prepare(
-      "SELECT match_id,COALESCE(settled_at,verified_at) AS settled_at FROM match_results " +
-        "WHERE owner_id=? AND verified=1 AND home_score IS NOT NULL AND away_score IS NOT NULL " +
-        "AND COALESCE(settled_at,verified_at) IS NOT NULL",
-    ).bind(ownerId).all<{ match_id:string; settled_at:string }>(),
-  ]);
-  const settledAtByMatch = new Map((results.results ?? []).map(row=>[row.match_id,row.settled_at]));
-  const rows = batches.flat().map(row=>({
+  const batches = await Promise.all([db, predictionsA, predictionsB].map(async (store) => {
+    const result = await store.prepare(sql)
+      .bind(ownerId, historyStart, nowIso)
+      .all<CouponMarketCalibrationRow>();
+    return result.results ?? [];
+  }));
+
+  // Settlement timestamps are needed only for matches represented by the
+  // bounded prediction sample above. Reading every verified result for the
+  // owner made every EUROPA calibration refresh scan the entire lifetime
+  // match_results table, even though unrelated fixtures cannot affect a
+  // single calibration observation.
+  const predictionRows = batches.flat();
+  const matchIds = [...new Set(predictionRows
+    .map(row => String(row.match_id ?? "").trim())
+    .filter(Boolean))];
+  const resultRows = matchIds.length
+    ? await db.prepare(
+        "SELECT match_id,COALESCE(settled_at,verified_at) AS settled_at FROM match_results " +
+          "WHERE owner_id=? AND verified=1 AND home_score IS NOT NULL AND away_score IS NOT NULL " +
+          "AND COALESCE(settled_at,verified_at) IS NOT NULL " +
+          "AND match_id IN (SELECT value FROM json_each(?))",
+      ).bind(ownerId, JSON.stringify(matchIds)).all<{ match_id:string; settled_at:string }>()
+    : { results: [] as Array<{ match_id:string; settled_at:string }> };
+  const settledAtByMatch = new Map((resultRows.results ?? []).map(row=>[row.match_id,row.settled_at]));
+  const rows = predictionRows.map(row=>({
     ...row,
     settled_at:settledAtByMatch.get(row.match_id)??null,
   }));
