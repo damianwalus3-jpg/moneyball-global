@@ -32,9 +32,10 @@ const EUROPEAN_HISTORY_CONTINUATION_KEY = "moneyball.europe.historyContinuation.
 // allowed a full refresh cycle to pass while qualified EUROPA candidates stayed unpriced.
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_COOLDOWN_MS = 15 * 60 * 1000;
 const API_FOOTBALL_FIXTURE_ODDS_PROBE_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-// Increase bounded fixture-specific recovery to 30 candidates per scan;
-// provider minute/day quota checks still cap actual requests.
-const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 30;
+// Probe every missing/stale EUROPA fixture that fits the verified provider
+// minute/day budget. The quota guard below, not an arbitrary 30-match cap,
+// controls requests; this lets a normal full European slate be covered in one scan.
+const MAX_FIXTURE_ODDS_PROBES_PER_SCAN = 100;
 const MAX_GLOBAL_FIXTURE_ODDS_PROBES_PER_SCAN = 25;
 const MAX_GLOBAL_ODDS_PAGES_PER_SCAN = 10;
 // Never use a stale six-hour-old line as a decision quote; proposal retention
