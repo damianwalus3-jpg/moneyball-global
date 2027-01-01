@@ -106,9 +106,10 @@ export default defineHandler(async (event) => {
       .bind(user.id, today, today)
       .all<Record<string, unknown>>();
     const matches = (matchResult.results ?? [])
-      .filter((row) => String(row["scan_source"] ?? "") === EUROPA_SCAN_SOURCE)
-      .slice(0, 100);
-    const matchIds = matches.map((row) => String(row["id"] ?? "")).filter(Boolean);
+      .filter((row) => String(row["scan_source"] ?? "") === EUROPA_SCAN_SOURCE);
+    // Keep the database work bounded while retaining the full match count for
+    // an explicit "truncated" flag in the exported report.
+    const matchIds = matches.slice(0, 100).map((row) => String(row["id"] ?? "")).filter(Boolean);
 
     const predictionRows: Record<string, unknown>[] = [];
     const stores = [
@@ -134,7 +135,6 @@ export default defineHandler(async (event) => {
 
     const predictions = latestD1MatchPredictions(predictionRows)
       .filter((row) => !isGlobalPrediction(row))
-      .slice(0, 100)
       .map((row) => ({
         ...row,
         data_coverage: parseCoverage(row["data_coverage"]),
