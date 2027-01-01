@@ -98,6 +98,21 @@ export function getGlobalG3ScheduledRetryAt(
   return null;
 }
 
+const GLOBAL_G3_MARKET_CATALOGUE_RETRY_DELAY_MS = 10 * 60 * 1000;
+
+/** A stable market-catalogue mismatch must not spend a quota request every five-minute Cron slot. */
+export function getGlobalG3MarketCatalogueRetryAt(
+  state: Record<string, unknown> | null,
+  now = Date.now(),
+): string | null {
+  if (!state || state["status"] !== "blocked" ||
+      state["reason"] !== "ODDSPAPI_FULL_TIME_1X2_MARKET_UNAVAILABLE") return null;
+  const updatedAt = Date.parse(String(state["updated_at"] ?? ""));
+  if (!Number.isFinite(updatedAt)) return null;
+  const retryAt = updatedAt + GLOBAL_G3_MARKET_CATALOGUE_RETRY_DELAY_MS;
+  return retryAt > now ? new Date(retryAt).toISOString() : null;
+}
+
 /** Persist a secret-free execution trace separately from the resumable import plan. */
 export async function saveGlobalG3SchedulerState(
   db: D1DatabaseBinding,
@@ -243,6 +258,16 @@ export async function runD1ScheduledGlobalG3OddsPapiStep(
         phase: "not_started",
         reason: "ODDSPAPI_REQUEST_QUOTA_EXHAUSTED_WAITING_FOR_RESET",
         resume_at: priorState?.["resume_at"],
+      };
+    }
+    const marketCatalogueRetryAt = getGlobalG3MarketCatalogueRetryAt(priorState, now);
+    if (marketCatalogueRetryAt) {
+      return {
+        status: "retry_wait",
+        action: "initialize",
+        phase: "not_started",
+        reason: "ODDSPAPI_MARKET_CATALOGUE_RETRY_COOLDOWN",
+        resume_at: marketCatalogueRetryAt,
       };
     }
     if (shouldDeferGlobalG3ScheduledRetry(priorState, now)) {
