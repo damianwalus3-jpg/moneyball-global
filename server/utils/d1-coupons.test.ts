@@ -177,6 +177,28 @@ describe("EUROPA outcome-only statistical coupon request guards", () => {
     );
   });
 
+  it("accepts no-price records for the existing MEGA, JACKPOT and TADZIA coupon types", () => {
+    const legs = [[
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+      "00000000-0000-4000-8000-000000000003",
+    ]];
+    for (const couponType of ["MEGA", "JACKPOT", "TADZIA"] as const) {
+      const input = request(couponType, 3, "EUROPA_NATIVE_TYPE_NO_PRICE_V1", legs);
+      input.options["stake"] = 0;
+      input.options["outcomeOnly"] = true;
+      const parsed = parseMoneyballCouponCreateRequest(input);
+      expect(parsed.options).toMatchObject({
+        couponType,
+        targetLegs: 3,
+        outcomeOnly: true,
+        stake: 0,
+        scanScope: "europe",
+      });
+      expect(parsed.coupons[0]).toHaveLength(3);
+    }
+  });
+
   it("rejects malformed outcome-only flags", () => {
     const invalid = request("MAIN", 1, "EUROPA_OUTCOME_ONLY_V1");
     invalid.options["outcomeOnly"] = "true" as unknown as boolean;
