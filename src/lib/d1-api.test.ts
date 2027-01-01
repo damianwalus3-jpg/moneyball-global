@@ -143,7 +143,7 @@ describe("D1 read client", () => {
       }),
     ));
 
-    await expect(runD1DailyScan("europe", true, false, "2027-01-01")).rejects.toThrow(
+    await expect(fetchD1MatchPage("2027-01-01")).rejects.toThrow(
       "Skan EUROPA zatrzymał się przed rozpoczęciem zapisu danych. Etap: session_lookup (D1_OVERLOADED). Szczegóły: D1_ERROR 7429: DB is overloaded Kupony i saldo nie zostały zmienione.",
     );
   });
