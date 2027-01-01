@@ -2083,7 +2083,18 @@ export async function runD1DailyScan(
    };
    return await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{method:"POST",body:JSON.stringify(fallbackInput)});
  }
- if(cooldown.blocked&&!globalBrowserTransport&&!manualEuropeanHistoryFallback&&!localEuropeanTomorrowTransport){
+ // A previously prepared payload is independent of the current provider
+ // cooldown. Read it before the cooldown guard so a retry never has to request
+ // API-Football again, even if the account/egress is now rate-limited.
+ let stagedPayload:BrowserOddsInput|null=null;
+ if(scanScope==="europe"){
+  try{
+   stagedPayload=await loadPendingBrowserApiFootballScan(targetDate,providerScope);
+  }catch(error){
+   throw new Error("Nie mogę bezpiecznie odczytać lokalnej kopii skanu. Nie pobieram ponownie API-Football. "+(error instanceof Error?error.message:"Błąd pamięci wznowienia."));
+  }
+ }
+ if(cooldown.blocked&&!globalBrowserTransport&&!manualEuropeanHistoryFallback&&!localEuropeanTomorrowTransport&&!stagedPayload){
   const next=cooldown.blocked_until
    ?new Date(cooldown.blocked_until).toLocaleTimeString("pl-BE",{hour:"2-digit",minute:"2-digit"})
    :"za kilka minut";
@@ -2131,12 +2142,6 @@ export async function runD1DailyScan(
  // If a prior Worker attempt was terminated, replay the exact provider payload
  // saved on this device. This path makes zero API-Football requests and never
  // advances or rewinds the already captured odds cursor.
- let stagedPayload:BrowserOddsInput|null;
- try{
-  stagedPayload=await loadPendingBrowserApiFootballScan(targetDate,providerScope);
- }catch(error){
-  throw new Error("Nie mogę bezpiecznie sprawdzić lokalnej kopii skanu. Nie pobieram ponownie API-Football. "+(error instanceof Error?error.message:"Błąd pamięci wznowienia."));
- }
  if(stagedPayload){
   const result=await d1Request<D1ApiEnvelope&D1ScanResult>("/api/d1/scan/run",{
    method:"POST",body:JSON.stringify(stagedPayload),
