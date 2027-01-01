@@ -254,7 +254,8 @@ describe("prediction quote presentation", () => {
     expect(view.historicalConfirmed).toBe(false);
     expect(view.decisionOdds).toBeNull();
     expect(view.evPercent).toBeNull();
-    expect(view.waitingForOdds).toBe(true);
+    expect(view.waitingForOdds).toBe(false);
+    expect(view.badgeLabel).toBe("ODRZUCONY");
   });
 
   it("keeps a qualified European candidate visible while waiting for an exact fresh quote", () => {
