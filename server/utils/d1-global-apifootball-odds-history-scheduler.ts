@@ -279,13 +279,14 @@ function objectValue(value: unknown): Record<string, unknown> | null {
 }
 
 async function writeHistoricalQuoteRows(
+  mainDb: D1DatabaseBinding,
   oddsDb: D1DatabaseBinding,
   target: ApiFootballGlobalG3Target,
   quotes: ReturnType<typeof parseApiFootballGlobalG3HistoricalOdds>["quotes"],
   capturedAt: string,
 ): Promise<number> {
   if (!quotes.length) return 0;
-  await mirrorD1MatchesToOdds(oddsDb, [{
+  await mirrorD1MatchesToOdds(mainDb, oddsDb, [{
     id: target.id,
     owner_id: target.owner_id,
     external_id: target.external_id,
@@ -484,7 +485,7 @@ export async function importGlobalG3ApiFootballOddsHistoryBrowserBatch(
       processedIds.add(targetId);
       continue;
     }
-    const saved = await writeHistoricalQuoteRows(oddsDb, target, parsed.quotes, capturedAt);
+    const saved = await writeHistoricalQuoteRows(db, oddsDb, target, parsed.quotes, capturedAt);
     quotesSaved += saved;
     fixturesWithQuotes += 1;
     processedIds.add(targetId);
