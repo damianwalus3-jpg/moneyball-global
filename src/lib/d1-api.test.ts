@@ -233,6 +233,52 @@ describe("D1 read client", () => {
     expect(init.cache).toBe("no-store");
   });
 
+  it("retries a transient browser fetch failure for an idempotent coupon-page GET", async () => {
+    const data = { matches: [], predictions: [], coupons: [], legs: [], results: [] };
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, day: "2027-01-01", data }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1CouponPageData()).resolves.toEqual(data);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    for (const [url, init] of fetchMock.mock.calls as Array<[string, RequestInit]>) {
+      expect(url).toBe("/api/d1/coupon-page-data");
+      expect(init.credentials).toBe("same-origin");
+      expect(init.cache).toBe("no-store");
+    }
+  });
+
+  it("never retries a POST after a browser network error because a write may already have committed", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(refreshD1EuropeanCouponEvidence("scan-123")).rejects.toThrow(
+      "/api/d1/coupon-evidence/refresh; TypeError: Failed to fetch",
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe("POST");
+  });
+
+  it("preserves structured D1 503 diagnostics without replaying the complete overloaded endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      ok: false,
+      error: "COUPON_PAGE_QUERY_FAILED",
+      diagnostic_stage: "load_coupons",
+      diagnostic_code: "D1_OVERLOADED",
+    }), { status: 503, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1CouponPageData()).rejects.toThrow(
+      "Etap diagnostyczny: load_coupons (D1_OVERLOADED)",
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
   it("clears only the authenticated owner's JACKPOT history and uses the dedicated endpoint", async () => {
     const payload = {
       ok: true,
@@ -343,12 +389,14 @@ describe("D1 read client", () => {
     );
   });
 
-  it("shows which D1 endpoint had a browser-level network failure", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+  it("shows which D1 endpoint had a browser-level network failure after bounded read retries", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchD1MatchPage()).rejects.toThrow(
       "/api/d1/matches; TypeError: Failed to fetch",
     );
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("surfaces Cloudflare request ID and JSON keys for an unclassified 503", async () => {
