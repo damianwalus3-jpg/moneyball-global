@@ -62,3 +62,15 @@ The owner may need to add the documented read-only Observability permission to t
 ## Progress accounting
 
 This checkpoint records the authorization and starting baseline only. It does not award a whole-product completion percentage, does not mark Stage 3 complete, and does not approve the GLOBAL coupon generator.
+
+
+## First autonomous maintenance task — implementation prepared
+
+Branch: `ops/autonomous-maintenance-and-g3-observability-20270101`
+
+Changes prepared on the maintenance branch:
+- `scripts/d1/query-global-g3-scheduler-logs.py` now writes a sanitized `PERMISSION_DENIED` report and GitHub step summary when Cloudflare returns HTTP 403. The report states `query_executed=false`, `diagnostic_available=false`, and that G3 scheduler health is unknown.
+- The diagnostic still exits unsuccessfully on HTTP 403. An unavailable diagnostic cannot be mistaken for a healthy scheduler or a PASS gate.
+- `scripts/d1/test_query_global_g3_scheduler_logs.py` adds a regression test that verifies the report, summary and absence of the test credential from the artifact.
+- `.github/workflows/global-g3-worker-log-diagnostic.yml` runs the regression test before querying Cloudflare.
+- CI, TypeScript, build and deployment verification for this maintenance PR are pending. No production data, secrets, betting thresholds or finance rules were changed.
