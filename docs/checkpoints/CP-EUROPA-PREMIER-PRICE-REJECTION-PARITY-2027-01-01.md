@@ -37,3 +37,24 @@ The screenshot does not expose the selected prediction's exact `rejection_reason
 - Authenticated Android acceptance must show the exact server write rejection is gone, a saved coupon ID is returned, and coupon-page read-back confirms that coupon's exact leg and odds snapshot.
 - If the production candidate has a different rejection_reason, use the displayed `Odrzucenia na zapisie D1` diagnostics to identify that separate cause; do not broaden the allow-list or lower quality gates.
 - Do not claim a saved coupon until its ID and exact legs are read back from D1.
+
+## Final merge and production release — 2027-01-01
+
+- PR #896 merged successfully: https://github.com/damianwalus3-jpg/moneyball-global/pull/896
+- Squash merge commit: `aca3278ab552ce5305b56fa015f6a12a0ee285c4`.
+- Exact-head PR CI run #4934 succeeded: 157/157 test files, 1,853/1,853 tests, TypeScript, app build, Cron validation, Wrangler dry-run all passed.
+- Post-merge main CI run #4935 succeeded.
+- Production Cloudflare deployment run #2156 succeeded.
+- Published Worker version ID: `ab649edf-5957-410d-8269-9f3d53ca62ad`.
+- Live production GET `/api/d1/health` after deployment returned `ok=true`, `schema_ready=true`; main, predictions_a, predictions_b and odds each ready at 37/37 migrations with no missing tables.
+- Live unauthenticated GET `/api/d1/coupon-page-data` returned HTTP 401 as expected; this verifies route reachability and auth protection but is not an authenticated user data read.
+- Production login route loaded successfully.
+- The Cloudflare deploy workflow skipped the schema-index checks/migration phase because this release changed no D1 schema. It completed the code build and production Worker publish successfully.
+- Vercel integration remains rate-limited (100 deployments/day); this affects Vercel previews only. The Cloudflare production deploy is independent and succeeded.
+
+## Remaining user acceptance
+
+- User must open/refresh the direct production Worker origin, sign in, and rerun "Ponów ocenę z D1" for today's EUROPA scan.
+- If MAIN is still locally eligible but no coupon ID appears, inspect the new "Odrzucenia na zapisie D1" area. The screenshots before this release did not show a server rejection code and therefore do not prove that the selected row had the exact retryable-prematch reason.
+- Do not claim a saved coupon until a nonzero coupon ID and exact persisted leg (including source quote/observation snapshot) are read back from authenticated `/api/d1/coupon-page-data`.
+- Do not weaken history, model, odds or EV gates and do not invent prices or coupons.
