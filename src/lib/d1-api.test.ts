@@ -253,6 +253,17 @@ describe("D1 read client", () => {
     }
   });
 
+  it("never retries a POST after a browser network error because a write may already have committed", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(refreshD1EuropeanCouponEvidence("scan-123")).rejects.toThrow(
+      "/api/d1/coupon-evidence/refresh; TypeError: Failed to fetch",
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe("POST");
+  });
+
   it("retries transient 503 responses only for read-only D1 requests", async () => {
     const data = { matches: [], predictions: [], coupons: [], legs: [], results: [] };
     const fetchMock = vi.fn()
