@@ -179,7 +179,7 @@ describe("EUROPA outcome-only statistical coupon request guards", () => {
 
   it("rejects malformed outcome-only flags", () => {
     const invalid = request("MAIN", 1, "EUROPA_OUTCOME_ONLY_V1");
-    invalid.options["outcomeOnly"] = "true";
+    invalid.options["outcomeOnly"] = "true" as unknown as boolean;
     expect(() => parseMoneyballCouponCreateRequest(invalid)).toThrow(
       "Nieprawidłowy tryb kuponu statystycznego.",
     );
