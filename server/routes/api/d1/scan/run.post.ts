@@ -2701,7 +2701,7 @@ export default defineHandler(async(event)=>{
       model:scanModelVersion,limitations:["xG","strzały","potwierdzone składy","kontuzje"],
     },201);
   }catch(error){
-    const message=("GLOBAL_HISTORY_SCOPE_FIX_2026-12-23_R4 | "+scanStage+" | "+
+    const message=("D1_SCAN_ODDS_SHARD_OWNER_SYNC_2027-01-01_R1 | "+scanStage+" | "+
       (error instanceof Error?error.message:"UNKNOWN_SCAN_ERROR")).slice(0,350);
     await db.prepare("UPDATE scan_runs SET completed_at=?,status='failed',notes=? WHERE id=? AND owner_id=?")
       .bind(new Date().toISOString(),"Skan nieudany: "+message.slice(0,350),scanId,user.id).run().catch(()=>null);
