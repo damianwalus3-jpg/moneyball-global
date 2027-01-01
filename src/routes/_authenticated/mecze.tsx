@@ -25,7 +25,7 @@ import { brusselsDateKey, clearBrowserApiFootballKey, clearEuropeanHistoryContin
 import { getRecentTeamMatches, getTeamFormMetrics } from "@/lib/match-form-display";
 import { getCouponEffectiveBrusselsDay } from "@/lib/coupon-date-filter";
 import { isFutureBrusselsKickoffWithinDays } from "@/lib/time";
-import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
+import { EUROPE_DAILY_SCAN_REFRESH_INTERVAL_MS, GLOBAL_DAILY_SCAN_REFRESH_INTERVAL_MS, canGenerateAutomaticCouponsAfterScan, isMoneyballMatchInScope, shouldKeepDailyScanClockActive, shouldRefreshEuropeanCouponEvidence, shouldRunEuropeDailyScan, shouldRunGlobalDailyScan, shouldUseIndependentGlobalOdds } from "@/lib/daily-scan";
 import { labelApiFootballFixtureFilterReason } from "@/lib/daily-fixture-diagnostics";
 import { buildEuropeanCouponProposalPlan, isEuropeanWaitingForFreshQuote } from "@/lib/coupon-proposal-policy";
 
@@ -838,13 +838,18 @@ function Mecze(){
  });
  const oddsContinuation=getBrowserApiFootballOddsContinuationState(selectedScanDate,quotaClock,providerOddsScope);
  useEffect(()=>{
-  // Keep the cadence clock alive while GLOBAL is active, even after all
-  // odds pages have completed, so the three-hour refresh can fire.
-  if(!oddsContinuation.pending&&scanScope!=="global")return;
+  // Today's EUROPA page needs a live clock to resume a stale "started" scan
+  // after its existing ten-minute lease and to honor the 30-minute refresh.
+  // GLOBAL retains its active-page clock; tomorrow only ticks for pending odds.
+  if(!shouldKeepDailyScanClockActive({
+   scope:scanScope,
+   dayMode:analysisDayMode,
+   oddsContinuationPending:oddsContinuation.pending,
+  }))return;
   const interval=window.setInterval(()=>setQuotaClock(Date.now()),
     oddsContinuation.blockedReason==="MINUTE_LIMIT"?5_000:60_000);
   return()=>window.clearInterval(interval);
- },[oddsContinuation.pending,oddsContinuation.blockedReason,scanScope]);
+ },[oddsContinuation.pending,oddsContinuation.blockedReason,scanScope,analysisDayMode]);
  const autoEuropeScanAttemptedSlot=useRef<string|null>(null);
  const autoEuropeHistoryAttemptedSlot=useRef<string|null>(null);
  const autoGlobalScanAttemptedSlot=useRef<string|null>(null);
