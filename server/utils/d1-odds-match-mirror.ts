@@ -145,7 +145,7 @@ function validateMirrorMatches(matches: D1OddsMirrorMatch[]): void {
         "D1_ODDS_MATCH_MIRROR_INVALID_INPUT; row=" + index + "; missing=" + missing,
       );
     }
-    if (match.competition != null && typeof match.competition !== "string") {
+    if (match.competition !== null && typeof match.competition !== "string") {
       throw new Error("D1_ODDS_MATCH_MIRROR_INVALID_INPUT; row=" + index + "; invalid=competition");
     }
     const kickoff = Date.parse(match.kickoff_at);
