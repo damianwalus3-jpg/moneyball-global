@@ -259,13 +259,13 @@ describe("EUROPA confirmed historical pre-match decision snapshots", () => {
 
   it("keeps the existing MAIN minimum odds and EV thresholds on an old price", () => {
     const belowOddsFloor = assessFreshCouponDecisionCandidate(
-      historicalPrediction(1.39), 80, "MAIN", now, true,
+      historicalPrediction(1.39), 80, "MAIN", historicalNow, true,
     );
     expect(belowOddsFloor.eligible).toBe(false);
     expect(belowOddsFloor.reason).toBe("MAIN_ODDS_BELOW_MINIMUM");
 
     const belowEv = assessFreshCouponDecisionCandidate(
-      historicalPrediction(1.40), 70, "MAIN", now, true,
+      historicalPrediction(1.40), 70, "MAIN", historicalNow, true,
     );
     expect(belowEv.eligible).toBe(false);
     expect(belowEv.reason).toBe("EXPECTED_VALUE_TOO_LOW");
