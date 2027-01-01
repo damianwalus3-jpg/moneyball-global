@@ -1,3 +1,18 @@
+## Current verified status — PR #904 merged; production SHA still to confirm (2027-01-01)
+
+- Latest EUROPA application-code merge: PR #904, merge commit `6b174b37e89ea504784314d02322f7decb0515b7`; https://github.com/damianwalus3-jpg/moneyball-global/pull/904.
+- EUROPA now compares confirmed quote observations across all supported named bookmakers without Bwin preference: provider poll timestamp, capture timestamp, price timestamp, then a stable ID tie-break. Existing quote validity and EV +3% gates remain in force; no odds are fabricated and older high-EV quotes cannot displace the newest quote.
+- PR CI run `53202331606` / job `164752120885`: SUCCESS; all 61 steps passed (tests, TypeScript, build, Cron validation, Wrangler dry-run).
+- Cloudflare PR preview deployment `817c8b6c-6122-4370-ba1f-889aba53bf3e`: SUCCESS. Preview deployment is not proof of production deployment.
+- Production health endpoint responded with `ok=true`, `schema_ready=true`; all four D1 databases report 37/37 migrations and no missing tables. The European public-results archive reports 68/68 leagues and 36,087 results; OpenFootball archive reports 147/147 complete league-seasons and 30,410 imports. Coupon finance health showed 5/5 reconciled returns and zero mismatches.
+- **Production version caveat:** the health endpoint does not expose the active Worker commit/version. No post-merge deploy workflow run or production deployment associated with merge SHA `6b174b3...` was confirmed in this check. Do not mark the exact PR #904 production deployment as verified until Cloudflare's active production version is matched to this merge commit. The Vercel failure is only a free-tier daily deployment cap, not a Cloudflare CI failure.
+- **Pending authenticated acceptance:** one manual EUROPA scan from the user's signed-in Android browser, followed by fixture coverage / quote provenance / coupon D1 read-back checks. The browser-local API-Football key and user session are not available to CI.
+- No whole-product completion score is recalculated. The separately recorded 71.67% is GLOBAL Stage 3 engineering readiness only, not total Moneyball completion.
+
+Detailed checkpoint: `docs/checkpoints/CP-EUROPA-PR904-NEUTRAL-BOOKMAKER-2027-01-01.md`.
+
+---
+
 ## Current verified release — PR #903, EUROPA latest confirmed odds and fixture coverage (2027-01-01)
 
 - Latest main merge commit: `35bf6e4bfe4eadf5e980af2f1768adf70e9109a5`; PR #903 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/903.
