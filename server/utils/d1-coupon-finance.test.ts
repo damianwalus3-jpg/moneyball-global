@@ -157,6 +157,24 @@ describe("aggregate-only D1 coupon finance integrity query", () => {
     expect(result.payout).toBe(13.7);
   });
 
+  it("settles a PAPER outcome-only coupon from results without computing odds or payout", () => {
+    const result = calculateD1CouponFinance({
+      stake: null,
+      target_legs: 1,
+      coupon_type: "MAIN",
+      legs: [{ status: "won", odds: null }],
+    });
+    expect(result).toEqual({
+      status: "won",
+      legs: 1,
+      pending_legs: 0,
+      odds: null,
+      potential_return: null,
+      payout: null,
+    });
+    expect(isOfficialD1CouponFinanceSource("PAPER")).toBe(false);
+  });
+
   it("normalizes PAPER and exposes idempotent ledger repair statements", () => {
     expect(isOfficialD1CouponFinanceSource("PAPER")).toBe(false);
     expect(isOfficialD1CouponFinanceSource(" paper ")).toBe(false);
