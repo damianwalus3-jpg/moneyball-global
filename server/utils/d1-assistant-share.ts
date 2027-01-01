@@ -171,7 +171,7 @@ export function buildAssistantSharePayload(input: {
     ] as const) {
       const rawOptions = sourceCoverage[field];
       if (Array.isArray(rawOptions)) {
-        coverage[field] = rawOptions.slice(0, 30)
+        coverage[field] = rawOptions.slice(0, 10)
           .map(quoteOption)
           .filter((option): option is Record<string, unknown> => option !== null);
         if (coverage[optionField] === undefined && rawOptions.length > 0) {
