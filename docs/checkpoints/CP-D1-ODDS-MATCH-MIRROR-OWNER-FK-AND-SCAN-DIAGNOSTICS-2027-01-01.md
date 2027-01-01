@@ -49,3 +49,26 @@ The failure occurs after main-D1 fixture persistence and before provider-odds im
 - If it still fails, the new response must include a redacted diagnostic such as `D1_ODDS_OWNER_MIRROR_FAILED`, `D1_ODDS_MATCH_MIRROR_INVALID_INPUT`, `D1_OVERLOADED`, or a `D1_BATCH_*` failure detail. Use that exact detail to fix the remaining row/query; do not broaden retries to unknown errors.
 - User-specific coupon acceptance is separate: saved coupon ID and exact legs must still be read back from authenticated D1.
 - Do not claim whole-project completion or change its percentage from this isolated mirror repair alone.
+
+## Final merge, CI and production deployment — 2027-01-01
+
+- PR #899 merged: https://github.com/damianwalus3-jpg/moneyball-global/pull/899
+- Merge commit: `fa64b292dbbf8bf4287139fd8a70d7b53483adbf`.
+- Exact PR CI run #4946 / ID `53192107768`: SUCCESS; 157/157 test files, 1,858/1,858 tests, TypeScript, app build, Cron validation and Wrangler dry-run all passed.
+- Post-merge main CI run #4947 / ID `53192610687`: SUCCESS; 157/157 test files, 1,858/1,858 tests, TypeScript, app build, Cron validation and Wrangler dry-run all passed.
+- Cloudflare production deploy run #2162 / ID `53192610717`: SUCCESS.
+- Published Worker version ID: `aa7ad83f-a4f0-4110-ac95-56c3e744df15`.
+- Live public `/api/d1/health` after deployment returned `ok=true`, `schema_ready=true`, `auth_crypto_ready=true`.
+- All four production D1 databases remain ready at 37/37 migrations with no missing tables.
+- Live European public results data remains complete at 68/68 leagues and 36,087 results; OpenFootball archive 147/147 seasons and 30,410 imported results.
+- Import markers remain complete, but `production_cutover=false` remains intentional pending authenticated Android E2E, owner isolation, active route checks and rollback rehearsal. No database migration or destructive cutover was performed in this code-only release.
+- The Vercel integration still reports its free-tier 100 deployments/day cap. This only blocks the Vercel preview; Cloudflare PR preview and production deployments succeeded.
+
+## Current acceptance state
+
+- **Code fix:** merged, main CI passed, Cloudflare production Worker deployed.
+- **Production public health:** verified.
+- **Authenticated Android EUROPA scan after this release:** not yet run by the user. The old Cloudflare ray from 20:38 cannot be retroactively inspected because the previous version swallowed the exact D1 cause.
+- **Required final user test:** one manual EUROPA scan. Confirm new marker `D1_SCAN_ODDS_SHARD_OWNER_SYNC_2027-01-01_R1` is absent from errors and the scan proceeds through the mirror stage to history, quote lookup and prediction generation. If a failure remains, the new response must retain the redacted D1 batch/native cause.
+- **Coupon/finance E2E:** still separate. Do not claim a new coupon was saved until an authenticated coupon ID and exact legs are read back from D1.
+- **Whole-project completion:** no authoritative whole-product percentage/weighted acceptance ledger exists in current project docs. The separately maintained Stage 3 engineering-readiness score is 71.67% (72% rounded) and must not be presented as the whole Moneyball product percentage.
