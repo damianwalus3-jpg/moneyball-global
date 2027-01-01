@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "scripts/d1/query-global-g3-scheduler-logs.py"
+      - "scripts/d1/test_query_global_g3_scheduler_logs.py"
       - ".github/workflows/global-g3-worker-log-diagnostic.yml"
   schedule:
     # Query Cloudflare after the Worker’s :00/:30 G3 scheduled step.
@@ -24,6 +25,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Test G3 diagnostic permission handling
+        run: python3 -m unittest discover -s scripts/d1 -p "test_query_global_g3_scheduler_logs.py" -v
 
       - name: Query sanitized Cloudflare G3 scheduled logs
         env:
