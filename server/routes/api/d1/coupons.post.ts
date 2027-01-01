@@ -565,7 +565,7 @@ export default defineHandler(async (event) => {
       usedMarketSelectionKeys.add(marketSelectionKey);
       if (outcomeOnly) {
         if (input.options.couponType === "JACKPOT" &&
-            calibrationDecision.effective_probability < JACKPOT_MIN_LEG_PROBABILITY) {
+            !hasMinimumJackpotLegProbability(calibrationDecision.effective_probability)) {
           return jsonResponse({
             ok: false,
             error: "JACKPOT_PROBABILITY_TOO_LOW",
@@ -767,7 +767,9 @@ export default defineHandler(async (event) => {
           message: "Trzy nogi JACKPOT PRIME przekraczają AKO 3,00. Wybierz inny zestaw trzech kwalifikujących się typów.",
         }, 409);
       }
-      const potentialReturn = outcomeOnly ? null : calculateCouponPotentialReturn(input.options.stake, odds);
+      const potentialReturn = !outcomeOnly && odds != null
+        ? calculateCouponPotentialReturn(input.options.stake, odds)
+        : null;
       const couponId = crypto.randomUUID();
       const couponName = input.options.namePrefix + " #" + (input.options.nameStartNumber + couponIndex);
       const createdAt = new Date(baseTime + couponIndex).toISOString();
