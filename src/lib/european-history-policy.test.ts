@@ -6,6 +6,9 @@ import {
 } from "./european-history-policy";
 
 describe("EUROPA verified history policy", () => {
+  it("enables missing team-history enrichment by default", () => {
+    expect(EUROPEAN_HISTORY_ENRICHMENT_ENABLED_BY_DEFAULT).toBe(true);
+  });
   it("sets the per-team minimum to ten verified prior matches", () => {
     expect(MINIMUM_EUROPEAN_TEAM_HISTORY_MATCHES).toBe(10);
     expect(hasMinimumEuropeanTeamHistory(10, 10)).toBe(true);
