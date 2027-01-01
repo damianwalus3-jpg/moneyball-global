@@ -8,9 +8,9 @@ export interface AssistantShareScanRow {
   matches_found?: unknown;
 }
 
-export interface AssistantShareMatchRow extends Record<string, unknown> {}
+export type AssistantShareMatchRow = Record<string, unknown>;
 
-export interface AssistantSharePredictionRow extends Record<string, unknown> {}
+export type AssistantSharePredictionRow = Record<string, unknown>;
 
 function safeText(value: unknown, maximum = 240): string | null {
   if (typeof value !== "string") return null;
