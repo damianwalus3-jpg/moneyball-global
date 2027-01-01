@@ -128,7 +128,7 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
  * newest valid observation so the caller can report the EV/odds rejection
  * without losing the underlying model candidate.
  */
-export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends HistoricalPrematchQuoteRow>(
+export function selectLatestConfirmedPrematchQuoteForExpectedValue<T extends ProviderOddsQuote>(
   rows: readonly T[],
   probabilityPercent: number,
   kickoffAt: string,
