@@ -6,7 +6,6 @@ import {
   parseJson,
   validOrigin,
 } from "../../../../utils/d1-auth";
-import { JACKPOT_DAILY_REQUEST_ID_GLOB } from "../../../../utils/d1-jackpot-history-cleanup";
 
 const CONFIRMATION = "DELETE_JACKPOT_HISTORY_AND_RESET_PRIME";
 const JACKPOT_FILTER = "UPPER(TRIM(COALESCE(coupon_type, ''))) = 'JACKPOT'";
@@ -46,9 +45,12 @@ export default defineHandler(async (event) => {
       ).bind(user.id),
       db.prepare(
         "SELECT COUNT(*) AS receipts FROM moneyball_coupon_requests " +
-          "WHERE owner_id = ? AND request_id GLOB ? " +
-          "AND CAST(substr(request_id, -3, 2) AS INTEGER) BETWEEN 0 AND 98",
-      ).bind(user.id, JACKPOT_DAILY_REQUEST_ID_GLOB),
+          "WHERE owner_id = ? AND length(request_id) = 36 " +
+          "AND substr(request_id, 1, 24) = '00000000-0000-4000-8000-' " +
+          "AND substr(request_id, 33, 1) IN ('1', '2') " +
+          "AND substr(request_id, 34, 2) BETWEEN '00' AND '98' " +
+          "AND substr(request_id, 36, 1) = '3'",
+      ).bind(user.id),
       db.prepare(
         "UPDATE bankroll_transactions SET coupon_id = NULL " +
           "WHERE owner_id = ? AND coupon_id IN (" +
@@ -62,9 +64,12 @@ export default defineHandler(async (event) => {
         "DELETE FROM coupons WHERE owner_id = ? AND " + JACKPOT_FILTER,
       ).bind(user.id),
       db.prepare(
-        "DELETE FROM moneyball_coupon_requests WHERE owner_id = ? AND request_id GLOB ? " +
-          "AND CAST(substr(request_id, -3, 2) AS INTEGER) BETWEEN 0 AND 98",
-      ).bind(user.id, JACKPOT_DAILY_REQUEST_ID_GLOB),
+        "DELETE FROM moneyball_coupon_requests WHERE owner_id = ? AND length(request_id) = 36 " +
+          "AND substr(request_id, 1, 24) = '00000000-0000-4000-8000-' " +
+          "AND substr(request_id, 33, 1) IN ('1', '2') " +
+          "AND substr(request_id, 34, 2) BETWEEN '00' AND '98' " +
+          "AND substr(request_id, 36, 1) = '3'",
+      ).bind(user.id),
     ];
 
     const stepNames = [
