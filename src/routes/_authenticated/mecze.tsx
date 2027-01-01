@@ -1528,9 +1528,9 @@ async function importGlobalG3ManualCsv(){
     toast.info("Archiwum wspólne D1 było przeciążone. Skan działa na zapisanej historii zweryfikowanej; nie obniżono wymagań 10 meczów na drużynę, pokrycia 55% ani progów kuponów. Cień Elo pominięto.");
    }
    // Incomplete history is reported to the user; it is not retried in the background.
-   const oddsTier=result.selected_odds_by_bookmaker_tier;
-   const oddsSummary=oddsTier
-    ?" · kursy do typów: Bwin "+oddsTier.bwin+", belgijskie alternatywne "+oddsTier.belgian_alternatives+", pozostali "+oddsTier.other_fallback
+   const oddsByBookmaker=result.selected_odds_by_bookmaker;
+   const oddsSummary=oddsByBookmaker&&Object.keys(oddsByBookmaker).length
+    ?" · wybrane kursy według bukmachera: "+Object.entries(oddsByBookmaker).sort(([a],[b])=>a.localeCompare(b)).map(([bookmaker,count])=>bookmaker+" "+count).join(", ")
     :"";
    const reasons=result.global_analysis_only?null:result.market_rejection_breakdown;
    const rejectionSummary=reasons?[
