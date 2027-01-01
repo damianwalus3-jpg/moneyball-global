@@ -634,7 +634,7 @@ function Kupony() {
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="eyebrow text-primary">EUROPA · analiza bez kursów</div>
-              <h2 className="mt-1 font-display text-xl font-bold">Propozycje oczekujące na kurs</h2>
+              <h2 className="mt-1 font-display text-xl font-bold">Starsze propozycje oczekujące na kurs</h2>
               <p className="mt-1 max-w-3xl text-xs text-muted-foreground">
                 Te typy nie znikają, gdy dostawca nie zwróci ceny. To propozycje analityczne, a nie aktywne kupony:
                 nie mają kursu, EV, stawki ani potencjalnej wypłaty i nie zmieniają bankrolla.
@@ -647,8 +647,8 @@ function Kupony() {
           {proposals.length === 0 ? (
             <EmptyState
               icon={Ticket}
-              title="Brak propozycji oczekujących na kurs"
-              description="Po skanie EUROPA pojawią się tu typy spełniające P po kalibracji, historię 10/10 dla obu drużyn i pokrycie modelu minimum 55% — niezależnie od dostępności kursu."
+              title="Brak starszych propozycji"
+              description="Nowe skany EUROPA zapisują teraz kupony statystyczne i rozliczają je po zweryfikowanych wynikach."
             />
           ) : (
             <div className="grid gap-3">
@@ -739,7 +739,7 @@ function Kupony() {
                         </div>
                       </div>
                       <Badge variant={isActiveCouponStatus(coupon.status) ? "secondary" : "outline"}>
-                        {statusLabel(coupon.status)}
+                        {isPaperCoupon && isActiveCouponStatus(coupon.status) ? "Statystyczny · oczekuje" : statusLabel(coupon.status)}
                       </Badge>
                     </div>
                     <div className="mt-3 grid gap-2">
@@ -883,8 +883,8 @@ function Kupony() {
                 : isCouponSettled
                   ? ledgerFinancials.complete ? ledgerFinancials.netProfit : null
                   : totals.netProfit;
-              const grossReturnLabel = isPaperCoupon && isCouponSettled
-                ? "Poza oficjalnym bilansem"
+              const grossReturnLabel = isPaperCoupon
+                ? "Kupon statystyczny · bez wypłaty"
                 : isCouponSettled
                   ? "Rzeczywista wypłata / zwrot"
                   : "Potencjalny zwrot";
@@ -895,6 +895,9 @@ function Kupony() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <strong className="text-base leading-6">{coupon.name}</strong>
+                        {isPaperCoupon && (
+                          <Badge variant="outline">STATYSTYCZNY · BEZ STAWKI</Badge>
+                        )}
                         {totals.combinedOdds != null ? (
                           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary">
                             <span className="uppercase tracking-[0.12em]">AKO</span>
@@ -1003,13 +1006,15 @@ function Kupony() {
                             </div>
                           )}
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                            <span>Kurs kuponu <strong>{fmtOdds(price)}</strong></span>
+                            {isPaperCoupon
+                              ? <span className="text-muted-foreground">Typ statystyczny · bez kursu</span>
+                              : <span>Kurs kuponu <strong>{fmtOdds(price)}</strong></span>}
                             <span className="text-muted-foreground">
-                              {currentQuote
-                                ? currentQuote.bookmaker + " · " + currentQuote.provider
-                                : String(
-                                    "Źródło kursu nie zostało zapisane",
-                                  )}
+                              {isPaperCoupon
+                                ? "Rozliczenie po wyniku meczu"
+                                : currentQuote
+                                  ? currentQuote.bookmaker + " · " + currentQuote.provider
+                                  : "Źródło kursu nie zostało zapisane"}
                             </span>
                           </div>
                           {currentQuote && (
