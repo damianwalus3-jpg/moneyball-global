@@ -1615,7 +1615,7 @@ async function importGlobalG3ManualCsv(){
     client.invalidateQueries({queryKey:["live-d1-statistics"]}),
    ]);
    if(result.tomorrow_analysis_only){
-    if(result.api_football_odds_complete===true&&canGenerateAutomaticCouponsAfterScan({
+    if(canGenerateAutomaticCouponsAfterScan({
      oddsComplete:result.api_football_odds_complete,
      historyComplete:undefined,
      historyRequired:false,
@@ -1631,7 +1631,7 @@ async function importGlobalG3ManualCsv(){
     // stored G4 quotes even when the most recent API-Football page batch is partial.
     // It still requires a complete production G3 report and a live G4 PASS.
     void runGlobalGeneratorFlow(result.scan_id??null);
-   }else if(result.api_football_odds_complete===true&&canGenerateAutomaticCouponsAfterScan({
+   }else if(canGenerateAutomaticCouponsAfterScan({
     oddsComplete:result.api_football_odds_complete,
     // The browser history batch supplements the persistent verified D1 + shared
     // Europe archive. Each coupon candidate still has to pass 10 matches/team,
