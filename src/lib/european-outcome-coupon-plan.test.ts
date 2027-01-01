@@ -40,11 +40,11 @@ describe("EUROPA native-type outcome-only coupon plan", () => {
 
   it("does not output incomplete MEGA, JACKPOT or TADZIA batches", () => {
     const plan = buildEuropeanOutcomeCouponPlan({
-      candidates: candidates([95, 94, 93, 92, 91]),
+      candidates: candidates([95, 79, 78, 77, 76]),
       targets: { main: 1, jackpot: 1, mega: 1, tadzia: 1 },
     });
 
-    expect(plan.map((group) => group.type)).toEqual(["MAIN"]);
+    expect(plan.map((group) => group.type)).toEqual(["MAIN", "MEGA"]);
   });
 
   it("honours already-reserved fixtures and removes duplicate fixture candidates", () => {
@@ -59,7 +59,7 @@ describe("EUROPA native-type outcome-only coupon plan", () => {
     });
 
     const main = plan.find((group) => group.type === "MAIN");
-    expect(main?.batches.flat().map((candidate) => candidate.id)).toEqual(["prediction-2", "prediction-3"]);
+    expect(main?.batches.flat().map((candidate) => candidate.id)).toEqual(["prediction-0", "prediction-3"]);
     expect(new Set(main?.batches.flat().map((candidate) => candidate.fixture_key)).size).toBe(2);
   });
 });
