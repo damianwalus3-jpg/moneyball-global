@@ -68,25 +68,32 @@ AFTER UPDATE OF id,home_team,away_team ON mb_european_public_results BEGIN
   VALUES(new.id,new.home_team,new.away_team);
 END;
 
--- Rebuild the external-content indexes once. The marker is written only after
--- both rebuilds succeed, so an interrupted first run is safe to retry.
+-- Build each external-content index once, recording progress separately.
+-- If the second rebuild is interrupted, the first is not repeated on retry.
 INSERT INTO mb_european_archive_fixtures_team_fts(mb_european_archive_fixtures_team_fts)
 SELECT 'rebuild'
 WHERE NOT EXISTS (
   SELECT 1 FROM mb_european_archive_fts_migrations
-  WHERE name='0040_european_archive_team_trigram_fts'
+  WHERE name='0040_european_archive_fixtures_team_trigram_fts'
+);
+
+INSERT INTO mb_european_archive_fts_migrations(name,applied_at)
+SELECT '0040_european_archive_fixtures_team_trigram_fts',CURRENT_TIMESTAMP
+WHERE NOT EXISTS (
+  SELECT 1 FROM mb_european_archive_fts_migrations
+  WHERE name='0040_european_archive_fixtures_team_trigram_fts'
 );
 
 INSERT INTO mb_european_public_results_team_fts(mb_european_public_results_team_fts)
 SELECT 'rebuild'
 WHERE NOT EXISTS (
   SELECT 1 FROM mb_european_archive_fts_migrations
-  WHERE name='0040_european_archive_team_trigram_fts'
+  WHERE name='0040_european_public_results_team_trigram_fts'
 );
 
 INSERT INTO mb_european_archive_fts_migrations(name,applied_at)
-SELECT '0040_european_archive_team_trigram_fts',CURRENT_TIMESTAMP
+SELECT '0040_european_public_results_team_trigram_fts',CURRENT_TIMESTAMP
 WHERE NOT EXISTS (
   SELECT 1 FROM mb_european_archive_fts_migrations
-  WHERE name='0040_european_archive_team_trigram_fts'
+  WHERE name='0040_european_public_results_team_trigram_fts'
 );
