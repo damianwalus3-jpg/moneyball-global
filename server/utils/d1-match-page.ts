@@ -1,13 +1,33 @@
 import { isGlobalBetaPlaceholderPrediction } from "./d1-global-beta-analysis";
 
-
 /**
  * Return today's owner-scoped fixtures with their independently verified final
- * result. match_results has UNIQUE(owner_id, match_id), so this join cannot
- * multiply fixture cards. Unverified provider candidates are intentionally
- * excluded from the app response.
+ * result. Read the day through two disjoint, explicitly indexed branches:
+ * kickoff_date is the preferred Brussels-day key, while the expression index
+ * preserves compatibility for legacy rows without a matching kickoff_date.
+ * This avoids a broad OR predicate and keeps both fixture reads selective.
  */
 export const D1_MATCHES_SELECT = `
+  WITH day_matches AS (
+    SELECT
+      m.id, m.owner_id, m.scan_run_id, m.external_id, m.source,
+      m.competition, m.country, m.gender, m.home_team, m.away_team,
+      m.kickoff_at, m.kickoff_date, m.status
+    FROM matches m INDEXED BY matches_owner_kickoff_date_idx
+    WHERE m.owner_id = ?
+      AND m.kickoff_date = ?
+
+    UNION ALL
+
+    SELECT
+      m.id, m.owner_id, m.scan_run_id, m.external_id, m.source,
+      m.competition, m.country, m.gender, m.home_team, m.away_team,
+      m.kickoff_at, m.kickoff_date, m.status
+    FROM matches m INDEXED BY matches_owner_kickoff_day_expr_idx
+    WHERE m.owner_id = ?
+      AND substr(m.kickoff_at, 1, 10) = ?
+      AND (m.kickoff_date IS NULL OR m.kickoff_date <> ?)
+  )
   SELECT
     m.id, m.external_id, m.source, m.competition, m.country, m.gender,
     m.home_team, m.away_team, m.kickoff_at, m.kickoff_date, m.status,
@@ -17,7 +37,7 @@ export const D1_MATCHES_SELECT = `
     r.verified AS result_verified,
     r.source AS result_source,
     r.finished_at AS result_finished_at
-  FROM matches m
+  FROM day_matches m
   LEFT JOIN scan_runs s
     ON s.id = m.scan_run_id
    AND s.owner_id = m.owner_id
@@ -25,11 +45,14 @@ export const D1_MATCHES_SELECT = `
     ON r.owner_id = m.owner_id
    AND r.match_id = m.id
    AND r.verified = 1
-  WHERE m.owner_id = ?
-    AND (m.kickoff_date = ? OR substr(m.kickoff_at, 1, 10) = ?)
   ORDER BY COALESCE(m.kickoff_at, m.kickoff_date), m.id
   LIMIT 5000
 `;
+
+/** Bindings for the two disjoint day-index branches above. */
+export function d1MatchesSelectBindings(ownerId: string, day: string): [string, string, string, string, string] {
+  return [ownerId, day, ownerId, day, day];
+}
 
 export type D1MatchPredictionRow = Record<string, unknown>;
 
