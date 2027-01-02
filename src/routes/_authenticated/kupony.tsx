@@ -34,8 +34,10 @@ import { fmtMoney, fmtOdds, matchLabel } from "@/lib/format";
 import {
   formatCouponSelection,
   couponLegExpectedValuePercent,
+  getCouponCancellationActionLabel,
   getCouponDisplayTotals,
   getCouponOddsIntegrity,
+  isPaperCouponSource,
   parseCouponCurrentOddsEvidence,
 } from "@/lib/coupon-display";
 import { getCouponLedgerFinancials, isSettledCouponStatus, normalizeCouponStatus } from "@/lib/coupon-analytics";
@@ -352,6 +354,7 @@ function Kupony() {
     onDone: () => setJackpotCleanupDialogOpen(false),
   });
 
+  const paperCouponCount = coupons.filter((coupon) => isPaperCouponSource(coupon.source_class)).length;
   const inPlayCoupons = coupons.filter((coupon) => isActiveCouponStatus(coupon.status));
   const wonCoupons = coupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "won");
   const lostCoupons = coupons.filter((coupon) => normalizeCouponStatus(coupon.status) === "lost");
@@ -642,6 +645,12 @@ function Kupony() {
             Rozliczone · {settledCoupons.length}
           </Button>
         </div>
+        {paperCouponCount > 0 && (
+          <p className="mb-4 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs leading-5 text-muted-foreground">
+            {paperCouponCount} {paperCouponCount === 1 ? "kupon statystyczny PAPER" : "kupony statystyczne PAPER"} w tym widoku.
+            Liczniki statusów obejmują także te typy; nie mają kursu, stawki ani wypłaty i nie zmieniają salda.
+          </p>
+        )}
 
         {query.isPending ? (
           <PageLoader />
@@ -678,7 +687,7 @@ function Kupony() {
               const oddsIntegrity = getCouponOddsIntegrity(coupon, displayLegPrices, expectedLegCount);
               const normalizedCouponStatus = normalizeCouponStatus(coupon.status);
               const isCouponSettled = isSettledCouponStatus(coupon.status);
-              const isPaperCoupon = String(coupon.source_class ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
+              const isPaperCoupon = isPaperCouponSource(coupon.source_class);
               const ledgerFinancials = getCouponLedgerFinancials(coupon);
               const displayedGrossReturn = isPaperCoupon
                 ? null
@@ -728,7 +737,7 @@ function Kupony() {
                               : "outline"
                       }
                     >
-                      {isPaperCoupon && isActiveCouponStatus(coupon.status) ? "Oczekuje na wynik · bez kursu" : statusLabel(coupon.status)}
+                      {isPaperCoupon && isActiveCouponStatus(coupon.status) ? "Statystyczny · oczekuje na wynik" : statusLabel(coupon.status)}
                     </Badge>
                   </div>
 
@@ -900,11 +909,15 @@ function Kupony() {
                       Nie pokazuję prognozowanego zwrotu jako otrzymanej wypłaty ani nie wyliczam ROI.
                     </div>
                   )}
-                  {totals.combinedOdds == null && (
+                  {isPaperCoupon ? (
+                    <div className="mt-2 text-xs text-muted-foreground">
+                      Typ statystyczny: śledzimy wyłącznie potwierdzone wyniki. Brak kursu, stawki i wypłaty jest prawidłowy; saldo pozostaje bez zmian.
+                    </div>
+                  ) : totals.combinedOdds == null ? (
                     <div className="mt-2 text-xs text-warning">
                       Brak pełnego zestawu zapisanych kursów — nie wyświetlam sztucznego kursu 0,00.
                     </div>
-                  )}
+                  ) : null}
                   {isActiveCouponStatus(coupon.status) && (
                     <Button
                       className="mt-3"
@@ -913,7 +926,7 @@ function Kupony() {
                       onClick={() => cancel.mutate(coupon.id)}
                       disabled={cancel.isPending}
                     >
-                      <Trash2 /> Anuluj i zwróć stawkę
+                      <Trash2 /> {getCouponCancellationActionLabel(coupon.source_class)}
                     </Button>
                   )}
                 </article>
