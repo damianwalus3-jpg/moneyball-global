@@ -28,4 +28,4 @@
 
 ## Commit
 - Branch: `fix/g4-sanitized-d1-read-diagnostics-20270102`
-- Final PR head after checkpoint update: `0cd2d6ed088265bbe6f63277f7f7768a7272609c`.\n- PR #925 is open. GitHub Actions has not yet published a pull-request run for this exact SHA at the time of this checkpoint verification; the existing Vercel status is a failure due to the repository's deployment rate limit.
+- Final PR head after adding safe pull-request validation: `97d6b0327b873c6559b3878fb8e98c52636b43cc`.\n- PR #925 is open. The G4 workflow now runs regression tests on pull requests while explicitly skipping all production D1 reads and production audit steps on pull_request events. Exact-SHA CI is pending; Vercel status remains a deployment-rate-limit failure.
