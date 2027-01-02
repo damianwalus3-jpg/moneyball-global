@@ -9,6 +9,7 @@ import {
   D1_COUPON_GENERATOR_MAX_LEGS,
   D1_COUPON_GENERATOR_MAX_MATCHES,
   D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE,
+  D1_COUPON_GENERATOR_MATCH_PAGE_SIZE,
   D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE,
 } from "./d1-coupon-generator-context";
 
@@ -24,14 +25,33 @@ describe("bounded D1 coupon-generator context queries", () => {
     expect(query.sql).toContain("owner_id = ?");
     expect(query.sql).toContain("kickoff_at >= ? AND kickoff_at < ?");
     expect(query.sql).toContain("kickoff_date BETWEEN ? AND ?");
-    expect(query.sql).toContain("LIMIT " + (D1_COUPON_GENERATOR_MAX_MATCHES + 1));
+    expect(query.sql).toContain("LIMIT ? OFFSET ?");
     expect(query.bindings).toEqual([
       "owner-1",
       "2027-01-02T00:00:00.000Z",
       "2027-01-04T00:00:00.000Z",
       "2027-01-02",
       "2027-01-03",
+      D1_COUPON_GENERATOR_MAX_MATCHES + 1,
+      0,
     ]);
+  });
+
+  it("pages the target match window with a hard global cap", () => {
+    const query = buildD1CouponGeneratorMatchesQuery(
+      "owner-1",
+      "2027-01-02T00:00:00.000Z",
+      "2027-01-04T00:00:00.000Z",
+      "2027-01-02",
+      "2027-01-03",
+      D1_COUPON_GENERATOR_MATCH_PAGE_SIZE + 1,
+      D1_COUPON_GENERATOR_MATCH_PAGE_SIZE * 2,
+    );
+    expect(query.bindings.slice(-2)).toEqual([
+      D1_COUPON_GENERATOR_MATCH_PAGE_SIZE + 1,
+      D1_COUPON_GENERATOR_MATCH_PAGE_SIZE * 2,
+    ]);
+    expect(query.sql).toContain("LIMIT ? OFFSET ?");
   });
 
   it("keeps all active coupons plus target-day coupons and fails closed at the hard cap", () => {
@@ -65,7 +85,10 @@ describe("bounded D1 coupon-generator context queries", () => {
     expect(queries[0]?.sql).toContain("GLOBAL_BETA");
     expect(queries[0]?.sql).toContain("match_id IN (?,?)");
     expect(queries[0]?.sql).not.toContain("settlement_status = 'pending'");
+    expect(queries[0]?.sql).toContain("SELECT id,owner_id,match_id,model_version,market,selection");
+    expect(queries[0]?.sql).toContain("FROM predictions WHERE owner_id = ?");
     expect(queries[0]?.sql).toContain("LIMIT " + (D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE + 1));
+    expect(queries[0]?.sql).not.toContain("ORDER BY created_at");
     expect(queries[0]?.bindings).toEqual(["owner-1", "MONEYBALL GLOBAL 3.8", "match-1", "match-2"]);
   });
 
