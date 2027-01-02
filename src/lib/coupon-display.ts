@@ -24,6 +24,16 @@ export interface CouponCurrentOddsEvidence {
   quote_policy?: string | null;
 }
 
+/** PAPER coupons are outcome-only tracking records, never financial bets. */
+export function isPaperCouponSource(sourceClass: unknown): boolean {
+  return String(sourceClass ?? "UNCLASSIFIED").trim().toUpperCase() === "PAPER";
+}
+
+/** Never promise a stake refund for an outcome-only PAPER coupon. */
+export function getCouponCancellationActionLabel(sourceClass: unknown): string {
+  return isPaperCouponSource(sourceClass) ? "Zakończ śledzenie" : "Anuluj i zwróć stawkę";
+}
+
 /** Read the explicit quote snapshot saved with a coupon, not the prediction's historical quote. */
 export function parseCouponCurrentOddsEvidence(notes: unknown): CouponCurrentOddsEvidence[] {
   if (typeof notes !== "string") return [];
