@@ -214,7 +214,14 @@ export default defineHandler(async (event) => {
       : rawMatchRows;
     const matchIds = [...new Set(matchRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
 
-    let couponRows: Record<string, unknown>[];
+    let couponRows: Record<string, unknown>[] = [];
+    let couponIds: string[] = [];
+    let legs: Record<string, unknown>[] = [];
+    let linkedPredictions: Record<string, unknown>[] = [];
+    let historyMatchIds = [...matchIds];
+    let historicalMatches: Record<string, unknown>[] = [];
+    if (pageView || matchOffset === 0) {
+    couponRows = [];
     if (historyFromKey) {
       if (!validDayKey(historyFromKey)) {
         return jsonResponse({ ok: false, error: "INVALID_HISTORY_START_DATE" }, 400);
@@ -275,14 +282,14 @@ export default defineHandler(async (event) => {
       }
     }
 
-    const couponIds = [...new Set(couponRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
-    const legs = await readCouponLegs(db, user.id, couponIds, setStage);
+    couponIds = [...new Set(couponRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
+    legs = await readCouponLegs(db, user.id, couponIds, setStage);
 
     // The full page also enriches coupon legs from their original prediction
     // and validates every linked fixture against the European match policy.
     // Keep that behavior, but only for the bounded coupon/leg IDs above.
     const linkedPredictionIds = [...new Set(legs.map((row) => String(row["prediction_id"] ?? "")).filter(Boolean))];
-    const linkedPredictions: Record<string, unknown>[] = [];
+    linkedPredictions = [];
     for (const query of buildD1CouponGeneratorLinkedPredictionQueries(user.id, linkedPredictionIds)) {
       const linkedPage = await readAtStage("load_linked_coupon_predictions", () =>
         db.prepare(query.sql).bind(...query.bindings).all<Record<string, unknown>>(),
@@ -293,12 +300,12 @@ export default defineHandler(async (event) => {
       }
     }
 
-    const historyMatchIds = [...new Set([
+    historyMatchIds = [...new Set([
       ...matchIds,
       ...legs.map((row) => String(row["match_id"] ?? "")),
       ...linkedPredictions.map((row) => String(row["match_id"] ?? "")),
     ].filter(Boolean))];
-    const historicalMatches: Record<string, unknown>[] = [];
+    historicalMatches = [];
     for (let offset = 0; offset < historyMatchIds.length; offset += 99) {
       const chunk = historyMatchIds.slice(offset, offset + 99);
       const placeholders = chunk.map(() => "?").join(",");
@@ -318,6 +325,8 @@ export default defineHandler(async (event) => {
     // (excluding GLOBAL_BETA) for EUROPA. Apply that exact model-version gate
     // in SQL to avoid reading irrelevant legacy predictions, while preserving
     // every settlement status needed by market benchmark construction.
+    }
+
     const [mainPredictions, shardAPredictions, shardBPredictions] = await Promise.all([
       readPredictions(db, user.id, matchIds, "load_match_predictions_main", setStage),
       readPredictions(predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage),
