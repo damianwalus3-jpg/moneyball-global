@@ -237,7 +237,11 @@ function Kupony() {
           await runD1ResultsSync();
           await invalidateCouponViews();
         }
+      } catch (error) {
+        console.warn("Automatyczna synchronizacja wyników kuponów nie powiodła się.", error);
+      }
 
+      try {
         // Recover legacy EUROPA PAPER coupon prices only from immutable
         // provider observations that existed no later than coupon creation.
         // Stable keyset pages avoid skipping rows as NULL prices are filled.
@@ -278,7 +282,7 @@ function Kupony() {
           toast.info("Pozostały dalsze stare kupony do sprawdzenia. Ponowne wejście na stronę Kupony bezpiecznie wznowi uzupełnianie.");
         }
       } catch (error) {
-        console.warn("Automatyczna synchronizacja lub uzupełnianie kursów kuponów nie powiodło się.", error);
+        console.warn("Automatyczne uzupełnianie historycznych kursów kuponów nie powiodło się.", error);
       }
     })();
   }, [invalidateCouponViews]);
