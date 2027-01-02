@@ -611,6 +611,44 @@ describe("D1 read client", () => {
     );
   });
 
+  it("recovers the EUROPA match list from the lightweight core endpoint after a Worker 503", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: false,
+        error: "MATCHES_QUERY_FAILED",
+        diagnostic_stage: "predictions_main",
+      }), {
+        status: 503,
+        statusText: "Service Unavailable",
+        headers: { "Content-Type": "application/json", "cf-ray": "matches-503-BRU" },
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        ok: true,
+        date: "2027-01-02",
+        matches: [{ id: "fixture-1", country: "Belgium" }],
+        predictions: [],
+        api_football_forecasts: [],
+        latest_scan: { id: "scan-1", status: "completed" },
+        api_football_configured: true,
+        core_fallback: true,
+        note: "MATCHES_CORE_FALLBACK",
+      }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1MatchPage("2027-01-02", "europe")).resolves.toMatchObject({
+      date: "2027-01-02",
+      matches: [{ id: "fixture-1" }],
+      predictions: [],
+      core_fallback: true,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/d1/matches?date=2027-01-02&scope=europe");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/api/d1/matches-core?date=2027-01-02&scope=europe");
+  });
+
   it("loads tomorrow matches with an explicitly isolated Europe scan scope", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ ok: true, date: "2026-12-29", matches: [], predictions: [], latest_scan: null, api_football_configured: true }), {

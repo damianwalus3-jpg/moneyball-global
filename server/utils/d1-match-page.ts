@@ -1,4 +1,5 @@
 import { isMoneyballMatchInScope } from "../../src/lib/daily-scan";
+import { GEOGRAPHIC_EUROPE_COUNTRY_SQL_ALIASES } from "../../supabase/functions/_shared/geographic-europe";
 import { isGlobalBetaPlaceholderPrediction } from "./d1-global-beta-analysis";
 
 /**
@@ -54,6 +55,54 @@ export const D1_MATCHES_SELECT = `
 export function d1MatchesSelectBindings(ownerId: string, day: string): [string, string, string, string, string] {
   return [ownerId, day, ownerId, day, day];
 }
+
+// Compile the canonical geographic-Europe aliases as SQL string literals. These
+// values are source-controlled constants, not request data. Apply the predicate
+// inside both indexed fixture branches, before verified-result and scan joins.
+const D1_EUROPE_COUNTRY_SQL = GEOGRAPHIC_EUROPE_COUNTRY_SQL_ALIASES
+  .map((value) => "'" + value.replace(/'/g, "''") + "'")
+  .join(",");
+const D1_EUROPE_FIXTURE_PREDICATE =
+  "(lower(trim(m.country)) IN (" + D1_EUROPE_COUNTRY_SQL + ") " +
+  "OR lower(trim(m.competition)) LIKE '%uefa%')";
+
+export const D1_EUROPE_MATCHES_SELECT = D1_MATCHES_SELECT
+  .replace(
+    /WHERE m\.owner_id = \?\s+AND m\.kickoff_date = \?/,
+    (match) => match + "\n      AND " + D1_EUROPE_FIXTURE_PREDICATE,
+  )
+  .replace(
+    /WHERE m\.owner_id = \?\s+AND substr\(m\.kickoff_at, 1, 10\) = \?\s+AND \(m\.kickoff_date IS NULL OR m\.kickoff_date <> \?\)/,
+    (match) => match + "\n      AND " + D1_EUROPE_FIXTURE_PREDICATE,
+  )
+  .replace("LIMIT 5000", "LIMIT 500");
+
+export const D1_EUROPE_MATCHES_CORE_SELECT = `
+  WITH day_matches AS (
+    SELECT
+      m.id, m.scan_run_id, m.external_id, m.source, m.competition, m.country,
+      m.gender, m.home_team, m.away_team, m.kickoff_at, m.kickoff_date, m.status
+    FROM matches m INDEXED BY matches_owner_kickoff_date_idx
+    WHERE m.owner_id = ?
+      AND m.kickoff_date = ?
+      AND ${D1_EUROPE_FIXTURE_PREDICATE}
+
+    UNION ALL
+
+    SELECT
+      m.id, m.scan_run_id, m.external_id, m.source, m.competition, m.country,
+      m.gender, m.home_team, m.away_team, m.kickoff_at, m.kickoff_date, m.status
+    FROM matches m INDEXED BY matches_owner_kickoff_day_expr_idx
+    WHERE m.owner_id = ?
+      AND substr(m.kickoff_at, 1, 10) = ?
+      AND (m.kickoff_date IS NULL OR m.kickoff_date <> ?)
+      AND ${D1_EUROPE_FIXTURE_PREDICATE}
+  )
+  SELECT * FROM day_matches
+  ORDER BY COALESCE(kickoff_at, kickoff_date), id
+  LIMIT 500
+`;
+
 
 /**
  * Apply the exact client-visible page scope before fan-out reads hit all three

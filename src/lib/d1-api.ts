@@ -1803,6 +1803,8 @@ export interface D1MatchPage {
  api_football_forecasts?:Array<Record<string,unknown>>;
  latest_scan:Record<string,unknown>|null;
  api_football_configured:boolean;
+ core_fallback?:boolean;
+ note?:string;
 }
 export interface D1ScanImportResult {
   scan_id: string;
@@ -2095,7 +2097,27 @@ export async function fetchD1MatchPage(date?: string, scope?: "europe"|"europe_t
  if(scope)params.set("scope",scope);
  const query=params.toString();
  const suffix=query?"?"+query:"";
- return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches"+suffix);
+ try{
+  return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches"+suffix);
+ }catch(primaryError){
+  const message=primaryError instanceof Error?primaryError.message:String(primaryError);
+  const retryable=message.includes("(503)")||message.includes("MATCHES_QUERY_FAILED")||
+   message.toLowerCase().includes("resource limits")||message.includes("Worker script");
+  if(!retryable||(scope!=="europe"&&scope!=="europe_tomorrow"))throw primaryError;
+
+  // If the full prediction/forecast fan-out is terminated by Cloudflare,
+  // recover navigation with the indexed fixture-only endpoint. This fallback
+  // is read-only and explicitly marks forecasts/predictions as unavailable.
+  const coreParams=new URLSearchParams();
+  if(date)coreParams.set("date",date);
+  coreParams.set("scope",scope);
+  try{
+   return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches-core?"+coreParams.toString());
+  }catch(coreError){
+   const fallbackMessage=coreError instanceof Error?coreError.message:String(coreError);
+   throw new Error(message+"; core fallback also failed: "+fallbackMessage);
+  }
+ }
 }
 
 export interface D1AssistantShareLink {

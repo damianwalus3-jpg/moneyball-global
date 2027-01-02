@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { D1_MATCHES_SELECT, d1MatchesSelectBindings, filterD1MatchRowsForScope, latestD1MatchPredictions } from "./d1-match-page";
+import { D1_EUROPE_MATCHES_CORE_SELECT, D1_EUROPE_MATCHES_SELECT, D1_MATCHES_SELECT, d1MatchesSelectBindings, filterD1MatchRowsForScope, latestD1MatchPredictions } from "./d1-match-page";
 
 describe("D1 match-page shard prediction merge", () => {
   it("keeps the newest match/market/selection row regardless of database order", () => {
@@ -99,6 +99,30 @@ describe("D1 match-page scope before prediction fan-out", () => {
   it("does not alter GLOBAL or unscoped match selection", () => {
     expect(filterD1MatchRowsForScope(fixtures, "global")).toEqual(fixtures);
     expect(filterD1MatchRowsForScope(fixtures, null)).toEqual(fixtures);
+  });
+});
+
+
+
+describe("D1 EUROPA match reads", () => {
+  it("pushes the canonical Europe and UEFA scope into both indexed SQL branches", () => {
+    expect(D1_EUROPE_MATCHES_SELECT).not.toBe(D1_MATCHES_SELECT);
+    expect(D1_EUROPE_MATCHES_SELECT.split("lower(trim(m.country)) IN (").length - 1).toBe(2);
+    expect(D1_EUROPE_MATCHES_SELECT.split("lower(trim(m.competition)) LIKE '%uefa%'").length - 1).toBe(2);
+    expect(D1_EUROPE_MATCHES_SELECT).toContain("matches_owner_kickoff_date_idx");
+    expect(D1_EUROPE_MATCHES_SELECT).toContain("matches_owner_kickoff_day_expr_idx");
+    expect(D1_EUROPE_MATCHES_SELECT).toContain("LIMIT 500");
+    expect(D1_EUROPE_MATCHES_SELECT).not.toContain("LIMIT 5000");
+  });
+
+  it("provides an emergency EUROPA query without historical joins or result fan-out", () => {
+    expect(D1_EUROPE_MATCHES_CORE_SELECT).toContain("matches_owner_kickoff_date_idx");
+    expect(D1_EUROPE_MATCHES_CORE_SELECT).toContain("matches_owner_kickoff_day_expr_idx");
+    expect(D1_EUROPE_MATCHES_CORE_SELECT).toContain("lower(trim(m.country)) IN (");
+    expect(D1_EUROPE_MATCHES_CORE_SELECT).toContain("lower(trim(m.competition)) LIKE '%uefa%'");
+    expect(D1_EUROPE_MATCHES_CORE_SELECT).not.toContain("JOIN match_results");
+    expect(D1_EUROPE_MATCHES_CORE_SELECT).not.toContain("JOIN scan_runs");
+    expect(D1_EUROPE_MATCHES_CORE_SELECT).toContain("LIMIT 500");
   });
 });
 
