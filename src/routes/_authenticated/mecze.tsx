@@ -874,7 +874,7 @@ function Mecze(){
  const tomorrow=nextBrusselsDayKey(today);
  const selectedScanDate=analysisDayMode==="tomorrow"?tomorrow:today;
  const providerOddsScope=scanScope==="global"?"global":analysisDayMode==="tomorrow"?"europe_tomorrow":"europe";
- const query=useQuery({...liveD1MatchPageQuery(selectedScanDate,scanScope==="global"?"global":providerOddsScope),staleTime:60_000,refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:15*60_000}),client=useQueryClient();
+ const query=useQuery({...liveD1MatchPageQuery(selectedScanDate,scanScope==="global"?"global":providerOddsScope),staleTime:60_000,refetchOnWindowFocus:false,refetchOnReconnect:false,refetchInterval:15*60_000}),client=useQueryClient();
  const marketCalibrationQuery=useQuery({
   queryKey:["d1-coupon-market-calibration",scanScope],
   queryFn:()=>fetchD1CouponMarketCalibrationProfiles(scanScope),
@@ -885,7 +885,7 @@ function Mecze(){
   staleTime:scanScope==="europe"?15*60_000:5*60_000,
   refetchOnWindowFocus:true,
  });
- const latestScanQuery=useQuery({...d1LatestScanRunQuery(selectedScanDate,providerOddsScope),staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,refetchOnReconnect:true,refetchInterval:5*60_000});
+ const latestScanQuery=useQuery({...d1LatestScanRunQuery(selectedScanDate,providerOddsScope),staleTime:30_000,refetchOnMount:true,refetchOnWindowFocus:false,refetchOnReconnect:false,refetchInterval:5*60_000});
  const archiveQuery=useQuery(europeanArchiveStatusQuery());
  const archiveStart=useMutation({
   mutationFn:(retryFailed:boolean)=>startD1EuropeanArchive(retryFailed),

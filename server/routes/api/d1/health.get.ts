@@ -80,6 +80,7 @@ const REQUIRED_MIGRATIONS = [
   "0035_coupon_legs_owner_prediction_idx.sql",
   "0036_european_coupon_proposals_and_public_results.sql",
   "0037_coupon_page_ledger_lookup.sql",
+  "0038_provider_odds_observation_latest_lookup.sql",
 ] as const;
 
 async function inspectDatabase(

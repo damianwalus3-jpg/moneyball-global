@@ -1152,11 +1152,11 @@ async function loadQuotes(oddsDb:D1DatabaseBinding,owner:string,matchIds:string[
     const params=chunk.map(()=>"?").join(",");
     let pageOffset=0;
     while(true){
-      const result=await oddsDb.prepare(
+      const result=await withD1PreflightReadRetry(() => oddsDb.prepare(
         "SELECT id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp,provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection " +
         "FROM provider_odds WHERE owner_id=? AND match_id IN ("+params+") AND captured_at>=? " +
         "ORDER BY match_id,captured_at DESC,id DESC LIMIT 2000 OFFSET ?"
-      ).bind(owner,...chunk,capturedSince,pageOffset).all<QuoteRow>();
+      ).bind(owner,...chunk,capturedSince,pageOffset).all<QuoteRow>());
       const rows=result.results??[];
       for(const row of rows){
         const quote={...row,suspended:Number(row.suspended)===0||row.suspended===false?false:true} as QuoteRow;

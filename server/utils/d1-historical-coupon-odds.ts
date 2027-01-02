@@ -2,6 +2,7 @@ import type { D1DatabaseBinding } from "./d1-auth";
 import { isConfirmedPrematchProviderQuoteForKickoff } from "../../supabase/functions/_shared/coupon-quote-freshness";
 import type { ProviderOddsQuote } from "../../supabase/functions/_shared/provider-odds-validation";
 import { isOddsPapiStoredQuoteMappingValid } from "./d1-oddspapi";
+import { withD1PreflightReadRetry } from "./d1-preflight-read-retry";
 
 export interface HistoricalPrematchQuoteRow extends Record<string, unknown>, ProviderOddsQuote {
   id: string;
@@ -20,6 +21,8 @@ export interface HistoricalPrematchQuoteRow extends Record<string, unknown>, Pro
   raw_quote: string | null;
   record_kind: "BASELINE_CACHE" | "LIVE_OBSERVATION";
 }
+
+export const D1_PREMATCH_QUOTE_MATCH_ID_CHUNK_SIZE = 35;
 
 export interface HistoricalPrematchMatch {
   id: string;
@@ -56,31 +59,33 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
   if (!ownerId || matchIds.length === 0) return output;
 
   const checkedAt = new Date(nowMs).toISOString();
-  for (let offset = 0; offset < matchIds.length; offset += 70) {
-    const chunk = matchIds.slice(offset, offset + 70);
+  for (let offset = 0; offset < matchIds.length; offset += D1_PREMATCH_QUOTE_MATCH_ID_CHUNK_SIZE) {
+    const chunk = matchIds.slice(offset, offset + D1_PREMATCH_QUOTE_MATCH_ID_CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(",");
     let pageOffset = 0;
     while (true) {
-      const result = await oddsDb.prepare(
-        "WITH ranked_observations AS (" +
-          "SELECT o.observation_id AS id,o.source_quote_id,o.match_id,o.provider,o.bookmaker,o.odds," +
-            "o.suspended,o.phase,o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote," +
-            "o.mapped_market,o.mapped_selection,o.record_kind," +
-            "ROW_NUMBER() OVER (" +
-              "PARTITION BY o.match_id,o.provider,o.bookmaker,o.mapped_market,o.mapped_selection " +
-              "ORDER BY o.provider_polled_at DESC,o.captured_at DESC,o.price_timestamp DESC,o.observation_id DESC" +
-            ") AS latest_rank " +
-          "FROM provider_odds_observations o " +
-          "JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
-          "WHERE o.owner_id=? AND o.match_id IN (" + placeholders + ") " +
-            "AND o.record_kind IN ('BASELINE_CACHE','LIVE_OBSERVATION') " +
-            "AND o.captured_at IS NOT NULL AND o.captured_at<=? AND o.captured_at<m.kickoff_at" +
-        ") " +
-        "SELECT id,source_quote_id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp," +
-          "provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,record_kind " +
-        "FROM ranked_observations WHERE latest_rank=1 " +
-        "ORDER BY match_id,provider_polled_at DESC,captured_at DESC,price_timestamp DESC,id DESC LIMIT 2000 OFFSET ?",
-      ).bind(ownerId, ...chunk, checkedAt, pageOffset).all<HistoricalPrematchQuoteRow>();
+      const result = await withD1PreflightReadRetry(() =>
+        oddsDb.prepare(
+          "WITH ranked_observations AS (" +
+            "SELECT o.observation_id AS id,o.source_quote_id,o.match_id,o.provider,o.bookmaker,o.odds," +
+              "o.suspended,o.phase,o.price_timestamp,o.provider_polled_at,o.captured_at,o.raw_quote," +
+              "o.mapped_market,o.mapped_selection,o.record_kind," +
+              "ROW_NUMBER() OVER (" +
+                "PARTITION BY o.match_id,o.mapped_market,o.mapped_selection,o.bookmaker,o.provider " +
+                "ORDER BY o.provider_polled_at DESC,o.captured_at DESC,o.price_timestamp DESC,o.observation_id DESC" +
+              ") AS latest_rank " +
+            "FROM provider_odds_observations o INDEXED BY provider_odds_observations_owner_match_latest_idx " +
+            "JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
+            "WHERE o.owner_id=? AND o.match_id IN (" + placeholders + ") " +
+              "AND o.record_kind IN ('BASELINE_CACHE','LIVE_OBSERVATION') " +
+              "AND o.captured_at IS NOT NULL AND o.captured_at<=? AND o.captured_at<m.kickoff_at" +
+          ") " +
+          "SELECT id,source_quote_id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp," +
+            "provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,record_kind " +
+          "FROM ranked_observations WHERE latest_rank=1 " +
+            "ORDER BY match_id,mapped_market,mapped_selection,bookmaker,provider,provider_polled_at DESC,captured_at DESC,price_timestamp DESC,id DESC LIMIT 2000 OFFSET ?",
+        ).bind(ownerId, ...chunk, checkedAt, pageOffset).all<HistoricalPrematchQuoteRow>(),
+      );
 
       const rows = result.results ?? [];
       for (const row of rows) {
