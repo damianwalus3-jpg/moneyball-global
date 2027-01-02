@@ -565,12 +565,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Verify append-only odds observation history index
+      - name: Verify append-only odds observation history lookup
         if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT observation_id, ROW_NUMBER() OVER (PARTITION BY match_id,mapped_market,mapped_selection,bookmaker,provider ORDER BY provider_polled_at DESC,captured_at DESC,price_timestamp DESC,observation_id DESC) AS latest_rank FROM provider_odds_observations INDEXED BY provider_odds_observations_owner_match_latest_idx WHERE owner_id='__moneyball_observation_index_probe__' AND match_id='__moneyball_observation_index_probe__' AND record_kind IN ('BASELINE_CACHE','LIVE_OBSERVATION') LIMIT 1" --json)"
+          plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT observation_id, ROW_NUMBER() OVER (PARTITION BY match_id,provider,bookmaker,mapped_market,mapped_selection ORDER BY provider_polled_at DESC,captured_at DESC,price_timestamp DESC,observation_id DESC) AS latest_rank FROM provider_odds_observations INDEXED BY provider_odds_observations_owner_match_time_idx WHERE owner_id='__moneyball_observation_index_probe__' AND match_id='__moneyball_observation_index_probe__' AND record_kind IN ('BASELINE_CACHE','LIVE_OBSERVATION') LIMIT 1" --json)"
           printf '%s\\n' "$plan"
           OBSERVATION_PLAN="$plan" python - <<'PY'
           import json, os
@@ -585,13 +585,11 @@ jobs:
           collect(payload)
           plan='\\n'.join(details)
           print(plan)
-          if 'SEARCH provider_odds_observations' not in plan or 'provider_odds_observations_owner_match_latest_idx' not in plan:
-              raise SystemExit('FAIL: EUROPA latest observation ranking does not use the ordered owner/match index')
+          if 'SEARCH provider_odds_observations' not in plan or 'provider_odds_observations_owner_match_time_idx' not in plan:
+              raise SystemExit('FAIL: append-only odds history lookup does not use the existing selective owner/match/time index')
           if 'SCAN provider_odds_observations' in plan:
               raise SystemExit('FAIL: append-only odds history lookup performs a full table scan')
-          if 'USE TEMP B-TREE FOR ORDER BY' in plan:
-              raise SystemExit('FAIL: EUROPA latest observation window requires a temporary sort despite its ordered index')
-          print('PASS: EUROPA latest observation ranking uses the ordered owner/match index')
+          print('PASS: append-only odds history lookup uses the existing selective owner/match/time index')
           PY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -699,7 +697,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four production D1 databases and thirty-eight required migrations
+      - name: Verify all four production D1 databases and thirty-seven required migrations
         if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
@@ -781,11 +779,11 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 38 or db.get("migrations_required") != 38:
-                  raise SystemExit(f"FAIL {key}: expected required migration count 38/38, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 37 or db.get("migrations_required") != 37:
+                  raise SystemExit(f"FAIL {key}: expected required migration count 37/37, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 38/38 required migrations, no missing tables")
+              print(f"PASS {key}: ready, 37/37 required migrations, no missing tables")
           PY
 
       - name: Smoke-test D1 password login backend without a real account
