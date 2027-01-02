@@ -140,11 +140,11 @@ export function selectFreshDecisionQuoteForCoupon(
       : {}),
   });
 
-  // EUROPA can receive a new independently verified D1 price snapshot after
-  // the original full scan. Keep it separate from decision_quote_* so the
-  // first scan's audit snapshot is never overwritten. The retry snapshot is
-  // valid only for this exact market/selection and only while its check is
-  // within the same six-hour coupon freshness window.
+  // EUROPA can receive independently verified D1 price evidence after the
+  // original full scan. Keep it separate from decision_quote_* so the first
+  // scan's audit snapshot is never overwritten. Fresh cache quotes retain the
+  // six-hour rule; immutable historical prematch observations may be older,
+  // provided every source timestamp predates kickoff and remains verifiable.
   const retryQuoteStatus = String(coverage["coupon_retry_quote_status"] ?? "").toUpperCase();
   const retryOptionsForStatus = Array.isArray(coverage["coupon_retry_quote_options"])
     ? coverage["coupon_retry_quote_options"] as unknown[]
