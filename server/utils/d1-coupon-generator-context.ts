@@ -8,8 +8,16 @@ export interface D1BoundedQuery {
 export const D1_COUPON_GENERATOR_MAX_MATCHES = 500;
 export const D1_COUPON_GENERATOR_MAX_COUPONS = 500;
 export const D1_COUPON_GENERATOR_MAX_LEGS = 2_000;
-export const D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE = 10_000;
+export const D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE = 2_500;
+export const D1_COUPON_GENERATOR_MATCH_PAGE_SIZE = 35;
 export const D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE = D1_MAX_BOUND_PARAMETERS - 2;
+const D1_COUPON_GENERATOR_PREDICTION_COLUMNS = [
+  "id", "owner_id", "match_id", "model_version", "market", "selection",
+  "probability", "confidence", "verdict", "rationale", "created_at",
+  "group_name", "odds", "settlement_status", "verified", "note",
+  "data_source", "data_coverage", "rejection_reason", "decision_status",
+  "source_class", "scan_run_id", "stake", "potential_return", "profit_loss",
+].join(",");
 
 /**
  * Compact generator context: today's/tomorrow's fixtures only, prediction
@@ -23,14 +31,18 @@ export function buildD1CouponGeneratorMatchesQuery(
   to: string,
   targetDay: string,
   nextDay: string,
+  limit = D1_COUPON_GENERATOR_MAX_MATCHES + 1,
+  offset = 0,
 ): D1BoundedQuery {
+  const safeLimit = Math.max(1, Math.min(D1_COUPON_GENERATOR_MAX_MATCHES + 1, Math.floor(limit)));
+  const safeOffset = Math.max(0, Math.min(D1_COUPON_GENERATOR_MAX_MATCHES, Math.floor(offset)));
   return {
     sql:
       "SELECT * FROM matches WHERE owner_id = ? AND " +
       "((kickoff_at >= ? AND kickoff_at < ?) OR " +
       "(kickoff_at IS NULL AND kickoff_date BETWEEN ? AND ?)) " +
-      "ORDER BY COALESCE(kickoff_at, kickoff_date) ASC, id ASC LIMIT " + (D1_COUPON_GENERATOR_MAX_MATCHES + 1),
-    bindings: [ownerId, from, to, targetDay, nextDay],
+      "ORDER BY COALESCE(kickoff_at, kickoff_date) ASC, id ASC LIMIT ? OFFSET ?",
+    bindings: [ownerId, from, to, targetDay, nextDay, safeLimit, safeOffset],
   };
 }
 
@@ -70,12 +82,11 @@ export function buildD1CouponGeneratorPredictionQueries(
     const placeholders = chunk.map(() => "?").join(",");
     queries.push({
       sql:
-        "SELECT * FROM predictions WHERE owner_id = ? AND (" +
+        "SELECT " + D1_COUPON_GENERATOR_PREDICTION_COLUMNS + " FROM predictions WHERE owner_id = ? AND (" +
         "model_version = ? OR substr(model_version, 1, 6) = 'MANUAL' OR " +
         "substr(model_version, 1, 20) = 'MONEYBALL D1 POISSON'" +
         ") AND INSTR(UPPER(COALESCE(model_version, '')), 'GLOBAL_BETA') = 0 " +
-        "AND match_id IN (" + placeholders + ") " +
-        "ORDER BY created_at DESC, id DESC LIMIT " + safeLimit,
+        "AND match_id IN (" + placeholders + ") LIMIT " + safeLimit,
       bindings: [ownerId, activeModelVersion, ...chunk],
     });
   }
