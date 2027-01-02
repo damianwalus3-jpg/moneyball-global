@@ -183,8 +183,8 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "BRUSSELS_DAY_RANGE_INVALID" }, 400);
     }
 
-    // The generator reads target fixtures in small, stable pages. The coupon
-    // page view keeps its existing bounded full-window behavior.
+    // Generator mode reads target fixtures in small, stable pages. Coupon
+    // history mode reconstructs the display only from saved coupon-leg links.
     const historyDate = pageView ? url.searchParams.get("history_date") : null;
     const historyFromKey = pageView ? url.searchParams.get("history_from") : null;
     if (historyDate && historyFromKey) {
