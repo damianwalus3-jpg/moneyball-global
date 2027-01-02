@@ -95,7 +95,7 @@ export default defineHandler(async (event) => {
     }
 
     const now = new Date().toISOString();
-    const results = await db.batch([
+    const statements = [
       db.prepare(
         "UPDATE coupons SET status = 'cancelled', settled_at = ? WHERE id = ? AND owner_id = ? AND status = ?",
       ).bind(now, couponId, user.id, coupon.status),
@@ -104,28 +104,36 @@ export default defineHandler(async (event) => {
           "WHERE owner_id = ? AND coupon_id = ? AND status <> 'void' " +
           "AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = 'cancelled')",
       ).bind(user.id, couponId, couponId, user.id),
-      db.prepare(buildD1CouponStakeInsertSql()).bind(
-        crypto.randomUUID(), now, "Stawka kuponu " + (coupon.name ?? "MONEYBALL"),
-        couponId, user.id, "cancelled",
-      ),
-      db.prepare(buildD1CouponReturnUpsertSql()).bind(
-        crypto.randomUUID(), Number(coupon.stake ?? 0), now,
-        "Zwrot anulowanego kuponu: " + (coupon.name ?? "MONEYBALL"),
-        couponId, user.id, "cancelled",
-      ),
-      db.prepare(
-        "WITH ledger AS (" +
-          " SELECT id, ROUND(SUM(CASE " +
-          "   WHEN transaction_type IN ('deposit','return') THEN ABS(amount) " +
-          "   WHEN transaction_type = 'adjustment' THEN amount " +
-          "   ELSE -ABS(amount) END) OVER (ORDER BY occurred_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), 2) AS running_balance " +
-          " FROM bankroll_transactions WHERE owner_id = ?" +
-          ") UPDATE bankroll_transactions " +
-          "SET balance_after = (SELECT running_balance FROM ledger WHERE ledger.id = bankroll_transactions.id) " +
-          "WHERE owner_id = ? " +
-          "AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = 'cancelled')",
-      ).bind(user.id, user.id, couponId, user.id),
-    ]);
+    ];
+
+    // Outcome-only PAPER cancellation ends tracking, not a financial bet.
+    // Do not insert stake/refund rows or even recalculate bankroll balances.
+    if (isOfficialD1CouponFinanceSource(coupon.source_class)) {
+      statements.push(
+        db.prepare(buildD1CouponStakeInsertSql()).bind(
+          crypto.randomUUID(), now, "Stawka kuponu " + (coupon.name ?? "MONEYBALL"),
+          couponId, user.id, "cancelled",
+        ),
+        db.prepare(buildD1CouponReturnUpsertSql()).bind(
+          crypto.randomUUID(), Number(coupon.stake ?? 0), now,
+          "Zwrot anulowanego kuponu: " + (coupon.name ?? "MONEYBALL"),
+          couponId, user.id, "cancelled",
+        ),
+        db.prepare(
+          "WITH ledger AS (" +
+            " SELECT id, ROUND(SUM(CASE " +
+            "   WHEN transaction_type IN ('deposit','return') THEN ABS(amount) " +
+            "   WHEN transaction_type = 'adjustment' THEN amount " +
+            "   ELSE -ABS(amount) END) OVER (ORDER BY occurred_at, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW), 2) AS running_balance " +
+            " FROM bankroll_transactions WHERE owner_id = ?" +
+            ") UPDATE bankroll_transactions " +
+            "SET balance_after = (SELECT running_balance FROM ledger WHERE ledger.id = bankroll_transactions.id) " +
+            "WHERE owner_id = ? " +
+            "AND EXISTS (SELECT 1 FROM coupons c WHERE c.id = ? AND c.owner_id = ? AND c.status = 'cancelled')",
+        ).bind(user.id, user.id, couponId, user.id),
+      );
+    }
+    const results = await db.batch(statements);
 
     if (results.some((result) => !result.success)) {
       return jsonResponse({ ok: false, error: "COUPON_CANCEL_FAILED" }, 503);
