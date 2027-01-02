@@ -647,8 +647,7 @@ function Kupony() {
         </div>
         {paperCouponCount > 0 && (
           <p className="mb-4 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs leading-5 text-muted-foreground">
-            {paperCouponCount} {paperCouponCount === 1 ? "kupon statystyczny PAPER" : "kupony statystyczne PAPER"} w tym widoku.
-            Liczniki statusów obejmują także te typy; nie mają kursu, stawki ani wypłaty i nie zmieniają salda.
+            Kupony statystyczne PAPER: {paperCouponCount}. Liczniki statusów obejmują te rekordy; nie mają kursu, stawki ani wypłaty i nie zmieniają salda.
           </p>
         )}
 
