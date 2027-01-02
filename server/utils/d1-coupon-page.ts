@@ -16,6 +16,7 @@ export interface D1CouponPageData {
   results: MatchResult[];
   proposals?: CouponProposal[];
   proposal_legs?: CouponProposalLeg[];
+  history_truncated?: boolean;
 }
 
 export interface D1CouponLedgerAggregate {
