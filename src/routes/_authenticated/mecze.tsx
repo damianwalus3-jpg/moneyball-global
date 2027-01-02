@@ -1744,7 +1744,7 @@ async function importGlobalG3ManualCsv(){
   // The completed scan remains the source run, but later D1 history/quote updates
   // can make new picks eligible without repeating the paid fixture scan. The
   // generator and D1 coupon writer re-check every candidate before any write.
-  if(europeScan?.status==="completed"&&europeScan.automatic_coupon_generation_ready===true){
+  if(query.data?.core_fallback!==true&&europeScan?.status==="completed"&&europeScan.automatic_coupon_generation_ready===true){
    const queryUpdate=query.dataUpdatedAt;
    if(queryUpdate>0&&autoCouponEvidenceRefreshAttemptedAt.current!==queryUpdate){
     autoCouponEvidenceRefreshAttemptedAt.current=queryUpdate;
