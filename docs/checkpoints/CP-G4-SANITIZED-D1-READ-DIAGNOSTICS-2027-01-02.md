@@ -28,4 +28,4 @@
 
 ## Commit
 - Branch: `fix/g4-sanitized-d1-read-diagnostics-20270102`
-- Commit SHA: recorded after checkpoint commit and verified from GitHub.
+- Final branch HEAD after the SQL-guard regex correction: `6e5b6e3b7eb0b6810aed65a0657fa242eb9cf65b`.\n- Regression tests are committed; exact-SHA CI execution is pending.
