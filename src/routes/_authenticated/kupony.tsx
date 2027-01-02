@@ -116,14 +116,12 @@ function Kupony() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const todayKey = brusselsDayKey(new Date());
-  const pageHistoryDate = navigationCouponDate === "all" ? undefined : (
-    navigationCouponDate === "yesterday" ? getBrusselsYesterdayKey() : undefined
-  );
+  const pageHistoryDate = navigationCouponDate === "yesterday"
+    ? getBrusselsYesterdayKey()
+    : undefined;
+  const pageHistoryFrom = navigationCouponDate === "all" ? "2026-12-17" : undefined;
   const query = useQuery({
-    ...d1CouponPageDataQuery(
-      navigationCouponDate === "all" ? undefined : todayKey,
-      pageHistoryDate,
-    ),
+    ...d1CouponPageDataQuery(todayKey, pageHistoryDate, pageHistoryFrom),
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
