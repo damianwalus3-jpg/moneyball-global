@@ -51,7 +51,6 @@ async function readTargets(
       "AND c.coupon_type IN ('MAIN','MEGA','JACKPOT','TADZIA') " +
       "AND c.notes LIKE ? AND sr.source=? AND l.odds IS NULL " +
       "AND c.created_at IS NOT NULL AND m.kickoff_at IS NOT NULL " +
-      "AND c.created_at<m.kickoff_at " +
     "ORDER BY c.created_at ASC,c.id ASC,l.leg_number ASC LIMIT ?",
   ).bind(ownerId, LEGACY_COUPON_NOTE, EUROPA_SCAN_SOURCE, MAX_LEGS_PER_RUN + 1)
     .all<CouponOddsBackfillTarget>());
@@ -91,7 +90,7 @@ async function readCouponCreationTimeObservations(
         "JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
         "WHERE o.owner_id=? AND o.match_id IN (" + placeholders + ") " +
           "AND o.record_kind IN ('BASELINE_CACHE','LIVE_OBSERVATION') " +
-          "AND o.captured_at IS NOT NULL AND o.captured_at<=? AND o.captured_at<m.kickoff_at" +
+          "AND o.captured_at IS NOT NULL AND o.captured_at<=?" +
       ") " +
       "SELECT id,source_quote_id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp," +
         "provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,record_kind " +
@@ -140,7 +139,7 @@ async function persistBackfillQuote(
     "UPDATE coupon_legs SET odds=?,odds_source=?,odds_bookmaker=?,odds_quote_id=?," +
       "odds_captured_at=?,odds_provider_polled_at=?,odds_price_timestamp=?," +
       "odds_source_url=NULL,odds_snapshot_policy=? " +
-    "WHERE owner_id=? AND id=? AND coupon_id=? AND odds IS NULL AND match_id=? " +
+    "WHERE owner_id=? AND id=? AND coupon_id=? AND odds IS NULL " +
       "AND EXISTS (" +
         "SELECT 1 FROM coupons c JOIN scan_runs sr ON sr.id=c.scan_run_id AND sr.owner_id=c.owner_id " +
         "WHERE c.id=coupon_legs.coupon_id AND c.owner_id=coupon_legs.owner_id " +
@@ -160,7 +159,6 @@ async function persistBackfillQuote(
     ownerId,
     target.leg_id,
     target.coupon_id,
-    target.match_id,
     LEGACY_COUPON_NOTE,
     EUROPA_SCAN_SOURCE,
     target.coupon_created_at,
