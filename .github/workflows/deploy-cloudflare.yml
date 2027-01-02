@@ -34,7 +34,7 @@ jobs:
           required=true
           if [[ "$EVENT_NAME" == "push" && -n "$EVENT_BEFORE" && ! "$EVENT_BEFORE" =~ ^0+$ ]] &&
              git cat-file -e "${EVENT_BEFORE}^{commit}" 2>/dev/null; then
-            changed="$(git diff --name-only "$EVENT_BEFORE" "$EVENT_SHA" -- cloudflare/migrations)"
+            changed="$(git diff --name-only "$EVENT_BEFORE" "$EVENT_SHA" -- cloudflare/migrations cloudflare/migrations-primary wrangler.archive-migrations.jsonc wrangler.preview-archive-migrations.jsonc)"
             if [[ -z "$changed" ]]; then
               required=false
             fi
@@ -229,21 +229,22 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Apply EUROPA trigram archive search indexes to primary D1 databases
+      - name: Apply EUROPA trigram archive migration to primary D1 databases
         if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          apply_archive_search() {
+          apply_archive_migration() {
             local database="$1"
-            echo "Applying one-time EUROPA trigram search index to $database"
-            bunx wrangler d1 execute "$database" --remote --config wrangler.jsonc --file cloudflare/migrations-primary/0040_european_archive_team_trigram_fts.sql
+            local config="$2"
+            echo "Applying isolated EUROPA archive migration to $database"
+            bunx wrangler d1 migrations apply "$database" --remote --config "$config"
           }
-          # Archive text search belongs to the primary history databases only.
-          # Never run this FTS rebuild on the high-volume provider ODDS shard.
-          apply_archive_search moneyball-global-db
+          # Use a dedicated migration ledger: archive FTS belongs only to primary
+          # history databases, never to prediction or high-volume ODDS databases.
+          apply_archive_migration moneyball-global-db wrangler.archive-migrations.jsonc
           sleep 3
-          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --file cloudflare/migrations-primary/0040_european_archive_team_trigram_fts.sql
+          apply_archive_migration moneyball-preview-main wrangler.preview-archive-migrations.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
