@@ -54,6 +54,10 @@ describe("D1 match results query", () => {
     expect(D1_MATCHES_SELECT).toMatch(/WHERE m\.owner_id\s*=\s*\?/i);
     expect(D1_MATCHES_SELECT).toContain("r.home_score AS result_home_score");
     expect(D1_MATCHES_SELECT).toContain("r.away_score AS result_away_score");
+    expect(D1_MATCHES_SELECT).toContain("matches_owner_kickoff_date_idx");
+    expect(D1_MATCHES_SELECT).toContain("matches_owner_kickoff_day_expr_idx");
+    expect(D1_MATCHES_SELECT).toContain("UNION ALL");
+    expect(D1_MATCHES_SELECT).not.toContain(" OR substr(m.kickoff_at, 1, 10)");
     expect(D1_MATCHES_SELECT).toMatch(/s\.source\s+AS\s+scan_source/i);
     expect(D1_MATCHES_SELECT).toMatch(/LEFT JOIN scan_runs s/i);
     expect(D1_MATCHES_SELECT).toMatch(/s\.owner_id\s*=\s*m\.owner_id/i);
