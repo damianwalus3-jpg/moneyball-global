@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
-import { D1_MATCHES_SELECT, d1MatchesSelectBindings, filterD1MatchRowsForScope, latestD1MatchPredictions } from "../../../utils/d1-match-page";
+import { D1_EUROPE_MATCHES_SELECT, D1_MATCHES_SELECT, d1MatchesSelectBindings, filterD1MatchRowsForScope, latestD1MatchPredictions } from "../../../utils/d1-match-page";
 import { classifyD1ApiFootballCooldownReadError, getSafeD1ApiFootballCooldownErrorDetail } from "../../../utils/d1-api-football-circuit-breaker";
 import { withD1PreflightReadRetry } from "../../../utils/d1-preflight-read-retry";
 
@@ -53,8 +53,11 @@ export default defineHandler(async (event) => {
       : null;
 
     diagnosticStage = "matches_query";
+    const matchSelect = requestedScope === "europe" || requestedScope === "europe_tomorrow"
+      ? D1_EUROPE_MATCHES_SELECT
+      : D1_MATCHES_SELECT;
     const matchResult = await withD1PreflightReadRetry(() =>
-      db.prepare(D1_MATCHES_SELECT)
+      db.prepare(matchSelect)
         .bind(...d1MatchesSelectBindings(user.id, day))
         .all<Record<string, unknown>>(),
     );
@@ -83,7 +86,13 @@ export default defineHandler(async (event) => {
         const result = await store.binding
           .prepare(
             "SELECT id,match_id,model_version,market,selection,probability,confidence,verdict,rationale,created_at,odds,settlement_status,data_source,data_coverage,rejection_reason,decision_status " +
-            "FROM predictions WHERE owner_id=? AND match_id IN (" + placeholders + ") ORDER BY created_at DESC,id DESC",
+            "FROM (" +
+              "SELECT id,match_id,model_version,market,selection,probability,confidence,verdict,rationale,created_at,odds,settlement_status,data_source,data_coverage,rejection_reason,decision_status," +
+              "ROW_NUMBER() OVER (PARTITION BY match_id,market,selection," +
+                "CASE WHEN INSTR(UPPER(COALESCE(model_version,'')),'GLOBAL_BETA')>0 THEN 'GLOBAL_BETA' ELSE 'EUROPE' END " +
+                "ORDER BY created_at DESC,id DESC) AS d1_rank " +
+              "FROM predictions WHERE owner_id=? AND match_id IN (" + placeholders + ")" +
+            ") WHERE d1_rank=1",
           )
           .bind(user.id, ...chunk)
           .all<Record<string, unknown>>();
@@ -105,7 +114,11 @@ export default defineHandler(async (event) => {
       const result = await db
         .prepare(
           "SELECT match_id,external_fixture_id,source,status,captured_at,winner_id,winner_name,winner_comment,home_percent,draw_percent,away_percent,win_or_draw,under_over,home_goals,away_goals,advice " +
-          "FROM api_football_forecasts WHERE owner_id=? AND match_id IN (" + placeholders + ") ORDER BY captured_at DESC",
+          "FROM (" +
+            "SELECT match_id,external_fixture_id,source,status,captured_at,winner_id,winner_name,winner_comment,home_percent,draw_percent,away_percent,win_or_draw,under_over,home_goals,away_goals,advice," +
+            "ROW_NUMBER() OVER (PARTITION BY match_id ORDER BY captured_at DESC) AS d1_rank " +
+            "FROM api_football_forecasts WHERE owner_id=? AND match_id IN (" + placeholders + ")" +
+          ") WHERE d1_rank=1",
         )
         .bind(user.id, ...chunk)
         .all<Record<string, unknown>>();
