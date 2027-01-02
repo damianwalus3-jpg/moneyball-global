@@ -2101,7 +2101,8 @@ export async function fetchD1MatchPage(date?: string, scope?: "europe"|"europe_t
   return await d1Request<D1ApiEnvelope&D1MatchPage>("/api/d1/matches"+suffix);
  }catch(primaryError){
   const message=primaryError instanceof Error?primaryError.message:String(primaryError);
-  const retryable=/\\b503\\b|MATCHES_QUERY_FAILED|resource limits|Worker script.*terminated/i.test(message);
+  const retryable=message.includes("(503)")||message.includes("MATCHES_QUERY_FAILED")||
+   message.toLowerCase().includes("resource limits")||message.includes("Worker script");
   if(!retryable||(scope!=="europe"&&scope!=="europe_tomorrow"))throw primaryError;
 
   // If the full prediction/forecast fan-out is terminated by Cloudflare,
