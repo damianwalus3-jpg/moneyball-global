@@ -11,9 +11,15 @@ import {
   D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE,
   D1_COUPON_GENERATOR_MATCH_PAGE_SIZE,
   D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE,
+  shouldLoadTargetMatchContext,
 } from "./d1-coupon-generator-context";
 
 describe("bounded D1 coupon-generator context queries", () => {
+  it("keeps the coupon history page out of the full target-match prediction fan-out", () => {
+    expect(shouldLoadTargetMatchContext("page")).toBe(false);
+    expect(shouldLoadTargetMatchContext("generator")).toBe(true);
+  });
+
   it("loads only the requested Brussels day and following day with a hard match cap", () => {
     const query = buildD1CouponGeneratorMatchesQuery(
       "owner-1",
