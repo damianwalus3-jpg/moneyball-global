@@ -107,8 +107,8 @@ describe("D1 match-page scope before prediction fan-out", () => {
 describe("D1 EUROPA match reads", () => {
   it("pushes the canonical Europe and UEFA scope into both indexed SQL branches", () => {
     expect(D1_EUROPE_MATCHES_SELECT).not.toBe(D1_MATCHES_SELECT);
-    expect(D1_EUROPE_MATCHES_SELECT.match(/lower\\(trim\\(m\\.country\\)\\) IN \\(/g)).toHaveLength(2);
-    expect(D1_EUROPE_MATCHES_SELECT.match(/lower\\(trim\\(m\\.competition\\)\\) LIKE '%uefa%'/g)).toHaveLength(2);
+    expect(D1_EUROPE_MATCHES_SELECT.split("lower(trim(m.country)) IN (").length - 1).toBe(2);
+    expect(D1_EUROPE_MATCHES_SELECT.split("lower(trim(m.competition)) LIKE '%uefa%'").length - 1).toBe(2);
     expect(D1_EUROPE_MATCHES_SELECT).toContain("matches_owner_kickoff_date_idx");
     expect(D1_EUROPE_MATCHES_SELECT).toContain("matches_owner_kickoff_day_expr_idx");
     expect(D1_EUROPE_MATCHES_SELECT).toContain("LIMIT 500");
