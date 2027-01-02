@@ -18,7 +18,6 @@ export const D1_MATCHES_SELECT = `
     FROM matches m INDEXED BY matches_owner_kickoff_date_idx
     WHERE m.owner_id = ?
       AND m.kickoff_date = ?
-      AND ${D1_EUROPE_FIXTURE_PREDICATE}
 
     UNION ALL
 
@@ -30,7 +29,6 @@ export const D1_MATCHES_SELECT = `
     WHERE m.owner_id = ?
       AND substr(m.kickoff_at, 1, 10) = ?
       AND (m.kickoff_date IS NULL OR m.kickoff_date <> ?)
-      AND ${D1_EUROPE_FIXTURE_PREDICATE}
   )
   SELECT
     m.id, m.external_id, m.source, m.competition, m.country, m.gender,
