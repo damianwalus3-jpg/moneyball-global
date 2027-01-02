@@ -302,7 +302,7 @@ describe("D1 read client", () => {
         has_more_matches: hasMore, next_match_offset: nextOffset,
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(response(firstPage, true, 35))
+      .mockResolvedValueOnce(response(firstPage, true, 20))
       .mockResolvedValueOnce(response(secondPage, false, null));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -317,7 +317,7 @@ describe("D1 read client", () => {
     const [firstUrl, firstInit] = fetchMock.mock.calls[0] as [string, RequestInit];
     const [secondUrl, secondInit] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(firstUrl).toBe("/api/d1/coupon-generator-context?date=2027-01-02&match_offset=0");
-    expect(secondUrl).toBe("/api/d1/coupon-generator-context?date=2027-01-02&match_offset=35");
+    expect(secondUrl).toBe("/api/d1/coupon-generator-context?date=2027-01-02&match_offset=20");
     expect(firstInit.credentials).toBe("same-origin");
     expect(firstInit.cache).toBe("no-store");
     expect(secondInit.credentials).toBe("same-origin");
