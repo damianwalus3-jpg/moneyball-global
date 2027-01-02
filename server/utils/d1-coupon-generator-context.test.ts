@@ -9,6 +9,7 @@ import {
   D1_COUPON_GENERATOR_MAX_LEGS,
   D1_COUPON_GENERATOR_MAX_MATCHES,
   D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE,
+  D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE,
 } from "./d1-coupon-generator-context";
 
 describe("bounded D1 coupon-generator context queries", () => {
@@ -50,24 +51,41 @@ describe("bounded D1 coupon-generator context queries", () => {
     expect(query.bindings[2]).toBe("2027-01-03T00:00:00.000Z");
   });
 
-  it("reads all predictions only for the requested owner and fixture IDs", () => {
+  it("reads all statuses only for the active European model versions and target fixture IDs", () => {
     const queries = buildD1CouponGeneratorPredictionQueries(
       "owner-1",
       ["match-1", "match-2", "match-1"],
+      "MONEYBALL GLOBAL 3.8",
     );
     expect(queries).toHaveLength(1);
     expect(queries[0]?.sql).toContain("owner_id = ?");
+    expect(queries[0]?.sql).toContain("model_version = ?");
+    expect(queries[0]?.sql).toContain("substr(model_version, 1, 6) = 'MANUAL'");
+    expect(queries[0]?.sql).toContain("substr(model_version, 1, 20) = 'MONEYBALL D1 POISSON'");
+    expect(queries[0]?.sql).toContain("GLOBAL_BETA");
     expect(queries[0]?.sql).toContain("match_id IN (?,?)");
+    expect(queries[0]?.sql).not.toContain("settlement_status = 'pending'");
     expect(queries[0]?.sql).toContain("LIMIT " + (D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE + 1));
-    expect(queries[0]?.bindings).toEqual(["owner-1", "match-1", "match-2"]);
+    expect(queries[0]?.bindings).toEqual(["owner-1", "MONEYBALL GLOBAL 3.8", "match-1", "match-2"]);
   });
 
-  it("chunks prediction reads below D1's 100-parameter limit including owner scope", () => {
+  it("chunks prediction reads within D1's 100-parameter limit including owner and model version", () => {
     const ids = Array.from({ length: 205 }, (_, index) => "match-" + index);
-    const queries = buildD1CouponGeneratorPredictionQueries("owner-1", ids);
+    const queries = buildD1CouponGeneratorPredictionQueries("owner-1", ids, "MONEYBALL GLOBAL 3.8");
+    expect(D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE).toBe(98);
     expect(queries).toHaveLength(3);
     expect(queries.every((query) => query.bindings.length <= 100)).toBe(true);
-    expect(queries.map((query) => query.bindings.length)).toEqual([100, 100, 8]);
+    expect(queries.map((query) => query.bindings.length)).toEqual([100, 100, 11]);
+  });
+
+  it("supports a remaining-cap query limit so later ID chunks cannot over-read the store cap", () => {
+    const queries = buildD1CouponGeneratorPredictionQueries(
+      "owner-1",
+      ["match-1", "match-2"],
+      "MONEYBALL GLOBAL 3.8",
+      37,
+    );
+    expect(queries[0]?.sql).toContain("LIMIT 37");
   });
 
   it("uses only missing-linked prediction IDs for historical coupon-leg fallback", () => {
@@ -93,7 +111,7 @@ describe("bounded D1 coupon-generator context queries", () => {
   });
 
   it("returns no prediction or leg reads when the current context has no IDs", () => {
-    expect(buildD1CouponGeneratorPredictionQueries("owner-1", [])).toEqual([]);
+    expect(buildD1CouponGeneratorPredictionQueries("owner-1", [], "MONEYBALL GLOBAL 3.8")).toEqual([]);
     expect(buildD1CouponGeneratorLinkedPredictionQueries("owner-1", [])).toEqual([]);
     expect(buildD1CouponGeneratorLegQueries("owner-1", [])).toEqual([]);
   });

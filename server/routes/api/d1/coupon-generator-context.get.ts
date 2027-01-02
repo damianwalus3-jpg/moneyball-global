@@ -17,9 +17,11 @@ import {
   D1_COUPON_GENERATOR_MAX_LEGS,
   D1_COUPON_GENERATOR_MAX_MATCHES,
   D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE,
+  D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE,
 } from "../../../utils/d1-coupon-generator-context";
 import { withD1PreflightReadRetry } from "../../../utils/d1-preflight-read-retry";
 import { addCalendarDaysToDayKey, brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
+import { ACTIVE_MODEL_VERSION } from "../../../../src/lib/domain";
 
 class CouponGeneratorContextError extends Error {
   constructor(readonly stage: string, readonly code: string) {
@@ -59,8 +61,16 @@ async function readPredictions(
   setStage: (value: string) => void,
 ): Promise<Record<string, unknown>[]> {
   const output: Record<string, unknown>[] = [];
-  const queries = buildD1CouponGeneratorPredictionQueries(ownerId, matchIds);
-  for (const query of queries) {
+  const uniqueMatchIds = [...new Set(matchIds.filter(Boolean))];
+  for (let offset = 0; offset < uniqueMatchIds.length; offset += D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE) {
+    const remaining = D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE - output.length;
+    const [query] = buildD1CouponGeneratorPredictionQueries(
+      ownerId,
+      uniqueMatchIds.slice(offset, offset + D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE),
+      ACTIVE_MODEL_VERSION,
+      remaining + 1,
+    );
+    if (!query) continue;
     const page = await readAtStage(stage, () =>
       db.prepare(query.sql).bind(...query.bindings).all<Record<string, unknown>>(),
     setStage);
@@ -185,9 +195,11 @@ export default defineHandler(async (event) => {
       }
     }
 
-    // Read the complete prediction rows for target fixtures so coupon market benchmarks
-    // and ranking see the exact same inputs as the former full page endpoint.
-    // Candidate/status gates still run unchanged in the browser generator.
+    // The full page sent every model version to the browser. The browser then
+    // retained only ACTIVE_MODEL_VERSION, MANUAL* and MONEYBALL D1 POISSON*
+    // (excluding GLOBAL_BETA) for EUROPA. Apply that exact model-version gate
+    // in SQL to avoid reading irrelevant legacy predictions, while preserving
+    // every settlement status needed by market benchmark construction.
     const [mainPredictions, shardAPredictions, shardBPredictions] = await Promise.all([
       readPredictions(db, user.id, matchIds, "load_match_predictions_main", setStage),
       readPredictions(predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage),
