@@ -51,6 +51,46 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+      - name: Remove stale synthetic auth probe owners
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          sql="DELETE FROM app_users WHERE email LIKE 'moneyball-session-probe-%@invalid.example'"
+          attempt=1
+          delay=2
+          while [[ "$attempt" -le 5 ]]; do
+            if output="$(bunx wrangler d1 execute moneyball-global-db --remote --command "$sql" 2>&1)"; then
+              echo "$output" | tail -n 8
+              break
+            fi
+            if ! grep -Eqi '7429|D1 DB is overloaded|Too many resources consumed within a 10 second window|SQLITE_BUSY|database is locked' <<<"$output"; then
+              echo "FAIL: stale synthetic auth cleanup encountered a non-retryable error."
+              echo "$output"
+              exit 1
+            fi
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "FAIL: stale synthetic auth cleanup remained blocked after five attempts."
+              echo "$output"
+              exit 1
+            fi
+            echo "D1 overload during stale synthetic auth cleanup; retry $((attempt + 1))/5 in ${delay}s."
+            sleep "$delay"
+            delay=$((delay * 2))
+            if [[ "$delay" -gt 16 ]]; then delay=16; fi
+            attempt=$((attempt + 1))
+          done
+
+          remaining="$(bunx wrangler d1 execute moneyball-global-db --remote --json \
+            --command "SELECT COUNT(*) AS remaining FROM app_users WHERE email LIKE 'moneyball-session-probe-%@invalid.example'")"
+          if ! grep -Eq '"remaining"[[:space:]]*:[[:space:]]*0' <<<"$remaining"; then
+            echo "FAIL: stale synthetic auth probe owners remain after cleanup."
+            echo "$remaining"
+            exit 1
+          fi
+          echo "PASS: no stale synthetic auth probe owners remain; the predicate is restricted to invalid.example test identities."
       - name: Capture read-only D1 query insights before production deploy
         id: d1-query-insights
         continue-on-error: true
