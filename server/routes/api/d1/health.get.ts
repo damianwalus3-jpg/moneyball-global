@@ -108,13 +108,16 @@ async function inspectDatabase(
     const missingTables = requiredTables.filter((table) => !present.has(table));
     const migrationCount = Number(migrationResult?.count ?? 0);
     const isPrimaryDatabase = name === "moneyball-global-db" || name === "moneyball-preview-main";
-    const archiveSearchMarker = isPrimaryDatabase
+    const archiveSearchMarkers = isPrimaryDatabase
       ? await db.prepare(
-        "SELECT name FROM mb_european_archive_fts_migrations WHERE name=? LIMIT 1",
-      ).bind("0040_european_archive_team_trigram_fts").first<{ name: string }>()
+        "SELECT COUNT(*) AS count FROM mb_european_archive_fts_migrations WHERE name IN (?,?)",
+      ).bind(
+        "0040_european_archive_fixtures_team_trigram_fts",
+        "0040_european_public_results_team_trigram_fts",
+      ).first<{ count: number }>()
       : null;
-    if (isPrimaryDatabase && archiveSearchMarker?.name !== "0040_european_archive_team_trigram_fts") {
-      missingTables.push("archive_team_trigram_fts_migration_marker");
+    if (isPrimaryDatabase && Number(archiveSearchMarkers?.count ?? 0) !== 2) {
+      missingTables.push("archive_team_trigram_fts_migration_markers");
     }
 
     return {
