@@ -3,6 +3,7 @@ import {
   getD1Environment,
   getSessionUser,
   jsonResponse,
+  parseJson,
   validOrigin,
   type D1DatabaseBinding,
 } from "../../../../utils/d1-auth";
@@ -15,7 +16,13 @@ import type { HistoricalPrematchQuoteRow } from "../../../../utils/d1-historical
 
 const EUROPA_SCAN_SOURCE = "API-Football Europe + D1 Poisson";
 const LEGACY_COUPON_NOTE = "%EUROPA_NATIVE_TYPE_NO_PRICE_V1%";
-const MAX_LEGS_PER_RUN = 250;
+const MAX_LEGS_PER_RUN = 100;
+
+interface CouponOddsBackfillCursor {
+  coupon_created_at: string;
+  coupon_id: string;
+  leg_number: number;
+}
 
 interface CouponOddsBackfillTarget extends Record<string, unknown> {
   coupon_id: string;
@@ -33,7 +40,24 @@ interface CouponOddsBackfillTarget extends Record<string, unknown> {
 async function readTargets(
   db: D1DatabaseBinding,
   ownerId: string,
+  cursor: CouponOddsBackfillCursor | null,
 ): Promise<CouponOddsBackfillTarget[]> {
+  const cursorSql = cursor
+    ? "AND (c.created_at>? OR (c.created_at=? AND c.id>?) OR " +
+      "(c.created_at=? AND c.id=? AND l.leg_number>?)) "
+    : "";
+  const bindings: (string | number)[] = [ownerId, LEGACY_COUPON_NOTE, EUROPA_SCAN_SOURCE];
+  if (cursor) {
+    bindings.push(
+      cursor.coupon_created_at,
+      cursor.coupon_created_at,
+      cursor.coupon_id,
+      cursor.coupon_created_at,
+      cursor.coupon_id,
+      cursor.leg_number,
+    );
+  }
+  bindings.push(MAX_LEGS_PER_RUN + 1);
   const result = await withD1PreflightReadRetry(() => db.prepare(
     "SELECT c.id AS coupon_id,c.created_at AS coupon_created_at,c.coupon_type," +
       "COALESCE(c.notes,'') AS coupon_notes,l.id AS leg_id," +
@@ -51,9 +75,9 @@ async function readTargets(
       "AND c.coupon_type IN ('MAIN','MEGA','JACKPOT','TADZIA') " +
       "AND c.notes LIKE ? AND sr.source=? AND l.odds IS NULL " +
       "AND c.created_at IS NOT NULL AND m.kickoff_at IS NOT NULL " +
+      cursorSql +
     "ORDER BY c.created_at ASC,c.id ASC,l.leg_number ASC LIMIT ?",
-  ).bind(ownerId, LEGACY_COUPON_NOTE, EUROPA_SCAN_SOURCE, MAX_LEGS_PER_RUN + 1)
-    .all<CouponOddsBackfillTarget>());
+  ).bind(...bindings).all<CouponOddsBackfillTarget>());
 
   return result.results ?? [];
 }
@@ -184,9 +208,33 @@ export default defineHandler(async event => {
     const user = await getSessionUser(db, request);
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
-    const targetsWithSentinel = await readTargets(db, user.id);
+    const body = await parseJson<Record<string, unknown>>(request);
+    const rawCursor = body?.["cursor"];
+    let cursor: CouponOddsBackfillCursor | null = null;
+    if (rawCursor != null) {
+      if (!rawCursor || typeof rawCursor !== "object" || Array.isArray(rawCursor)) {
+        return jsonResponse({ ok: false, error: "INVALID_BACKFILL_CURSOR" }, 400);
+      }
+      const value = rawCursor as Record<string, unknown>;
+      const createdAt = String(value["coupon_created_at"] ?? "").trim();
+      const couponId = String(value["coupon_id"] ?? "").trim();
+      const legNumber = Number(value["leg_number"]);
+      if (!Number.isFinite(Date.parse(createdAt)) || !couponId ||
+          !Number.isInteger(legNumber) || legNumber < 0) {
+        return jsonResponse({ ok: false, error: "INVALID_BACKFILL_CURSOR" }, 400);
+      }
+      cursor = { coupon_created_at: createdAt, coupon_id: couponId, leg_number: legNumber };
+    }
+
+    const targetsWithSentinel = await readTargets(db, user.id, cursor);
     const hasMore = targetsWithSentinel.length > MAX_LEGS_PER_RUN;
     const targets = targetsWithSentinel.slice(0, MAX_LEGS_PER_RUN);
+    const lastTarget = targets[targets.length - 1];
+    const nextCursor = hasMore && lastTarget ? {
+      coupon_created_at: lastTarget.coupon_created_at,
+      coupon_id: lastTarget.coupon_id,
+      leg_number: Number(lastTarget.leg_number),
+    } : null;
     if (!targets.length) {
       return jsonResponse({
         ok: true,
@@ -198,6 +246,7 @@ export default defineHandler(async event => {
         already_filled: 0,
         write_errors: 0,
         has_more: false,
+        next_cursor: null,
         combined_odds_recalculated: false,
         bankroll_changed: false,
         settlement_status_changed: false,
@@ -268,6 +317,7 @@ export default defineHandler(async event => {
       already_filled: alreadyFilled,
       write_errors: writeErrors,
       has_more: hasMore,
+      next_cursor: nextCursor,
       combined_odds_recalculated: false,
       bankroll_changed: false,
       settlement_status_changed: false,
