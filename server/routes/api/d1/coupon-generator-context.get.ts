@@ -178,26 +178,41 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "BRUSSELS_DAY_RANGE_INVALID" }, 400);
     }
 
-    // Only the current target window is needed for candidate ranking.
-    // The full page endpoint remains responsible for complete historical coupon display.
-    const matchQuery = buildD1CouponGeneratorMatchesQuery(user.id, from, to, targetDay, nextDay);
-    const matchPage = await readAtStage("load_target_matches", () =>
-      db.prepare(matchQuery.sql).bind(...matchQuery.bindings).all<Record<string, unknown>>(),
-    setStage);
-    const matchRows = matchPage.results ?? [];
-    if (matchRows.length > D1_COUPON_GENERATOR_MAX_MATCHES) {
-      throw new CouponGeneratorContextError("load_target_matches", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
-    }
-    const matchIds = [...new Set(matchRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
-
-    // Daily views read active/target-day coupons. Full-history mode is also
-    // bounded: it starts at the UI's supported history cutoff and has a hard cap.
+    // The generator reads target fixtures in small, stable pages. The coupon
+    // page view keeps its existing bounded full-window behavior.
     const pageView = url.searchParams.get("view") === "page";
     const historyDate = pageView ? url.searchParams.get("history_date") : null;
     const historyFromKey = pageView ? url.searchParams.get("history_from") : null;
     if (historyDate && historyFromKey) {
       return jsonResponse({ ok: false, error: "HISTORY_FILTERS_ARE_MUTUALLY_EXCLUSIVE" }, 400);
     }
+
+    const rawOffset = pageView ? 0 : Number(url.searchParams.get("match_offset") ?? "0");
+    if (!Number.isSafeInteger(rawOffset) || rawOffset < 0 ||
+        rawOffset > D1_COUPON_GENERATOR_MAX_MATCHES ||
+        (!pageView && rawOffset % D1_COUPON_GENERATOR_MATCH_PAGE_SIZE !== 0)) {
+      return jsonResponse({ ok: false, error: "INVALID_MATCH_PAGE_OFFSET" }, 400);
+    }
+    const matchOffset = rawOffset;
+    const matchLimit = pageView
+      ? D1_COUPON_GENERATOR_MAX_MATCHES + 1
+      : D1_COUPON_GENERATOR_MATCH_PAGE_SIZE + 1;
+    const matchQuery = buildD1CouponGeneratorMatchesQuery(
+      user.id, from, to, targetDay, nextDay, matchLimit, matchOffset,
+    );
+    const matchPage = await readAtStage("load_target_matches", () =>
+      db.prepare(matchQuery.sql).bind(...matchQuery.bindings).all<Record<string, unknown>>(),
+    setStage);
+    const rawMatchRows = matchPage.results ?? [];
+    if ((pageView && rawMatchRows.length > D1_COUPON_GENERATOR_MAX_MATCHES) ||
+        (!pageView && matchOffset + rawMatchRows.length > D1_COUPON_GENERATOR_MAX_MATCHES)) {
+      throw new CouponGeneratorContextError("load_target_matches", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+    }
+    const hasMoreMatches = !pageView && rawMatchRows.length > D1_COUPON_GENERATOR_MATCH_PAGE_SIZE;
+    const matchRows = hasMoreMatches
+      ? rawMatchRows.slice(0, D1_COUPON_GENERATOR_MATCH_PAGE_SIZE)
+      : rawMatchRows;
+    const matchIds = [...new Set(matchRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
 
     let couponRows: Record<string, unknown>[];
     if (historyFromKey) {
