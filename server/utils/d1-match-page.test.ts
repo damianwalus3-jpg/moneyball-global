@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { D1_MATCHES_SELECT, latestD1MatchPredictions } from "./d1-match-page";
+import { D1_MATCHES_SELECT, d1MatchesSelectBindings, latestD1MatchPredictions } from "./d1-match-page";
 
 describe("D1 match-page shard prediction merge", () => {
   it("keeps the newest match/market/selection row regardless of database order", () => {
@@ -57,5 +57,18 @@ describe("D1 match results query", () => {
     expect(D1_MATCHES_SELECT).toMatch(/s\.source\s+AS\s+scan_source/i);
     expect(D1_MATCHES_SELECT).toMatch(/LEFT JOIN scan_runs s/i);
     expect(D1_MATCHES_SELECT).toMatch(/s\.owner_id\s*=\s*m\.owner_id/i);
+  });
+});
+
+
+describe("D1 match-page day query bindings", () => {
+  it("binds both disjoint day-index branches without broadening the owner scope", () => {
+    expect(d1MatchesSelectBindings("owner-1", "2027-01-02")).toEqual([
+      "owner-1",
+      "2027-01-02",
+      "owner-1",
+      "2027-01-02",
+      "2027-01-02",
+    ]);
   });
 });
