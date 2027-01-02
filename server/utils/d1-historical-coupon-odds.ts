@@ -82,7 +82,7 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
           ") " +
           "SELECT id,source_quote_id,match_id,provider,bookmaker,odds,suspended,phase,price_timestamp," +
             "provider_polled_at,captured_at,raw_quote,mapped_market,mapped_selection,record_kind " +
-          "FROM ranked_observations WHERE latest_rank=1 LIMIT 2000 OFFSET ?",
+          "FROM ranked_observations WHERE latest_rank=1 " +\n            "ORDER BY match_id,mapped_market,mapped_selection,bookmaker,provider,provider_polled_at DESC,captured_at DESC,price_timestamp DESC,id DESC LIMIT 2000 OFFSET ?",
         ).bind(ownerId, ...chunk, checkedAt, pageOffset).all<HistoricalPrematchQuoteRow>(),
       );
 
