@@ -274,7 +274,7 @@ jobs:
           set -euo pipefail
           for table in mb_european_archive_fixtures_team_fts mb_european_public_results_team_fts; do
             plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT rowid FROM $table WHERE $table MATCH '\"arsenal\"' LIMIT 1" --json)"
-            printf '%s\\n' "$plan"
+            printf '%s\n' "$plan"
             FTS_PLAN="$plan" python - <<'PY'
           import json, os
           payload=json.loads(os.environ["FTS_PLAN"])
@@ -286,7 +286,7 @@ jobs:
               elif isinstance(value,list):
                   for child in value: collect(child)
           collect(payload)
-          plan="\\n".join(details)
+          plan="\n".join(details)
           print(plan)
           if "VIRTUAL TABLE INDEX" not in plan or "M2" not in plan:
               raise SystemExit(f"FAIL: trigram table did not use an FTS5 search index: {plan}")
