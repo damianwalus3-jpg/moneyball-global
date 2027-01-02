@@ -36,6 +36,16 @@ function normalizeCountry(value: unknown): string {
     .trim()
     .replace(/\s+/g, " ");
 }
+/**
+ * Static SQL-safe aliases for server-side EUROPA filtering before D1 fan-out.
+ * Keep these sourced from the same canonical sets used by
+ * isGeographicEuropeCountry(), rather than maintaining a second geography list.
+ */
+export const GEOGRAPHIC_EUROPE_COUNTRY_SQL_ALIASES: readonly string[] = [
+  ...EUROPEAN_COUNTRY_NAMES,
+  ...EUROPEAN_COUNTRY_CODES,
+];
+
 const UEFA_COUNTRY_NAMES = new Set(["armenia","azerbaijan","cyprus","georgia","israel","kazakhstan","turkey","turkiye","türkiye"]);
 const UEFA_COUNTRY_CODES = new Set(["arm","aze","cyp","geo","isr","kaz","tur"]);
 export function isUefaFootballCountry(value: unknown): boolean {
