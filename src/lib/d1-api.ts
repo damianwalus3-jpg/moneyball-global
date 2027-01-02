@@ -1425,11 +1425,13 @@ export async function runD1EuropeanArchiveBacktest(): Promise<D1EuropeanArchiveB
 export async function fetchD1CouponPageData(
   targetDate?: string,
   historyDate?: string,
+  historyFrom?: string,
 ): Promise<CouponPageData> {
   const endpoint = targetDate
     ? (() => {
         const params = new URLSearchParams({ date: targetDate, view: "page" });
         if (historyDate) params.set("history_date", historyDate);
+        if (historyFrom) params.set("history_from", historyFrom);
         return "/api/d1/coupon-generator-context?" + params.toString();
       })()
     : "/api/d1/coupon-page-data";
