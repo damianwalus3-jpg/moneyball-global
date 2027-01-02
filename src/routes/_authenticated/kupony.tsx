@@ -179,7 +179,7 @@ function Kupony() {
     [results],
   );
 
-  const [couponFilter, setCouponFilter] = useState<"all" | "pending" | "settled" | "won" | "lost">("all");
+  const [couponFilter, setCouponFilter] = useState<"all" | "pending" | "settled" | "won" | "lost" | "paper">("all");
   const [cleanupDialogOpen, setCleanupDialogOpen] = useState(false);
   const [jackpotCleanupDialogOpen, setJackpotCleanupDialogOpen] = useState(false);
   const [todayAutoCancelDialogOpen, setTodayAutoCancelDialogOpen] = useState(false);
@@ -362,6 +362,7 @@ function Kupony() {
 
   const listedCoupons = [...coupons]
     .filter((coupon) => {
+      if (couponFilter === "paper") return isPaperCouponSource(coupon.source_class);
       if (couponFilter === "all") return true;
       if (couponFilter === "pending") return isActiveCouponStatus(coupon.status);
       if (couponFilter === "won" || couponFilter === "lost") return normalizeCouponStatus(coupon.status) === couponFilter;
@@ -622,6 +623,13 @@ function Kupony() {
             onClick={() => setCouponFilter("pending")}
           >
             W grze · {inPlayCoupons.length}
+          </Button>
+          <Button
+            size="sm"
+            variant={couponFilter === "paper" ? "default" : "outline"}
+            onClick={() => setCouponFilter("paper")}
+          >
+            Statystyczne · {paperCouponCount}
           </Button>
           <Button
             size="sm"
