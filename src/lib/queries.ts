@@ -76,7 +76,7 @@ export function d1CouponPageDataQuery(targetDate?: string, historyDate?: string)
   return queryOptions({
     queryKey: targetDate
       ? ["d1-coupon-page-data", targetDate, historyDate ?? "no-extra-day"] as const
-      : ["d1-coupon-page-data", "full-history"] as const,
+      : ["d1-coupon-page-data"] as const,
     queryFn: () => fetchD1CouponPageData(targetDate, historyDate),
     retry: false,
     staleTime: 2 * 60_000,
