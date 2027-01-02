@@ -39,11 +39,15 @@ export function buildD1CouponGeneratorMatchesQuery(
   const safeOffset = Math.max(0, Math.min(D1_COUPON_GENERATOR_MAX_MATCHES, Math.floor(offset)));
   return {
     sql:
-      "SELECT * FROM matches WHERE owner_id = ? AND " +
-      "((kickoff_at >= ? AND kickoff_at < ?) OR " +
-      "(kickoff_at IS NULL AND kickoff_date BETWEEN ? AND ?)) " +
+      "WITH target_matches AS (" +
+        "SELECT * FROM matches INDEXED BY matches_owner_kickoff_idx " +
+          "WHERE owner_id = ? AND kickoff_at >= ? AND kickoff_at < ? " +
+        "UNION ALL " +
+        "SELECT * FROM matches INDEXED BY matches_owner_kickoff_date_idx " +
+          "WHERE owner_id = ? AND kickoff_at IS NULL AND kickoff_date BETWEEN ? AND ?" +
+      ") SELECT * FROM target_matches " +
       "ORDER BY COALESCE(kickoff_at, kickoff_date) ASC, id ASC LIMIT ? OFFSET ?",
-    bindings: [ownerId, from, to, targetDay, nextDay, safeLimit, safeOffset],
+    bindings: [ownerId, from, to, ownerId, targetDay, nextDay, safeLimit, safeOffset],
   };
 }
 
