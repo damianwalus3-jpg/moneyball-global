@@ -46,6 +46,12 @@ export interface D1CouponWriteResult {
   idempotentReplay: boolean;
 }
 
+export interface D1EuropeanCouponOddsBackfillCursor {
+  coupon_created_at: string;
+  coupon_id: string;
+  leg_number: number;
+}
+
 export interface D1EuropeanCouponOddsBackfillResult {
   ok: boolean;
   eligible_legs: number;
@@ -56,6 +62,7 @@ export interface D1EuropeanCouponOddsBackfillResult {
   already_filled: number;
   write_errors: number;
   has_more: boolean;
+  next_cursor: D1EuropeanCouponOddsBackfillCursor | null;
   combined_odds_recalculated: false;
   bankroll_changed: false;
   settlement_status_changed: false;
@@ -66,10 +73,12 @@ export interface D1EuropeanCouponOddsBackfillResult {
  * Worker only fills NULL prices from immutable observations known at coupon
  * creation time; it never reprices an existing leg or changes finance/results.
  */
-export async function backfillD1EuropeanPaperCouponOdds(): Promise<D1EuropeanCouponOddsBackfillResult> {
+export async function backfillD1EuropeanPaperCouponOdds(
+  cursor?: D1EuropeanCouponOddsBackfillCursor | null,
+): Promise<D1EuropeanCouponOddsBackfillResult> {
   return await d1Request<D1ApiEnvelope & D1EuropeanCouponOddsBackfillResult>(
     "/api/d1/coupons/odds-backfill",
-    { method: "POST", body: JSON.stringify({}) },
+    { method: "POST", body: JSON.stringify(cursor ? { cursor } : {}) },
   );
 }
 
