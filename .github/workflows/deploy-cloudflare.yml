@@ -536,6 +536,35 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+      - name: Verify indexed daily match-page lookup
+        if: steps.d1-migrations.outputs.required == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN WITH day_matches AS (SELECT m.id,m.owner_id,m.scan_run_id,m.kickoff_at,m.kickoff_date FROM matches m INDEXED BY matches_owner_kickoff_date_idx WHERE m.owner_id='__moneyball_match_index_probe__' AND m.kickoff_date='2027-01-02' UNION ALL SELECT m.id,m.owner_id,m.scan_run_id,m.kickoff_at,m.kickoff_date FROM matches m INDEXED BY matches_owner_kickoff_day_expr_idx WHERE m.owner_id='__moneyball_match_index_probe__' AND substr(m.kickoff_at,1,10)='2027-01-02' AND (m.kickoff_date IS NULL OR m.kickoff_date<>'2027-01-02')) SELECT id FROM day_matches ORDER BY COALESCE(kickoff_at,kickoff_date),id LIMIT 5000" --json)"
+          printf '%s\\n' "$plan"
+          MATCH_PAGE_PLAN="$plan" python - <<'PY'
+          import json, os
+          payload=json.loads(os.environ['MATCH_PAGE_PLAN'])
+          details=[]
+          def collect(value):
+              if isinstance(value,dict):
+                  if 'detail' in value: details.append(str(value.get('detail') or ''))
+                  for child in value.values(): collect(child)
+              elif isinstance(value,list):
+                  for child in value: collect(child)
+          collect(payload)
+          plan='\\n'.join(details)
+          print(plan)
+          required=('matches_owner_kickoff_date_idx','matches_owner_kickoff_day_expr_idx')
+          missing=[name for name in required if name not in plan]
+          if missing or 'SCAN matches' in plan:
+              raise SystemExit(f'FAIL: daily match page query is not selective: missing={missing}; plan={plan}')
+          print('PASS: both daily match branches use their owner/day indexes')
+          PY
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify append-only odds observation history index
         if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
