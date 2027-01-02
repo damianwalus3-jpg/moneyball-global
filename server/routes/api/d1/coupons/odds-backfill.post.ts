@@ -162,8 +162,11 @@ async function persistBackfillQuote(
   const result = await db.prepare(
     "UPDATE coupon_legs SET odds=?,odds_source=?,odds_bookmaker=?,odds_quote_id=?," +
       "odds_captured_at=?,odds_provider_polled_at=?,odds_price_timestamp=?," +
-      "odds_source_url=NULL,odds_snapshot_policy=? " +
+      "odds_snapshot_policy=? " +
     "WHERE owner_id=? AND id=? AND coupon_id=? AND odds IS NULL " +
+      "AND COALESCE(NULLIF(coupon_legs.match_id,'')," +
+        "(SELECT p.match_id FROM predictions p WHERE p.owner_id=coupon_legs.owner_id " +
+          "AND p.id=coupon_legs.prediction_id LIMIT 1))=? " +
       "AND EXISTS (" +
         "SELECT 1 FROM coupons c JOIN scan_runs sr ON sr.id=c.scan_run_id AND sr.owner_id=c.owner_id " +
         "WHERE c.id=coupon_legs.coupon_id AND c.owner_id=coupon_legs.owner_id " +
@@ -183,6 +186,7 @@ async function persistBackfillQuote(
     ownerId,
     target.leg_id,
     target.coupon_id,
+    target.match_id,
     LEGACY_COUPON_NOTE,
     EUROPA_SCAN_SOURCE,
     target.coupon_created_at,
