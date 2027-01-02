@@ -6,7 +6,8 @@ import {
   validOrigin,
   type D1DatabaseBinding,
 } from "../../../utils/d1-auth";
-import { buildD1CouponPageData } from "../../../utils/d1-coupon-page";
+import { attachD1CouponLedgerAggregates, buildD1CouponPageData, type D1CouponLedgerAggregate } from "../../../utils/d1-coupon-page";
+import { buildD1CouponLedgerQueries } from "../../../utils/d1-coupon-ledger";
 import {
   buildD1CouponGeneratorCouponsQuery,
   buildD1CouponGeneratorLegQueries,
@@ -82,6 +83,49 @@ async function readPredictions(
   return output;
 }
 
+async function readCouponLedger(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  couponIds: string[],
+  setStage: (value: string) => void,
+): Promise<D1CouponLedgerAggregate[]> {
+  const output: D1CouponLedgerAggregate[] = [];
+  for (const query of buildD1CouponLedgerQueries(ownerId, couponIds)) {
+    const page = await readAtStage("load_coupon_page_ledger", () =>
+      db.prepare(query.sql).bind(...query.bindings).all<D1CouponLedgerAggregate>(),
+    setStage);
+    output.push(...(page.results ?? []));
+    if (output.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
+      throw new CouponGeneratorContextError("load_coupon_page_ledger", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+    }
+  }
+  return output;
+}
+
+async function readMatchResults(
+  db: D1DatabaseBinding,
+  ownerId: string,
+  matchIds: string[],
+  setStage: (value: string) => void,
+): Promise<Record<string, unknown>[]> {
+  const output: Record<string, unknown>[] = [];
+  const uniqueIds = [...new Set(matchIds.filter(Boolean))];
+  for (let offset = 0; offset < uniqueIds.length; offset += 99) {
+    const chunk = uniqueIds.slice(offset, offset + 99);
+    const placeholders = chunk.map(() => "?").join(",");
+    const page = await readAtStage("load_coupon_page_results", () =>
+      db.prepare(
+        "SELECT * FROM match_results WHERE owner_id = ? AND match_id IN (" + placeholders + ")",
+      ).bind(ownerId, ...chunk).all<Record<string, unknown>>(),
+    setStage);
+    output.push(...(page.results ?? []));
+    if (output.length > D1_COUPON_GENERATOR_MAX_MATCHES + D1_COUPON_GENERATOR_MAX_LEGS) {
+      throw new CouponGeneratorContextError("load_coupon_page_results", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+    }
+  }
+  return output;
+}
+
 async function readCouponLegs(
   db: D1DatabaseBinding,
   ownerId: string,
@@ -146,15 +190,74 @@ export default defineHandler(async (event) => {
     }
     const matchIds = [...new Set(matchRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
 
-    // Active coupons protect fixtures already in use; the target-day window
-    // also includes same-day settled coupons and tomorrow rows tagged with the target date.
-    const couponQuery = buildD1CouponGeneratorCouponsQuery(user.id, from, to, targetDay);
-    const couponPage = await readAtStage("load_active_and_target_day_coupons", () =>
-      db.prepare(couponQuery.sql).bind(...couponQuery.bindings).all<Record<string, unknown>>(),
-    setStage);
-    const couponRows = couponPage.results ?? [];
-    if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
-      throw new CouponGeneratorContextError("load_active_and_target_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+    // Daily views read active/target-day coupons. Full-history mode is also
+    // bounded: it starts at the UI's supported history cutoff and has a hard cap.
+    const pageView = url.searchParams.get("view") === "page";
+    const historyDate = pageView ? url.searchParams.get("history_date") : null;
+    const historyFromKey = pageView ? url.searchParams.get("history_from") : null;
+    if (historyDate && historyFromKey) {
+      return jsonResponse({ ok: false, error: "HISTORY_FILTERS_ARE_MUTUALLY_EXCLUSIVE" }, 400);
+    }
+
+    let couponRows: Record<string, unknown>[];
+    if (historyFromKey) {
+      if (!validDayKey(historyFromKey)) {
+        return jsonResponse({ ok: false, error: "INVALID_HISTORY_START_DATE" }, 400);
+      }
+      const historyStartISO = brusselsInputToISO(historyFromKey + "T00:00");
+      if (!historyStartISO) {
+        return jsonResponse({ ok: false, error: "BRUSSELS_HISTORY_START_INVALID" }, 400);
+      }
+      const historyPage = await readAtStage("load_bounded_coupon_history", () =>
+        db.prepare(
+          "SELECT * FROM coupons WHERE owner_id = ? AND (" +
+            "created_at >= ? OR status IN ('pending','open','in_play')" +
+          ") ORDER BY created_at DESC, id DESC LIMIT " + (D1_COUPON_GENERATOR_MAX_COUPONS + 1),
+        ).bind(user.id, historyStartISO).all<Record<string, unknown>>(),
+      setStage);
+      couponRows = historyPage.results ?? [];
+      if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
+        throw new CouponGeneratorContextError("load_bounded_coupon_history", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+      }
+    } else {
+      // Active coupons protect fixtures already in use; the target-day window
+      // also includes same-day settled coupons and tomorrow rows tagged with the target date.
+      const couponQuery = buildD1CouponGeneratorCouponsQuery(user.id, from, to, targetDay);
+      const couponPage = await readAtStage("load_active_and_target_day_coupons", () =>
+        db.prepare(couponQuery.sql).bind(...couponQuery.bindings).all<Record<string, unknown>>(),
+      setStage);
+      couponRows = couponPage.results ?? [];
+      if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
+        throw new CouponGeneratorContextError("load_active_and_target_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+      }
+
+      if (historyDate && historyDate !== targetDay) {
+        if (!validDayKey(historyDate)) {
+          return jsonResponse({ ok: false, error: "INVALID_HISTORY_DATE" }, 400);
+        }
+        const historyNextDay = addCalendarDaysToDayKey(historyDate, 1);
+        const historyStartISO = brusselsInputToISO(historyDate + "T00:00");
+        const historyEndISO = brusselsInputToISO(historyNextDay + "T00:00");
+        if (!historyStartISO || !historyEndISO) {
+          return jsonResponse({ ok: false, error: "BRUSSELS_HISTORY_DAY_RANGE_INVALID" }, 400);
+        }
+        const historyPage = await readAtStage("load_selected_history_day_coupons", () =>
+          db.prepare(
+            "SELECT * FROM coupons WHERE owner_id = ? AND (" +
+              "(created_at >= ? AND created_at < ?) OR instr(COALESCE(notes, ''), ?) > 0" +
+            ") ORDER BY created_at DESC, id DESC LIMIT " + (D1_COUPON_GENERATOR_MAX_COUPONS + 1),
+          ).bind(user.id, historyStartISO, historyEndISO, "COUPON_TARGET_DATE_V1:" + historyDate)
+            .all<Record<string, unknown>>(),
+        setStage);
+        const couponsById = new Map<string, Record<string, unknown>>();
+        for (const row of [...couponRows, ...(historyPage.results ?? [])]) {
+          couponsById.set(String(row["id"] ?? ""), row);
+        }
+        couponRows = [...couponsById.values()];
+        if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
+          throw new CouponGeneratorContextError("load_selected_history_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+        }
+      }
     }
 
     const couponIds = [...new Set(couponRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
@@ -206,6 +309,12 @@ export default defineHandler(async (event) => {
       readPredictions(predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage),
     ]);
 
+    const pageResults = pageView
+      ? await readMatchResults(db, user.id, historyMatchIds, setStage)
+      : [];
+    const ledgerRows = pageView
+      ? await readCouponLedger(db, user.id, couponIds, setStage)
+      : [];
     const page = buildD1CouponPageData({
       todayMatches: matchRows,
       historicalMatches,
@@ -213,8 +322,14 @@ export default defineHandler(async (event) => {
       todayPredictions: [...mainPredictions, ...shardAPredictions, ...shardBPredictions],
       coupons: couponRows,
       legs,
-      results: [],
+      results: pageResults,
     });
+    const pageCoupons = pageView
+      ? attachD1CouponLedgerAggregates(
+          page.coupons as unknown as Record<string, unknown>[],
+          ledgerRows,
+        )
+      : page.coupons;
 
     console.info("[coupon-generator-context] loaded bounded context", {
       scope: "europe",
@@ -231,12 +346,13 @@ export default defineHandler(async (event) => {
       ok: true,
       day: targetDay,
       scope: "europe",
+      view: pageView ? "page" : "generator",
       data: {
         matches: page.matches,
         predictions: page.predictions,
-        coupons: page.coupons,
+        coupons: pageCoupons,
         legs: page.legs,
-        results: [],
+        results: page.results,
       },
     });
   } catch (error) {

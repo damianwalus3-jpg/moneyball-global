@@ -235,6 +235,52 @@ describe("D1 read client", () => {
     expect(init.cache).toBe("no-store");
   });
 
+  it("loads the daily coupon page through the bounded, date-scoped endpoint", async () => {
+    const data = {
+      matches: [{ id: "match-1" }],
+      predictions: [{ id: "prediction-1" }],
+      coupons: [{ id: "coupon-1", recorded_stake: 5 }],
+      legs: [{ id: "leg-1" }],
+      results: [{ match_id: "match-1", home_score: 1, away_score: 0 }],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, day: "2027-01-02", view: "page", data }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1CouponPageData("2027-01-02", "2027-01-01")).resolves.toEqual(data);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/d1/coupon-generator-context?date=2027-01-02&view=page&history_date=2027-01-01");
+    expect(init.credentials).toBe("same-origin");
+    expect(init.cache).toBe("no-store");
+  });
+
+  it("loads the bounded all-history coupon page from its cutoff date", async () => {
+    const data = {
+      matches: [{ id: "match-1" }],
+      predictions: [{ id: "prediction-1" }],
+      coupons: [{ id: "coupon-1" }],
+      legs: [{ id: "leg-1" }],
+      results: [{ match_id: "match-1" }],
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, day: "2027-01-02", view: "page", data }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchD1CouponPageData("2027-01-02", undefined, "2026-12-17")).resolves.toEqual(data);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/d1/coupon-generator-context?date=2027-01-02&view=page&history_from=2026-12-17");
+  });
+
   it("loads the compact EUROPA generator context from the bounded endpoint", async () => {
     const data = {
       matches: [{ id: "match-1" }],

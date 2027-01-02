@@ -42,6 +42,7 @@ import { getCouponLedgerFinancials, isSettledCouponStatus, normalizeCouponStatus
 import { useAction } from "@/lib/use-action";
 import {
   filterCouponsByBrusselsDay,
+  getBrusselsYesterdayKey,
   getCouponEffectiveBrusselsDay,
   getTodayEuropeanAutomaticCoupons,
   isHiddenCancelledEuropeanAutomaticCoupon,
@@ -114,12 +115,19 @@ function Kupony() {
   const { couponType: navigationCouponType, couponDate: navigationCouponDate } = Route.useSearch();
   const navigate = useNavigate();
   const client = useQueryClient();
+  const todayKey = brusselsDayKey(new Date());
+  const pageHistoryDate = navigationCouponDate === "yesterday"
+    ? getBrusselsYesterdayKey()
+    : undefined;
+  const pageHistoryFrom = navigationCouponDate === "all" ? "2026-12-17" : undefined;
   const query = useQuery({
-    ...d1CouponPageDataQuery(),
-    staleTime: 20_000,
+    ...d1CouponPageDataQuery(todayKey, pageHistoryDate, pageHistoryFrom),
+    staleTime: 60_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
-    refetchInterval: 60_000,
+    // Daily coupon context now spans three bounded D1 stores; avoid one-minute
+    // repeated Worker invocations while keeping saved scan mutations instant.
+    refetchInterval: 5 * 60_000,
   });
 
   const matches = query.data?.matches ?? [];
@@ -128,8 +136,8 @@ function Kupony() {
   const results = query.data?.results ?? [];
   const cleanCoupons = allCoupons.filter(isCouponInCleanHistory)
     .filter((coupon) => !isHiddenCancelledEuropeanAutomaticCoupon(coupon));
-  const todayKey = brusselsDayKey(new Date());
   const tomorrowKey = addCalendarDaysToDayKey(todayKey, 1);
+  const fullHistoryLoaded = navigationCouponDate === "all";
   const todayAutomaticEuropeanCoupons = getTodayEuropeanAutomaticCoupons(allCoupons);
   const todayAutomaticEuropeanStake = todayAutomaticEuropeanCoupons.reduce(
     (total, coupon) => total + Math.max(0, Number(coupon.stake ?? 0) || 0),
@@ -429,12 +437,14 @@ function Kupony() {
                 <Button
                   size="sm"
                   variant="destructive"
-                  disabled={cleanupJackpotHistory.isPending || jackpotCoupons.length === 0}
+                  disabled={!fullHistoryLoaded || cleanupJackpotHistory.isPending || jackpotCoupons.length === 0}
                 >
                   <Trash2 />
-                  {jackpotCoupons.length > 0
-                    ? "Usuń historię JACKPOT PRIME · " + jackpotCoupons.length
-                    : "JACKPOT PRIME · historia czysta"}
+                  {!fullHistoryLoaded
+                    ? "Pełna historia JACKPOT"
+                    : jackpotCoupons.length > 0
+                      ? "Usuń historię JACKPOT PRIME · " + jackpotCoupons.length
+                      : "JACKPOT PRIME · historia czysta"}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
@@ -480,10 +490,12 @@ function Kupony() {
                 <Button
                   size="sm"
                   variant="destructive"
-                  disabled={cleanupHistory.isPending || cleanupPreview.total === 0}
+                  disabled={!fullHistoryLoaded || cleanupHistory.isPending || cleanupPreview.total === 0}
                 >
                   <Trash2 />
-                  {cleanupPreview.total > 0 ? "Wyczyść starą historię" : "Historia czysta"}
+                  {!fullHistoryLoaded
+                    ? "Pełna historia"
+                    : cleanupPreview.total > 0 ? "Wyczyść starą historię" : "Historia czysta"}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
