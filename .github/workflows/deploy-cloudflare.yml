@@ -220,6 +220,24 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Apply EUROPA trigram archive search indexes to primary D1 databases
+        if: steps.d1-migrations.outputs.required == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apply_archive_search() {
+            local database="$1"
+            echo "Applying one-time EUROPA trigram search index to $database"
+            bunx wrangler d1 execute "$database" --remote --file cloudflare/migrations-primary/0040_european_archive_team_trigram_fts.sql
+          }
+          # Archive text search belongs to the primary history databases only.
+          # Never run this FTS rebuild on the high-volume provider ODDS shard.
+          apply_archive_search moneyball-global-db
+          sleep 3
+          apply_archive_search moneyball-preview-main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Install Deno
         uses: denoland/setup-deno@v2
       - name: Test geographic Europe scope helper
@@ -246,6 +264,35 @@ jobs:
 
       - name: Deploy to Cloudflare Workers
         run: bunx nitro deploy --prebuilt
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify EUROPA trigram archive search uses FTS virtual indexes
+        if: steps.d1-migrations.outputs.required == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for table in mb_european_archive_fixtures_team_fts mb_european_public_results_team_fts; do
+            plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT rowid FROM $table WHERE $table MATCH '\"arsenal\"' LIMIT 1" --json)"
+            printf '%s\\n' "$plan"
+            FTS_PLAN="$plan" python - <<'PY'
+          import json, os
+          payload=json.loads(os.environ["FTS_PLAN"])
+          details=[]
+          def collect(value):
+              if isinstance(value,dict):
+                  if "detail" in value: details.append(str(value.get("detail") or ""))
+                  for child in value.values(): collect(child)
+              elif isinstance(value,list):
+                  for child in value: collect(child)
+          collect(payload)
+          plan="\\n".join(details)
+          print(plan)
+          if "VIRTUAL TABLE INDEX" not in plan or "M2" not in plan:
+              raise SystemExit(f"FAIL: trigram table did not use an FTS5 search index: {plan}")
+          PY
+          done
+          echo "PASS: both EUROPA historical name lookups use FTS5 trigram indexes"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -697,7 +744,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four production D1 databases and thirty-seven required migrations
+      - name: Verify all four production D1 databases and thirty-nine required migrations
         if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
@@ -779,11 +826,11 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 37 or db.get("migrations_required") != 37:
-                  raise SystemExit(f"FAIL {key}: expected required migration count 37/37, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 39 or db.get("migrations_required") != 39:
+                  raise SystemExit(f"FAIL {key}: expected required migration count 39/39, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 37/37 required migrations, no missing tables")
+              print(f"PASS {key}: ready, 39/39 required migrations, no missing tables")
           PY
 
       - name: Smoke-test D1 password login backend without a real account
