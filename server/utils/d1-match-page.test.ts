@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { D1_MATCHES_SELECT, d1MatchesSelectBindings, latestD1MatchPredictions } from "./d1-match-page";
+import { D1_MATCHES_SELECT, d1MatchesSelectBindings, filterD1MatchRowsForScope, latestD1MatchPredictions } from "./d1-match-page";
 
 describe("D1 match-page shard prediction merge", () => {
   it("keeps the newest match/market/selection row regardless of database order", () => {
@@ -76,3 +76,29 @@ describe("D1 match-page day query bindings", () => {
     ]);
   });
 });
+
+
+describe("D1 match-page scope before prediction fan-out", () => {
+  const fixtures = [
+    { id: "england", country: "England", competition: "Premier League", scan_source: "API-Football Europe + D1 Poisson" },
+    { id: "belgium", country: "Belgium", competition: "First Division A", scan_source: "API-Football Europe + D1 Poisson" },
+    { id: "usa", country: "United States", competition: "Major League Soccer", scan_source: "API-Football Global Beta · analysis only" },
+    { id: "cyprus-uefa", country: "Cyprus", competition: "UEFA Champions League", scan_source: "API-Football Europe + D1 Poisson" },
+    { id: "turkey-domestic", country: "Turkey", competition: "Super Lig", scan_source: "API-Football Europe + D1 Poisson" },
+  ];
+
+  it("filters EUROPA fixture IDs using the same geographic-Europe and UEFA rule as the page", () => {
+    expect(filterD1MatchRowsForScope(fixtures, "europe").map(row => row["id"])).toEqual([
+      "england", "belgium", "cyprus-uefa",
+    ]);
+    expect(filterD1MatchRowsForScope(fixtures, "europe_tomorrow").map(row => row["id"])).toEqual([
+      "england", "belgium", "cyprus-uefa",
+    ]);
+  });
+
+  it("does not alter GLOBAL or unscoped match selection", () => {
+    expect(filterD1MatchRowsForScope(fixtures, "global")).toEqual(fixtures);
+    expect(filterD1MatchRowsForScope(fixtures, null)).toEqual(fixtures);
+  });
+});
+
