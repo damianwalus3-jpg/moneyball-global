@@ -350,12 +350,12 @@ function archiveEuropeanHistoryFtsSql(maxMatchesPerTeam: number): string {
       "SELECT DISTINCT fts.rowid AS fixture_id,e.country AS search_country " +
       "FROM search_entries e " +
       "JOIN mb_european_archive_fixtures_team_fts fts " +
-      "ON mb_european_archive_fixtures_team_fts MATCH ('\\\"' || replace(e.term,'\\\"','\\\"\\\"') || '\\\"')" +
+      "ON mb_european_archive_fixtures_team_fts MATCH ('\"' || replace(e.term,'\"','\"\"') || '\"')" +
     "), public_candidates AS MATERIALIZED (" +
       "SELECT DISTINCT fts.rowid AS result_id,e.country AS search_country " +
       "FROM search_entries e " +
       "JOIN mb_european_public_results_team_fts fts " +
-      "ON mb_european_public_results_team_fts MATCH ('\\\"' || replace(e.term,'\\\"','\\\"\\\"') || '\\\"')" +
+      "ON mb_european_public_results_team_fts MATCH ('\"' || replace(e.term,'\"','\"\"') || '\"')" +
     "), eligible AS (" +
       "SELECT f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
       "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
