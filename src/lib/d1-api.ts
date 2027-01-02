@@ -46,6 +46,42 @@ export interface D1CouponWriteResult {
   idempotentReplay: boolean;
 }
 
+export interface D1EuropeanCouponOddsBackfillCursor {
+  coupon_created_at: string;
+  coupon_id: string;
+  leg_number: number;
+}
+
+export interface D1EuropeanCouponOddsBackfillResult {
+  ok: boolean;
+  eligible_legs: number;
+  checked_legs: number;
+  updated_legs: number;
+  no_historical_quote: number;
+  invalid_market: number;
+  already_filled: number;
+  write_errors: number;
+  has_more: boolean;
+  next_cursor: D1EuropeanCouponOddsBackfillCursor | null;
+  combined_odds_recalculated: false;
+  bankroll_changed: false;
+  settlement_status_changed: false;
+}
+
+/**
+ * One-time, idempotent recovery for legacy EUROPA PAPER coupon legs. The
+ * Worker only fills NULL prices from immutable observations known at coupon
+ * creation time; it never reprices an existing leg or changes finance/results.
+ */
+export async function backfillD1EuropeanPaperCouponOdds(
+  cursor?: D1EuropeanCouponOddsBackfillCursor | null,
+): Promise<D1EuropeanCouponOddsBackfillResult> {
+  return await d1Request<D1ApiEnvelope & D1EuropeanCouponOddsBackfillResult>(
+    "/api/d1/coupons/odds-backfill",
+    { method: "POST", body: JSON.stringify(cursor ? { cursor } : {}) },
+  );
+}
+
 export interface D1CouponCancelResult {
   couponId: string;
   status: "cancelled";

@@ -9,6 +9,7 @@ import {
 } from "./api-football-scan-staging";
 import {
   createD1CouponBatch,
+  backfillD1EuropeanPaperCouponOdds,
   cleanD1JackpotHistory,
   fetchD1Bankroll,
   fetchD1MatchPage,
@@ -1743,6 +1744,37 @@ describe("independent GLOBAL scan quota isolation", () => {
     expect(fetchMock.mock.calls.map(call => String(call[0]))).not.toContain(
       expect.stringContaining("api-sports.io"),
     );
+  });
+
+  it("runs the authenticated historical EUROPA coupon odds backfill endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(ok({
+      ok: true,
+      eligible_legs: 3,
+      checked_legs: 3,
+      updated_legs: 2,
+      no_historical_quote: 1,
+      invalid_market: 0,
+      already_filled: 0,
+      write_errors: 0,
+      has_more: false,
+      combined_odds_recalculated: false,
+      bankroll_changed: false,
+      settlement_status_changed: false,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(backfillD1EuropeanPaperCouponOdds()).resolves.toMatchObject({
+      updated_legs: 2,
+      no_historical_quote: 1,
+      bankroll_changed: false,
+      settlement_status_changed: false,
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/d1/coupons/odds-backfill");
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("same-origin");
+    expect(JSON.parse(String(init.body))).toEqual({});
   });
 
   it("continues to stop EUROPA when the shared provider cooldown is active", async () => {
