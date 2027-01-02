@@ -19,6 +19,8 @@ describe("parallel D1 coupon query cache", () => {
       .toEqual(["d1-coupon-page-data", "2027-01-02", "no-extra-day"]);
     expect(d1CouponPageDataQuery("2027-01-02", "2027-01-01").queryKey)
       .toEqual(["d1-coupon-page-data", "2027-01-02", "2027-01-01"]);
+    expect(d1CouponPageDataQuery("2027-01-02", undefined, "2026-12-17").queryKey)
+      .toEqual(["d1-coupon-page-data", "2027-01-02", "2026-12-17"]);
     expect(d1CouponPageDataQuery().queryKey).toEqual(["d1-coupon-page-data"]);
   });
 
