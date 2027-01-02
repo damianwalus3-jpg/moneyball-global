@@ -70,12 +70,12 @@ const D1_EUROPE_FIXTURE_PREDICATE =
 
 export const D1_EUROPE_MATCHES_SELECT = D1_MATCHES_SELECT
   .replace(
-    /WHERE m\\.owner_id = \\?\\s+AND m\\.kickoff_date = \\?/,
-    (match) => match + "\\n      AND " + D1_EUROPE_FIXTURE_PREDICATE,
+    /WHERE m\.owner_id = \?\s+AND m\.kickoff_date = \?/,
+    (match) => match + "\n      AND " + D1_EUROPE_FIXTURE_PREDICATE,
   )
   .replace(
-    /WHERE m\\.owner_id = \\?\\s+AND substr\\(m\\.kickoff_at, 1, 10\\) = \\?\\s+AND \\(m\\.kickoff_date IS NULL OR m\\.kickoff_date <> \\?\\)/,
-    (match) => match + "\\n      AND " + D1_EUROPE_FIXTURE_PREDICATE,
+    /WHERE m\.owner_id = \?\s+AND substr\(m\.kickoff_at, 1, 10\) = \?\s+AND \(m\.kickoff_date IS NULL OR m\.kickoff_date <> \?\)/,
+    (match) => match + "\n      AND " + D1_EUROPE_FIXTURE_PREDICATE,
   )
   .replace("LIMIT 5000", "LIMIT 500");
 
