@@ -1,6 +1,15 @@
 name: Moneyball GLOBAL production prematch odds G4 audit
 
 on:
+  pull_request:
+    paths:
+      - ".github/workflows/global-prematch-odds-g4-audit.yml"
+      - "scripts/d1/global-prematch-odds-audit.sql"
+      - "scripts/d1/global-prematch-odds-audit.ts"
+      - "scripts/d1/global-prematch-odds-audit.test.ts"
+      - "scripts/d1/run-g4-prematch-d1-read.py"
+      - "scripts/d1/test_run_g4_prematch_d1_read.py"
+
   push:
     branches:
       - main
@@ -52,6 +61,7 @@ jobs:
       - name: Test sanitized G4 remote-read diagnostics
         run: python3 -m unittest scripts/d1/test_run_g4_prematch_d1_read.py -v
       - name: Read current prematch quote snapshots from dedicated production ODDS D1 (read-only)
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
@@ -63,12 +73,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Audit production GLOBAL quotes against coupon freshness requirements
+        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           set -euo pipefail
           bun run scripts/d1/global-prematch-odds-audit.ts "$RUNNER_TEMP/global-prematch-odds.json" | tee "$RUNNER_TEMP/global-prematch-odds-g4-report.json"
       - name: Upload source-aware G4 audit
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: moneyball-global-production-prematch-odds-g4-report
