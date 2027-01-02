@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
-import { D1_MATCHES_SELECT, latestD1MatchPredictions } from "../../../utils/d1-match-page";
+import { D1_MATCHES_SELECT, d1MatchesSelectBindings, latestD1MatchPredictions } from "../../../utils/d1-match-page";\nimport { classifyD1ApiFootballCooldownReadError, getSafeD1ApiFootballCooldownErrorDetail } from "../../../utils/d1-api-football-circuit-breaker";\nimport { withD1PreflightReadRetry } from "../../../utils/d1-preflight-read-retry";
 
 function dayKey() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -46,10 +46,11 @@ export default defineHandler(async (event) => {
     }
 
     diagnosticStage = "matches_query";
-    const matchResult = await db
-      .prepare(D1_MATCHES_SELECT)
-      .bind(user.id, day, day)
-      .all<Record<string, unknown>>();
+    const matchResult = await withD1PreflightReadRetry(() =>
+      db.prepare(D1_MATCHES_SELECT)
+        .bind(...d1MatchesSelectBindings(user.id, day))
+        .all<Record<string, unknown>>(),
+    );
 
     const matches = matchResult.results ?? [];
     const ids = matches.map((match) => String(match["id"]));
@@ -127,12 +128,13 @@ export default defineHandler(async (event) => {
       api_football_configured: Boolean(env.API_FOOTBALL_KEY),
     });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    const code = error instanceof Error && error.name ? error.name : "UNKNOWN_ERROR";
+    const detail = getSafeD1ApiFootballCooldownErrorDetail(error) || "no_safe_error_detail";
+    const code = classifyD1ApiFootballCooldownReadError(error);
 
     console.error("[d1-matches] request failed", {
       stage: diagnosticStage,
-      error: detail,
+      diagnostic_code: code,
+      diagnostic_hint: detail,
     });
 
     return jsonResponse({
@@ -140,6 +142,7 @@ export default defineHandler(async (event) => {
       error: "MATCHES_QUERY_FAILED",
       diagnostic_stage: diagnosticStage,
       diagnostic_code: code,
+      diagnostic_hint: detail,
     }, 503);
   }
 });
