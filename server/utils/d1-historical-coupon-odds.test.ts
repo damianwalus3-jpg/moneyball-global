@@ -152,10 +152,37 @@ describe("latest confirmed pre-match odds history", () => {
     expect(capturedSql).toContain("ROW_NUMBER() OVER");
     expect(capturedSql).toContain("PARTITION BY o.match_id,o.mapped_market,o.mapped_selection,o.bookmaker,o.provider");
     expect(capturedSql).toContain("WHERE latest_rank=1");
-    expect(capturedSql).not.toContain("ORDER BY match_id,provider_polled_at");
+    expect(capturedSql).toContain("ORDER BY match_id,mapped_market,mapped_selection,bookmaker,provider,provider_polled_at DESC");
     expect(capturedSql).toContain("o.owner_id=?");
     expect(capturedBindings).toEqual(["owner-1", "match-1", new Date(now).toISOString(), 0]);
     expect(result.get("match-1")?.map(row => row.id)).toEqual(["observation-1", "observation-2"]);
+  });
+
+  it("splits immutable history reads into bounded 35-fixture batches", async () => {
+    const matches = Array.from({ length: 36 }, (_, index) => ({
+      id: "match-" + index,
+      kickoff_at: kickoff,
+    }));
+    const chunks: string[][] = [];
+    const db = {
+      prepare() {
+        return {
+          bind(...args: unknown[]) {
+            chunks.push(args.slice(1, -2) as string[]);
+            return {
+              async all<T>() {
+                return { results: [] as T[] };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1DatabaseBinding;
+
+    await loadLatestConfirmedPrematchQuoteObservations(db, "owner-1", matches, now);
+
+    expect(chunks.map(chunk => chunk.length)).toEqual([35, 1]);
+    expect(chunks.flat()).toEqual(matches.map(match => match.id));
   });
 
   it("does not perform a query when there are no eligible future fixtures", async () => {
