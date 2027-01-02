@@ -18,6 +18,8 @@ import {
   D1_COUPON_GENERATOR_MAX_LEGS,
   D1_COUPON_GENERATOR_MAX_MATCHES,
   D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE,
+  D1_COUPON_PAGE_MAX_PREDICTIONS_PER_STORE,
+  D1_COUPON_GENERATOR_MATCH_PAGE_SIZE,
   D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE,
 } from "../../../utils/d1-coupon-generator-context";
 import { withD1PreflightReadRetry } from "../../../utils/d1-preflight-read-retry";
@@ -60,11 +62,12 @@ async function readPredictions(
   matchIds: string[],
   stage: string,
   setStage: (value: string) => void,
+  maxRows = D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE,
 ): Promise<Record<string, unknown>[]> {
   const output: Record<string, unknown>[] = [];
   const uniqueMatchIds = [...new Set(matchIds.filter(Boolean))];
   for (let offset = 0; offset < uniqueMatchIds.length; offset += D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE) {
-    const remaining = D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE - output.length;
+    const remaining = maxRows - output.length;
     const [query] = buildD1CouponGeneratorPredictionQueries(
       ownerId,
       uniqueMatchIds.slice(offset, offset + D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE),
@@ -76,7 +79,7 @@ async function readPredictions(
       db.prepare(query.sql).bind(...query.bindings).all<Record<string, unknown>>(),
     setStage);
     output.push(...(page.results ?? []));
-    if (output.length > D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE) {
+    if (output.length > maxRows) {
       throw new CouponGeneratorContextError(stage, "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
     }
   }
@@ -178,20 +181,8 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "BRUSSELS_DAY_RANGE_INVALID" }, 400);
     }
 
-    // Only the current target window is needed for candidate ranking.
-    // The full page endpoint remains responsible for complete historical coupon display.
-    const matchQuery = buildD1CouponGeneratorMatchesQuery(user.id, from, to, targetDay, nextDay);
-    const matchPage = await readAtStage("load_target_matches", () =>
-      db.prepare(matchQuery.sql).bind(...matchQuery.bindings).all<Record<string, unknown>>(),
-    setStage);
-    const matchRows = matchPage.results ?? [];
-    if (matchRows.length > D1_COUPON_GENERATOR_MAX_MATCHES) {
-      throw new CouponGeneratorContextError("load_target_matches", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
-    }
-    const matchIds = [...new Set(matchRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
-
-    // Daily views read active/target-day coupons. Full-history mode is also
-    // bounded: it starts at the UI's supported history cutoff and has a hard cap.
+    // The generator reads target fixtures in small, stable pages. The coupon
+    // page view keeps its existing bounded full-window behavior.
     const pageView = url.searchParams.get("view") === "page";
     const historyDate = pageView ? url.searchParams.get("history_date") : null;
     const historyFromKey = pageView ? url.searchParams.get("history_from") : null;
@@ -199,115 +190,157 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "HISTORY_FILTERS_ARE_MUTUALLY_EXCLUSIVE" }, 400);
     }
 
-    let couponRows: Record<string, unknown>[];
-    if (historyFromKey) {
-      if (!validDayKey(historyFromKey)) {
-        return jsonResponse({ ok: false, error: "INVALID_HISTORY_START_DATE" }, 400);
-      }
-      const historyStartISO = brusselsInputToISO(historyFromKey + "T00:00");
-      if (!historyStartISO) {
-        return jsonResponse({ ok: false, error: "BRUSSELS_HISTORY_START_INVALID" }, 400);
-      }
-      const historyPage = await readAtStage("load_bounded_coupon_history", () =>
-        db.prepare(
-          "SELECT * FROM coupons WHERE owner_id = ? AND (" +
-            "created_at >= ? OR status IN ('pending','open','in_play')" +
-          ") ORDER BY created_at DESC, id DESC LIMIT " + (D1_COUPON_GENERATOR_MAX_COUPONS + 1),
-        ).bind(user.id, historyStartISO).all<Record<string, unknown>>(),
-      setStage);
-      couponRows = historyPage.results ?? [];
-      if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
-        throw new CouponGeneratorContextError("load_bounded_coupon_history", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
-      }
-    } else {
-      // Active coupons protect fixtures already in use; the target-day window
-      // also includes same-day settled coupons and tomorrow rows tagged with the target date.
-      const couponQuery = buildD1CouponGeneratorCouponsQuery(user.id, from, to, targetDay);
-      const couponPage = await readAtStage("load_active_and_target_day_coupons", () =>
-        db.prepare(couponQuery.sql).bind(...couponQuery.bindings).all<Record<string, unknown>>(),
-      setStage);
-      couponRows = couponPage.results ?? [];
-      if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
-        throw new CouponGeneratorContextError("load_active_and_target_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
-      }
+    const rawOffset = pageView ? 0 : Number(url.searchParams.get("match_offset") ?? "0");
+    if (!Number.isSafeInteger(rawOffset) || rawOffset < 0 ||
+        rawOffset > D1_COUPON_GENERATOR_MAX_MATCHES ||
+        (!pageView && rawOffset % D1_COUPON_GENERATOR_MATCH_PAGE_SIZE !== 0)) {
+      return jsonResponse({ ok: false, error: "INVALID_MATCH_PAGE_OFFSET" }, 400);
+    }
+    const matchOffset = rawOffset;
+    const matchLimit = pageView
+      ? D1_COUPON_GENERATOR_MAX_MATCHES + 1
+      : D1_COUPON_GENERATOR_MATCH_PAGE_SIZE + 1;
+    const matchQuery = buildD1CouponGeneratorMatchesQuery(
+      user.id, from, to, targetDay, nextDay, matchLimit, matchOffset,
+    );
+    const matchPage = await readAtStage("load_target_matches", () =>
+      db.prepare(matchQuery.sql).bind(...matchQuery.bindings).all<Record<string, unknown>>(),
+    setStage);
+    const rawMatchRows = matchPage.results ?? [];
+    if ((pageView && rawMatchRows.length > D1_COUPON_GENERATOR_MAX_MATCHES) ||
+        (!pageView && matchOffset + rawMatchRows.length > D1_COUPON_GENERATOR_MAX_MATCHES)) {
+      throw new CouponGeneratorContextError("load_target_matches", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+    }
+    const hasMoreMatches = !pageView && rawMatchRows.length > D1_COUPON_GENERATOR_MATCH_PAGE_SIZE;
+    const matchRows = hasMoreMatches
+      ? rawMatchRows.slice(0, D1_COUPON_GENERATOR_MATCH_PAGE_SIZE)
+      : rawMatchRows;
+    const matchIds = [...new Set(matchRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
 
-      if (historyDate && historyDate !== targetDay) {
-        if (!validDayKey(historyDate)) {
-          return jsonResponse({ ok: false, error: "INVALID_HISTORY_DATE" }, 400);
+    let couponRows: Record<string, unknown>[] = [];
+    let couponIds: string[] = [];
+    let legs: Record<string, unknown>[] = [];
+    let linkedPredictions: Record<string, unknown>[] = [];
+    let historyMatchIds = [...matchIds];
+    let historicalMatches: Record<string, unknown>[] = [];
+    if (pageView || matchOffset === 0) {
+      if (historyFromKey) {
+        if (!validDayKey(historyFromKey)) {
+          return jsonResponse({ ok: false, error: "INVALID_HISTORY_START_DATE" }, 400);
         }
-        const historyNextDay = addCalendarDaysToDayKey(historyDate, 1);
-        const historyStartISO = brusselsInputToISO(historyDate + "T00:00");
-        const historyEndISO = brusselsInputToISO(historyNextDay + "T00:00");
-        if (!historyStartISO || !historyEndISO) {
-          return jsonResponse({ ok: false, error: "BRUSSELS_HISTORY_DAY_RANGE_INVALID" }, 400);
+        const historyStartISO = brusselsInputToISO(historyFromKey + "T00:00");
+        if (!historyStartISO) {
+          return jsonResponse({ ok: false, error: "BRUSSELS_HISTORY_START_INVALID" }, 400);
         }
-        const historyPage = await readAtStage("load_selected_history_day_coupons", () =>
+        const historyPage = await readAtStage("load_bounded_coupon_history", () =>
           db.prepare(
             "SELECT * FROM coupons WHERE owner_id = ? AND (" +
-              "(created_at >= ? AND created_at < ?) OR instr(COALESCE(notes, ''), ?) > 0" +
+              "created_at >= ? OR status IN ('pending','open','in_play')" +
             ") ORDER BY created_at DESC, id DESC LIMIT " + (D1_COUPON_GENERATOR_MAX_COUPONS + 1),
-          ).bind(user.id, historyStartISO, historyEndISO, "COUPON_TARGET_DATE_V1:" + historyDate)
-            .all<Record<string, unknown>>(),
+          ).bind(user.id, historyStartISO).all<Record<string, unknown>>(),
         setStage);
-        const couponsById = new Map<string, Record<string, unknown>>();
-        for (const row of [...couponRows, ...(historyPage.results ?? [])]) {
-          couponsById.set(String(row["id"] ?? ""), row);
-        }
-        couponRows = [...couponsById.values()];
+        couponRows = historyPage.results ?? [];
         if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
-          throw new CouponGeneratorContextError("load_selected_history_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+          throw new CouponGeneratorContextError("load_bounded_coupon_history", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+        }
+      } else {
+        // Active coupons protect fixtures already in use; the target-day window
+        // also includes same-day settled coupons and tomorrow rows tagged with the target date.
+        const couponQuery = buildD1CouponGeneratorCouponsQuery(user.id, from, to, targetDay);
+        const couponPage = await readAtStage("load_active_and_target_day_coupons", () =>
+          db.prepare(couponQuery.sql).bind(...couponQuery.bindings).all<Record<string, unknown>>(),
+        setStage);
+        couponRows = couponPage.results ?? [];
+        if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
+          throw new CouponGeneratorContextError("load_active_and_target_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+        }
+
+        if (historyDate && historyDate !== targetDay) {
+          if (!validDayKey(historyDate)) {
+            return jsonResponse({ ok: false, error: "INVALID_HISTORY_DATE" }, 400);
+          }
+          const historyNextDay = addCalendarDaysToDayKey(historyDate, 1);
+          const historyStartISO = brusselsInputToISO(historyDate + "T00:00");
+          const historyEndISO = brusselsInputToISO(historyNextDay + "T00:00");
+          if (!historyStartISO || !historyEndISO) {
+            return jsonResponse({ ok: false, error: "BRUSSELS_HISTORY_DAY_RANGE_INVALID" }, 400);
+          }
+          const historyPage = await readAtStage("load_selected_history_day_coupons", () =>
+            db.prepare(
+              "SELECT * FROM coupons WHERE owner_id = ? AND (" +
+                "(created_at >= ? AND created_at < ?) OR instr(COALESCE(notes, ''), ?) > 0" +
+              ") ORDER BY created_at DESC, id DESC LIMIT " + (D1_COUPON_GENERATOR_MAX_COUPONS + 1),
+            ).bind(user.id, historyStartISO, historyEndISO, "COUPON_TARGET_DATE_V1:" + historyDate)
+              .all<Record<string, unknown>>(),
+          setStage);
+          const couponsById = new Map<string, Record<string, unknown>>();
+          for (const row of [...couponRows, ...(historyPage.results ?? [])]) {
+            couponsById.set(String(row["id"] ?? ""), row);
+          }
+          couponRows = [...couponsById.values()];
+          if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
+            throw new CouponGeneratorContextError("load_selected_history_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+          }
         }
       }
-    }
 
-    const couponIds = [...new Set(couponRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
-    const legs = await readCouponLegs(db, user.id, couponIds, setStage);
+      couponIds = [...new Set(couponRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
+      legs = await readCouponLegs(db, user.id, couponIds, setStage);
 
-    // The full page also enriches coupon legs from their original prediction
-    // and validates every linked fixture against the European match policy.
-    // Keep that behavior, but only for the bounded coupon/leg IDs above.
-    const linkedPredictionIds = [...new Set(legs.map((row) => String(row["prediction_id"] ?? "")).filter(Boolean))];
-    const linkedPredictions: Record<string, unknown>[] = [];
-    for (const query of buildD1CouponGeneratorLinkedPredictionQueries(user.id, linkedPredictionIds)) {
-      const linkedPage = await readAtStage("load_linked_coupon_predictions", () =>
-        db.prepare(query.sql).bind(...query.bindings).all<Record<string, unknown>>(),
-      setStage);
-      linkedPredictions.push(...(linkedPage.results ?? []));
-      if (linkedPredictions.length > D1_COUPON_GENERATOR_MAX_LEGS) {
-        throw new CouponGeneratorContextError("load_linked_coupon_predictions", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+      // The full page also enriches coupon legs from their original prediction
+      // and validates every linked fixture against the European match policy.
+      // Keep that behavior, but only for the bounded coupon/leg IDs above.
+      const linkedPredictionIds = [...new Set(legs.map((row) => String(row["prediction_id"] ?? "")).filter(Boolean))];
+      linkedPredictions = [];
+      for (const query of buildD1CouponGeneratorLinkedPredictionQueries(user.id, linkedPredictionIds)) {
+        const linkedPage = await readAtStage("load_linked_coupon_predictions", () =>
+          db.prepare(query.sql).bind(...query.bindings).all<Record<string, unknown>>(),
+        setStage);
+        linkedPredictions.push(...(linkedPage.results ?? []));
+        if (linkedPredictions.length > D1_COUPON_GENERATOR_MAX_LEGS) {
+          throw new CouponGeneratorContextError("load_linked_coupon_predictions", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+        }
       }
-    }
 
-    const historyMatchIds = [...new Set([
-      ...matchIds,
-      ...legs.map((row) => String(row["match_id"] ?? "")),
-      ...linkedPredictions.map((row) => String(row["match_id"] ?? "")),
-    ].filter(Boolean))];
-    const historicalMatches: Record<string, unknown>[] = [];
-    for (let offset = 0; offset < historyMatchIds.length; offset += 99) {
-      const chunk = historyMatchIds.slice(offset, offset + 99);
-      const placeholders = chunk.map(() => "?").join(",");
-      const result = await readAtStage("load_linked_coupon_matches", () =>
-        db.prepare(
-          "SELECT * FROM matches WHERE owner_id = ? AND id IN (" + placeholders + ")",
-        ).bind(user.id, ...chunk).all<Record<string, unknown>>(),
-      setStage);
-      historicalMatches.push(...(result.results ?? []));
-      if (historicalMatches.length > D1_COUPON_GENERATOR_MAX_LEGS + D1_COUPON_GENERATOR_MAX_MATCHES) {
-        throw new CouponGeneratorContextError("load_linked_coupon_matches", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+      historyMatchIds = [...new Set([
+        ...matchIds,
+        ...legs.map((row) => String(row["match_id"] ?? "")),
+        ...linkedPredictions.map((row) => String(row["match_id"] ?? "")),
+      ].filter(Boolean))];
+      historicalMatches = [];
+      for (let offset = 0; offset < historyMatchIds.length; offset += 99) {
+        const chunk = historyMatchIds.slice(offset, offset + 99);
+        const placeholders = chunk.map(() => "?").join(",");
+        const result = await readAtStage("load_linked_coupon_matches", () =>
+          db.prepare(
+            "SELECT * FROM matches WHERE owner_id = ? AND id IN (" + placeholders + ")",
+          ).bind(user.id, ...chunk).all<Record<string, unknown>>(),
+        setStage);
+        historicalMatches.push(...(result.results ?? []));
+        if (historicalMatches.length > D1_COUPON_GENERATOR_MAX_LEGS + D1_COUPON_GENERATOR_MAX_MATCHES) {
+          throw new CouponGeneratorContextError("load_linked_coupon_matches", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+        }
       }
+
+      // The full page sent every model version to the browser. The browser then
+      // retained only ACTIVE_MODEL_VERSION, MANUAL* and MONEYBALL D1 POISSON*
+      // (excluding GLOBAL_BETA) for EUROPA. Apply that exact model-version gate
+      // in SQL to avoid reading irrelevant legacy predictions, while preserving
+      // every settlement status needed by market benchmark construction.
     }
 
-    // The full page sent every model version to the browser. The browser then
-    // retained only ACTIVE_MODEL_VERSION, MANUAL* and MONEYBALL D1 POISSON*
-    // (excluding GLOBAL_BETA) for EUROPA. Apply that exact model-version gate
-    // in SQL to avoid reading irrelevant legacy predictions, while preserving
-    // every settlement status needed by market benchmark construction.
-    const [mainPredictions, shardAPredictions, shardBPredictions] = await Promise.all([
-      readPredictions(db, user.id, matchIds, "load_match_predictions_main", setStage),
-      readPredictions(predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage),
-      readPredictions(predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage),
-    ]);
+    const predictionReadLimit = pageView
+      ? D1_COUPON_PAGE_MAX_PREDICTIONS_PER_STORE
+      : D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE;
+    const mainPredictions = await readPredictions(
+      db, user.id, matchIds, "load_match_predictions_main", setStage, predictionReadLimit,
+    );
+    const shardAPredictions = await readPredictions(
+      predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage, predictionReadLimit,
+    );
+    const shardBPredictions = await readPredictions(
+      predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage, predictionReadLimit,
+    );
 
     const pageResults = pageView
       ? await readMatchResults(db, user.id, historyMatchIds, setStage)
@@ -340,6 +373,9 @@ export default defineHandler(async (event) => {
       legs: page.legs.length,
       linked_predictions: linkedPredictions.length,
       linked_history_matches: historicalMatches.length,
+      match_offset: matchOffset,
+      has_more_matches: hasMoreMatches,
+      prediction_rows_per_store: [mainPredictions.length, shardAPredictions.length, shardBPredictions.length],
     });
 
     return jsonResponse({
@@ -347,6 +383,8 @@ export default defineHandler(async (event) => {
       day: targetDay,
       scope: "europe",
       view: pageView ? "page" : "generator",
+      has_more_matches: hasMoreMatches,
+      next_match_offset: hasMoreMatches ? matchOffset + matchRows.length : null,
       data: {
         matches: page.matches,
         predictions: page.predictions,
