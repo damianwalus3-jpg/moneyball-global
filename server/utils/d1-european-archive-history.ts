@@ -331,6 +331,70 @@ function archiveHistorySql(
 }
 
 /**
+ * EUROPA archive read using trigram FTS candidate indexes. The previous
+ * correlated json_each()+instr() predicate evaluated every team token against
+ * every eligible archive fixture (production D1 insights showed ~24.5M rows
+ * read and ~31s average runtime). FTS narrows both archive sources to fixture
+ * row IDs first; all original country, season, kickoff, status and score
+ * constraints are applied before history ranking.
+ */
+function archiveEuropeanHistoryFtsSql(maxMatchesPerTeam: number): string {
+  const safeMaxMatches = Number.isSafeInteger(maxMatchesPerTeam)
+    ? Math.max(1, Math.min(80, maxMatchesPerTeam))
+    : DEFAULT_MAX_RECENT_MATCHES_PER_ARCHIVED_TEAM;
+  return (
+    "WITH search_entries AS MATERIALIZED (" +
+      "SELECT lower(json_extract(value,'$.country')) AS country,json_extract(value,'$.term') AS term " +
+      "FROM json_each(?) WHERE length(json_extract(value,'$.term'))>=3" +
+    "), archive_candidates AS MATERIALIZED (" +
+      "SELECT DISTINCT fts.rowid AS fixture_id,e.country AS search_country " +
+      "FROM search_entries e " +
+      "JOIN mb_european_archive_fixtures_team_fts fts " +
+      "ON mb_european_archive_fixtures_team_fts MATCH ('\\\"' || replace(e.term,'\\\"','\\\"\\\"') || '\\\"')" +
+    "), public_candidates AS MATERIALIZED (" +
+      "SELECT DISTINCT fts.rowid AS result_id,e.country AS search_country " +
+      "FROM search_entries e " +
+      "JOIN mb_european_public_results_team_fts fts " +
+      "ON mb_european_public_results_team_fts MATCH ('\\\"' || replace(e.term,'\\\"','\\\"\\\"') || '\\\"')" +
+    "), eligible AS (" +
+      "SELECT f.fixture_id,f.league_id,f.season,s.league_name AS competition,s.country," +
+      "f.kickoff_at,f.status_short,f.home_team,f.away_team,f.fulltime_home,f.fulltime_away," +
+      "xg.home_expected_goals,xg.away_expected_goals " +
+      "FROM archive_candidates c " +
+      "JOIN mb_european_archive_fixtures f ON f.fixture_id=c.fixture_id " +
+      "JOIN mb_european_archive_seasons s ON s.league_id=f.league_id AND s.season=f.season " +
+      "LEFT JOIN mb_european_archive_fixture_stats xg ON xg.fixture_id=f.fixture_id AND xg.status='available' " +
+        "AND xg.home_expected_goals IS NOT NULL AND xg.away_expected_goals IS NOT NULL " +
+      "WHERE s.season>=2024 AND lower(s.country)=c.search_country " +
+        "AND f.kickoff_at>=? AND f.kickoff_at<? " +
+        "AND UPPER(TRIM(f.status_short)) IN ('FT','AET','PEN') " +
+        "AND f.fulltime_home IS NOT NULL AND f.fulltime_away IS NOT NULL " +
+      "UNION ALL " +
+      "SELECT -3000000000000-p.id AS fixture_id,-3000000000 AS league_id,p.season,p.competition,p.country," +
+        "p.kickoff_at,p.status_short,p.home_team,p.away_team,p.fulltime_home,p.fulltime_away," +
+        "NULL AS home_expected_goals,NULL AS away_expected_goals " +
+      "FROM public_candidates c CROSS JOIN mb_european_public_results p " +
+      "WHERE p.id=c.result_id AND lower(p.country)=c.search_country " +
+        "AND p.season>=2024 AND p.kickoff_at>=? AND p.kickoff_at<? " +
+        "AND p.status_short='FT' AND p.fulltime_home IS NOT NULL AND p.fulltime_away IS NOT NULL" +
+    "), appearances AS (" +
+      "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
+        "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,home_team AS tracked_team FROM eligible " +
+      "UNION ALL " +
+      "SELECT fixture_id,league_id,season,competition,country,kickoff_at,status_short,home_team,away_team," +
+        "fulltime_home,fulltime_away,home_expected_goals,away_expected_goals,away_team AS tracked_team FROM eligible" +
+    "), ranked AS (" +
+      "SELECT *,ROW_NUMBER() OVER (PARTITION BY country,tracked_team ORDER BY kickoff_at DESC,fixture_id DESC) AS team_rank " +
+      "FROM appearances" +
+    ") " +
+    "SELECT DISTINCT fixture_id,league_id,season,competition,country,kickoff_at,status_short," +
+      "home_team,away_team,fulltime_home,fulltime_away,home_expected_goals,away_expected_goals " +
+    "FROM ranked WHERE team_rank<=" + safeMaxMatches + " " +
+    "ORDER BY kickoff_at DESC,fixture_id DESC"
+  );
+}
+
+/**
  * Target-batched archive query. Each target retains its own kickoff cutoff,
  * while one SQL statement handles up to twenty targets. This avoids hundreds
  * of per-target D1 statements without letting later matches displace earlier
@@ -829,18 +893,25 @@ export async function readD1EuropeanArchiveHistory(
   const before = new Date(latestKickoff).toISOString();
   const includeGlobalPublicResults = sourceType === "GLOBAL_ARCHIVE";
   const includeEuropeanPublicResults = sourceType === "EUROPEAN_ARCHIVE";
-  const historyBindings: Array<string | number | null> = [...plan.countries, from, before, JSON.stringify(plan.search_entries)];
+  const historyBindings: Array<string | number | null> = includeEuropeanPublicResults
+    ? [
+      JSON.stringify(plan.search_entries),
+      from,
+      before,
+      EUROPEAN_PUBLIC_RESULTS_HISTORY_START_AT,
+      before,
+    ]
+    : [...plan.countries, from, before, JSON.stringify(plan.search_entries)];
   if (includeGlobalPublicResults) {
     historyBindings.push(
       ...plan.countries, from, before, JSON.stringify(plan.search_entries),
       ...plan.countries, from, before, JSON.stringify(plan.search_entries),
     );
-  } else if (includeEuropeanPublicResults) {
-    historyBindings.push(...plan.countries, EUROPEAN_PUBLIC_RESULTS_HISTORY_START_AT, before, JSON.stringify(plan.search_entries));
   }
-  const statement = db.prepare(archiveHistorySql(
-    plan.countries.length, maxMatchesPerTeam, includeGlobalPublicResults, includeEuropeanPublicResults,
-  )).bind(...historyBindings);
+  const historySql = includeEuropeanPublicResults
+    ? archiveEuropeanHistoryFtsSql(maxMatchesPerTeam)
+    : archiveHistorySql(plan.countries.length, maxMatchesPerTeam, includeGlobalPublicResults);
+  const statement = db.prepare(historySql).bind(...historyBindings);
   let rawRows: Record<string, unknown>[];
   try {
     const result = await statement.all<Record<string, unknown>>();
