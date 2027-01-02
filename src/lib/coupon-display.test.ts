@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { couponLegExpectedValuePercent, formatCouponSelection, getCouponDisplayTotals, getCouponOddsIntegrity, parseCouponCurrentOddsEvidence } from "./coupon-display";
+import { couponLegExpectedValuePercent, formatCouponSelection, getCouponCancellationActionLabel, getCouponDisplayTotals, getCouponOddsIntegrity, isPaperCouponSource, parseCouponCurrentOddsEvidence } from "./coupon-display";
 import type { Coupon } from "./types";
 
 const coupon = (overrides: Partial<Coupon> = {}) => ({
@@ -294,3 +294,22 @@ describe("coupon odds integrity", () => {
     expect(couponLegExpectedValuePercent(70, null)).toBeNull();
   });
 });
+
+
+describe("PAPER coupon history actions", () => {
+  it("recognizes outcome-only PAPER sources without treating MODEL or USER as paper", () => {
+    expect(isPaperCouponSource("PAPER")).toBe(true);
+    expect(isPaperCouponSource(" paper ")).toBe(true);
+    expect(isPaperCouponSource("MODEL")).toBe(false);
+    expect(isPaperCouponSource("USER")).toBe(false);
+    expect(isPaperCouponSource(null)).toBe(false);
+  });
+
+  it("offers tracking cancellation, never a stake-refund action, for PAPER coupons", () => {
+    expect(getCouponCancellationActionLabel("PAPER")).toBe("Zakończ śledzenie");
+    expect(getCouponCancellationActionLabel(" paper ")).toBe("Zakończ śledzenie");
+    expect(getCouponCancellationActionLabel("MODEL")).toBe("Anuluj i zwróć stawkę");
+    expect(getCouponCancellationActionLabel("USER")).toBe("Anuluj i zwróć stawkę");
+  });
+});
+
