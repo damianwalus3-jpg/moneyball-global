@@ -327,11 +327,15 @@ export default defineHandler(async (event) => {
     // every settlement status needed by market benchmark construction.
     }
 
-    const [mainPredictions, shardAPredictions, shardBPredictions] = await Promise.all([
-      readPredictions(db, user.id, matchIds, "load_match_predictions_main", setStage),
-      readPredictions(predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage),
-      readPredictions(predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage),
-    ]);
+    const mainPredictions = await readPredictions(
+      db, user.id, matchIds, "load_match_predictions_main", setStage,
+    );
+    const shardAPredictions = await readPredictions(
+      predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage,
+    );
+    const shardBPredictions = await readPredictions(
+      predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage,
+    );
 
     const pageResults = pageView
       ? await readMatchResults(db, user.id, historyMatchIds, setStage)
@@ -364,6 +368,9 @@ export default defineHandler(async (event) => {
       legs: page.legs.length,
       linked_predictions: linkedPredictions.length,
       linked_history_matches: historicalMatches.length,
+      match_offset: matchOffset,
+      has_more_matches: hasMoreMatches,
+      prediction_rows_per_store: [mainPredictions.length, shardAPredictions.length, shardBPredictions.length],
     });
 
     return jsonResponse({
@@ -371,6 +378,8 @@ export default defineHandler(async (event) => {
       day: targetDay,
       scope: "europe",
       view: pageView ? "page" : "generator",
+      has_more_matches: hasMoreMatches,
+      next_match_offset: hasMoreMatches ? matchOffset + matchRows.length : null,
       data: {
         matches: page.matches,
         predictions: page.predictions,
