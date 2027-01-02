@@ -240,26 +240,42 @@ function Kupony() {
 
         // Recover legacy EUROPA PAPER coupon prices only from immutable
         // provider observations that existed no later than coupon creation.
-        // This is sequential with results sync to avoid D1 resource bursts.
-        const oddsBackfill = await backfillD1EuropeanPaperCouponOdds();
-        if (oddsBackfill.updated_legs > 0) {
+        // Stable keyset pages avoid skipping rows as NULL prices are filled.
+        const backfillTotals = { updated: 0, missing: 0, writeErrors: 0, invalid: 0 };
+        let cursor: Parameters<typeof backfillD1EuropeanPaperCouponOdds>[0] = null;
+        let hasMoreBackfill = false;
+        for (let page = 0; page < 10; page++) {
+          const oddsBackfill = await backfillD1EuropeanPaperCouponOdds(cursor);
+          backfillTotals.updated += oddsBackfill.updated_legs;
+          backfillTotals.missing += oddsBackfill.no_historical_quote;
+          backfillTotals.writeErrors += oddsBackfill.write_errors;
+          backfillTotals.invalid += oddsBackfill.invalid_market;
+          hasMoreBackfill = oddsBackfill.has_more;
+          if (!oddsBackfill.has_more || !oddsBackfill.next_cursor) break;
+          cursor = oddsBackfill.next_cursor;
+        }
+        if (backfillTotals.updated > 0) {
           toast.success(
-            "Uzupełniono " + oddsBackfill.updated_legs +
+            "Uzupełniono " + backfillTotals.updated +
             " historycznych kursów w starych kuponach EUROPA. Stawki, bankroll i rozliczenia pozostały bez zmian.",
           );
           await invalidateCouponViews();
-        } else if (oddsBackfill.no_historical_quote > 0) {
+        } else if (backfillTotals.missing > 0) {
           toast.info(
             "Nie znaleziono kursu z chwili utworzenia dla " +
-            oddsBackfill.no_historical_quote +
+            backfillTotals.missing +
             " nóg kuponów. Pozostawiono je bez ceny — bez dopisywania późniejszych kursów.",
           );
         }
-        if (oddsBackfill.write_errors > 0) {
-          toast.warning("Nie udało się uzupełnić " + oddsBackfill.write_errors + " historycznych kursów. Żadne istniejące kursy nie zostały nadpisane.");
+        if (backfillTotals.writeErrors > 0 || backfillTotals.invalid > 0) {
+          toast.warning(
+            "Nie udało się zweryfikować " +
+            (backfillTotals.writeErrors + backfillTotals.invalid) +
+            " historycznych pozycji. Żaden istniejący kurs nie został nadpisany.",
+          );
         }
-        if (oddsBackfill.has_more) {
-          toast.info("Pozostały dalsze stare kupony do sprawdzenia. Odśwież stronę Kupony, aby kontynuować bez zmiany już zapisanych cen.");
+        if (hasMoreBackfill) {
+          toast.info("Pozostały dalsze stare kupony do sprawdzenia. Ponowne wejście na stronę Kupony bezpiecznie wznowi uzupełnianie.");
         }
       } catch (error) {
         console.warn("Automatyczna synchronizacja lub uzupełnianie kursów kuponów nie powiodło się.", error);
