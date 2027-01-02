@@ -7,7 +7,7 @@ import {
   sha256,
   validOrigin,
 } from "../../../utils/d1-auth";
-import { D1_MATCHES_SELECT, latestD1MatchPredictions } from "../../../utils/d1-match-page";
+import { D1_MATCHES_SELECT, d1MatchesSelectBindings, latestD1MatchPredictions } from "../../../utils/d1-match-page";
 import { buildAssistantSharePayload } from "../../../utils/d1-assistant-share";
 
 const EUROPA_SCAN_SOURCE = "API-Football Europe + D1 Poisson";
@@ -103,7 +103,7 @@ export default defineHandler(async (event) => {
 
     stage = "matches_query";
     const matchResult = await db.prepare(D1_MATCHES_SELECT)
-      .bind(user.id, today, today)
+      .bind(...d1MatchesSelectBindings(user.id, today))
       .all<Record<string, unknown>>();
     const matches = (matchResult.results ?? [])
       .filter((row) => String(row["scan_source"] ?? "") === EUROPA_SCAN_SOURCE);
