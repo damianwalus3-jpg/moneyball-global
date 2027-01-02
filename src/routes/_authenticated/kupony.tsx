@@ -21,6 +21,7 @@ import {
   cancelD1Coupon,
   cleanD1CouponHistory,
   cleanD1JackpotHistory,
+  backfillD1EuropeanPaperCouponOdds,
   fetchD1Health,
   runD1DailyScan,
   runD1ResultsSync,
@@ -232,12 +233,36 @@ function Kupony() {
           hasCurrentSettlementDiagnostics &&
           Number.isFinite(lastCompleted) &&
           Date.now() - lastCompleted < 20 * 60_000;
-        if (isFresh) return;
+        if (!isFresh) {
+          await runD1ResultsSync();
+          await invalidateCouponViews();
+        }
 
-        await runD1ResultsSync();
-        await invalidateCouponViews();
+        // Recover legacy EUROPA PAPER coupon prices only from immutable
+        // provider observations that existed no later than coupon creation.
+        // This is sequential with results sync to avoid D1 resource bursts.
+        const oddsBackfill = await backfillD1EuropeanPaperCouponOdds();
+        if (oddsBackfill.updated_legs > 0) {
+          toast.success(
+            "Uzupełniono " + oddsBackfill.updated_legs +
+            " historycznych kursów w starych kuponach EUROPA. Stawki, bankroll i rozliczenia pozostały bez zmian.",
+          );
+          await invalidateCouponViews();
+        } else if (oddsBackfill.no_historical_quote > 0) {
+          toast.info(
+            "Nie znaleziono kursu z chwili utworzenia dla " +
+            oddsBackfill.no_historical_quote +
+            " nóg kuponów. Pozostawiono je bez ceny — bez dopisywania późniejszych kursów.",
+          );
+        }
+        if (oddsBackfill.write_errors > 0) {
+          toast.warning("Nie udało się uzupełnić " + oddsBackfill.write_errors + " historycznych kursów. Żadne istniejące kursy nie zostały nadpisane.");
+        }
+        if (oddsBackfill.has_more) {
+          toast.info("Pozostały dalsze stare kupony do sprawdzenia. Odśwież stronę Kupony, aby kontynuować bez zmiany już zapisanych cen.");
+        }
       } catch (error) {
-        console.warn("Automatyczna synchronizacja kuponów nie powiodła się.", error);
+        console.warn("Automatyczna synchronizacja lub uzupełnianie kursów kuponów nie powiodło się.", error);
       }
     })();
   }, [invalidateCouponViews]);
