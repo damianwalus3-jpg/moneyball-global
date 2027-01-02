@@ -344,6 +344,13 @@ export default defineHandler(async (event) => {
     }
     const nowMs = Date.now();
     const outcomeOnly = input.options.outcomeOnly === true;
+    if (outcomeOnly) {
+      return jsonResponse({
+        ok: false,
+        error: "VERIFIED_ODDS_REQUIRED",
+        message: "Nie zapisuję kuponu bez kursu. Najpierw wybieram najnowszą potwierdzoną obserwację przedmeczową spośród wszystkich dostępnych bukmacherów; jeśli nie ma wiarygodnej ceny, kupon zostaje pominięty.",
+      }, 409);
+    }
     if (outcomeOnly && (input.options.scanScope !== "europe" || input.options.bootstrapG6 === true)) {
       return jsonResponse({ ok: false, error: "OUTCOME_ONLY_EUROPA_SCOPE_REQUIRED" }, 400);
     }

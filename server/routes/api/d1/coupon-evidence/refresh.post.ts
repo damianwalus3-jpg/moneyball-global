@@ -38,6 +38,8 @@ import {
   selectLatestFreshProviderQuote,
   type ProviderOddsQuote,
 } from "../../../../../supabase/functions/_shared/provider-odds-validation";
+import { selectConfirmedPrematchProviderQuoteForExpectedValue } from "../../../../../supabase/functions/_shared/coupon-quote-freshness";
+import { loadLatestConfirmedPrematchQuoteObservations } from "../../../../utils/d1-historical-coupon-odds";
 import {
   isActiveCouponGenerationModelVersion,
   isEligibleEuropeanMatch,
@@ -102,6 +104,8 @@ type ProviderOddsRow = ProviderOddsQuote & {
   captured_at: string;
   provider_polled_at: string;
   price_timestamp: string;
+  source_quote_id?: string | null;
+  record_kind?: "BASELINE_CACHE" | "LIVE_OBSERVATION" | null;
 };
 
 type PredictionStore = {
@@ -148,6 +152,10 @@ function quoteOption(quote: ProviderOddsRow) {
     captured_at: String(quote.captured_at),
     provider_polled_at: String(quote.provider_polled_at),
     price_timestamp: String(quote.price_timestamp),
+    ...(quote.source_quote_id ? { source_quote_id: String(quote.source_quote_id) } : {}),
+    ...(quote.record_kind === "BASELINE_CACHE" || quote.record_kind === "LIVE_OBSERVATION"
+      ? { record_kind: quote.record_kind }
+      : {}),
   };
 }
 
@@ -156,6 +164,7 @@ function quoteFingerprint(options: ReturnType<typeof quoteOption>[]): string {
     option.id, option.odds, option.provider, option.bookmaker, option.phase,
     option.suspended, option.mapped_market, option.mapped_selection,
     option.captured_at, option.provider_polled_at, option.price_timestamp,
+    option.source_quote_id ?? null, option.record_kind ?? null,
   ]));
 }
 
@@ -353,10 +362,16 @@ function buildRetryQuoteFields(
   matchingQuotes: ProviderOddsRow[],
   market: string,
   selection: string,
+  kickoffAt: string,
   now: string,
 ) {
+  // Select the latest confirmed prematch observation across every bookmaker,
+  // not merely quotes captured in the last six hours. Fresh provider-cache rows
+  // and immutable historical rows are compared by source timestamps together.
   const selected = matchingQuotes.length
-    ? selectLatestFreshProviderQuote(matchingQuotes, Date.parse(now)) as ProviderOddsRow | null
+    ? selectConfirmedPrematchProviderQuoteForExpectedValue(
+        matchingQuotes, 100, kickoffAt, 0, 1, Date.parse(now),
+      ) as ProviderOddsRow | null
     : null;
   const orderedOptions = matchingQuotes.map(quoteOption);
   const primary = selected ? quoteOption(selected) : null;
@@ -372,7 +387,9 @@ function buildRetryQuoteFields(
   return {
     selected,
     coverage: {
-      coupon_retry_quote_status: selected ? "FRESH_CONFIRMED" : "NO_FRESH_QUOTE",
+      coupon_retry_quote_status: selected
+        ? selected.record_kind ? "CONFIRMED_PREMATCH" : "FRESH_CONFIRMED"
+        : "NO_FRESH_QUOTE",
       coupon_retry_quote_source: "D1_PROVIDER_ODDS_REFRESH_V1",
       coupon_retry_quote_market: market,
       coupon_retry_quote_selection: selection,
@@ -530,6 +547,22 @@ export default defineHandler(async event => {
     const history = mergedHistory.rows;
     diagnosticStage = "CURRENT_QUOTES_QUERY";
     const currentQuotes = await readCurrentQuotes(oddsDb, user.id, matchIds, nowMs);
+    diagnosticStage = "HISTORICAL_PREMATCH_QUOTES_QUERY";
+    const historicalQuotes = await loadLatestConfirmedPrematchQuoteObservations(
+      oddsDb, user.id, matches.map(match => ({ id: match.id, kickoff_at: match.kickoff_at })), nowMs,
+    );
+    for (const [matchId, historyRows] of historicalQuotes) {
+      const merged = [...(currentQuotes.get(matchId) ?? []), ...historyRows];
+      const unique = new Map<string, ProviderOddsRow>();
+      for (const quote of merged) {
+        const identity = quote.record_kind
+          ? "observation:" + String(quote.id)
+          : "cache:" + String(quote.id);
+        unique.set(identity, quote);
+      }
+      const ordered = [...unique.values()].sort(compareProviderQuoteRecency);
+      currentQuotes.set(matchId, ordered);
+    }
     diagnosticStage = "COUPON_LINKS_QUERY";
     const linkedPredictionIds = await readCouponLinkedPredictionIds(
       db, user.id, predictionRows.map(row => row.id),
@@ -615,7 +648,8 @@ export default defineHandler(async event => {
         const firstQuote = selectedQuote;
         const existingCoverage = parseCoverage(target?.data_coverage);
         const retryQuote = buildRetryQuoteFields(
-          existingCoverage, matchingQuotes, pick.market, pick.selection, now,
+          existingCoverage, matchingQuotes, pick.market, pick.selection,
+          String(match.kickoff_at ?? ""), now,
         );
         if (retryQuote.selected) retryQuotesAvailable++;
 

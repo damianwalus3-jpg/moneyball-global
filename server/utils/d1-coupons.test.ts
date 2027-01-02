@@ -86,6 +86,37 @@ describe("immutable coupon-leg bookmaker price snapshot", () => {
     });
   });
 
+  it("freezes the selected latest bookmaker price independently of later quote changes", () => {
+    const frozen = buildCouponLegOddsSnapshot({
+      odds: 1.62,
+      provider: "API-Football",
+      bookmaker: "Unibet Belgium",
+      quoteId: "source-quote-latest",
+      observationId: "immutable-observation-latest",
+      recordKind: "LIVE_OBSERVATION",
+      capturedAt: "2026-12-24T08:30:00.000Z",
+      providerPolledAt: "2026-12-24T08:29:00.000Z",
+      priceTimestamp: "2026-12-24T08:28:00.000Z",
+      kickoffAt: "2026-12-24T12:00:00.000Z",
+      phase: "prematch",
+      suspended: false,
+      scanScope: "europe",
+      nowMs: Date.parse("2026-12-24T09:00:00.000Z"),
+    });
+    const laterProviderQuote = { odds: 1.91, bookmaker: "Bwin Belgium" };
+
+    expect(frozen).toMatchObject({
+      odds: 1.62,
+      odds_bookmaker: "Unibet Belgium",
+      odds_quote_id: "source-quote-latest",
+      odds_observation_id: "immutable-observation-latest",
+      odds_snapshot_policy: "LATEST_CONFIRMED_PREMATCH_IMMUTABLE",
+    });
+    expect(laterProviderQuote.odds).toBe(1.91);
+    expect(frozen.odds).toBe(1.62);
+    expect(frozen.odds_bookmaker).toBe("Unibet Belgium");
+  });
+
   it("allows a manual source only with a real capture time, named bookmaker and valid prematch price", () => {
     const snapshot = buildCouponLegOddsSnapshot({
       odds: 1.91,
