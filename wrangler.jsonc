@@ -3,6 +3,9 @@
   "name": "moneyball-global",
   "keep_vars": true,
   "compatibility_date": "2026-11-14",
+  "limits": {
+    "cpu_ms": 300000
+  },
   "vars": {
     "OPENFOOTBALL_ARCHIVE_ENABLED": "true"
   },
