@@ -1890,6 +1890,10 @@ async function importGlobalG3ManualCsv(){
     :rawScanResult.global_analysis_only!==true&&rawScanResult.tomorrow_analysis_only!==true
  )?rawScanResult:undefined;
  return <div>
+  {data.core_fallback===true&&<div role="status" aria-live="polite" className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">
+   <div className="font-semibold">Terminarz odzyskany w trybie awaryjnym.</div>
+   <p className="mt-1 text-xs leading-5 text-amber-100/80">Lista meczów EUROPA jest dostępna. Serwer pominął chwilowo prognozy, snapshoty kursów i wyniki, ponieważ pełny odczyt przekroczył limit zasobów. Żadne typy ani kursy nie zostały dopisane lub wymyślone.</p>
+  </div>}
   <PageHeader eyebrow={scanScope==="global"?"GLOBAL · terminarz poza Europą · kursy i kupony":analysisDayMode==="tomorrow"?"EUROPA JUTRO · prognozy przedmeczowe":"EUROPA · terminarz · kursy · model Poisson · Europe/Brussels"} title="Mecze i prognozy"
    description={scanScope==="global"?"GLOBAL: ligi krajowe poziomu 1–2 oraz wybrane puchary i rozgrywki klubowe seniorów mężczyzn poza zakresem EUROPA (Europa geograficzna i kraje UEFA). Europę obsługuje wyłącznie osobny tryb EUROPA. Prognozy, kursy i rozliczenia GLOBAL są odrębne. Przy każdym rynku pokazujemy świeży kurs dla dokładnej selekcji i EV. Generator kuponów zostaje zamknięty do zaliczenia G3, G4 i G6.":analysisDayMode==="tomorrow"?"Osobna analiza europejskich lig na "+selectedScanDate+". Terminarz, prognozy i świeże kursy zapisujemy pod datą jutrzejszą; nie mieszamy ich z dzisiejszym skanem ani kuponami.":"Codziennie pokazujemy dostępne europejskie rozgrywki seniorów mężczyzn: ligi, puchary krajowe i UEFA. Samo wejście do zakładki nie uruchamia analizy ani zapytań API-Football — skan i uzupełnianie historii startują wyłącznie po ręcznym naciśnięciu przycisku. Brak historii lub brak potwierdzonego kursu przedmeczowego blokuje zatwierdzenie, nie widoczność. Kupon używa ostatniej potwierdzonej obserwacji sprzed rozpoczęcia meczu; jej data i źródło pozostają zapisane."}
    actions={<div className="flex flex-col items-end gap-1">
