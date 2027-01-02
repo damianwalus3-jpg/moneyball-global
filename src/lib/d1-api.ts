@@ -1475,7 +1475,7 @@ export async function fetchD1CouponGeneratorContext(
     if (result.has_more_matches !== true) break;
     const nextOffset = Number(result.next_match_offset);
     if (!Number.isSafeInteger(nextOffset) || nextOffset <= matchOffset ||
-        nextOffset > 500 || pageCount > 15) {
+        nextOffset > 500 || pageCount > 25) {
       throw new Error("COUPON_GENERATOR_CONTEXT_INVALID_PAGE_CURSOR");
     }
     matchOffset = nextOffset;
