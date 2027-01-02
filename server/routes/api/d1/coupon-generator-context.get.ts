@@ -18,6 +18,7 @@ import {
   D1_COUPON_GENERATOR_MAX_LEGS,
   D1_COUPON_GENERATOR_MAX_MATCHES,
   D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE,
+  D1_COUPON_PAGE_MAX_PREDICTIONS_PER_STORE,
   D1_COUPON_GENERATOR_MATCH_PAGE_SIZE,
   D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE,
 } from "../../../utils/d1-coupon-generator-context";
@@ -61,11 +62,12 @@ async function readPredictions(
   matchIds: string[],
   stage: string,
   setStage: (value: string) => void,
+  maxRows = D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE,
 ): Promise<Record<string, unknown>[]> {
   const output: Record<string, unknown>[] = [];
   const uniqueMatchIds = [...new Set(matchIds.filter(Boolean))];
   for (let offset = 0; offset < uniqueMatchIds.length; offset += D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE) {
-    const remaining = D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE - output.length;
+    const remaining = maxRows - output.length;
     const [query] = buildD1CouponGeneratorPredictionQueries(
       ownerId,
       uniqueMatchIds.slice(offset, offset + D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE),
@@ -77,7 +79,7 @@ async function readPredictions(
       db.prepare(query.sql).bind(...query.bindings).all<Record<string, unknown>>(),
     setStage);
     output.push(...(page.results ?? []));
-    if (output.length > D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE) {
+    if (output.length > maxRows) {
       throw new CouponGeneratorContextError(stage, "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
     }
   }
@@ -328,14 +330,17 @@ export default defineHandler(async (event) => {
     // every settlement status needed by market benchmark construction.
     }
 
+    const predictionReadLimit = pageView
+      ? D1_COUPON_PAGE_MAX_PREDICTIONS_PER_STORE
+      : D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE;
     const mainPredictions = await readPredictions(
-      db, user.id, matchIds, "load_match_predictions_main", setStage,
+      db, user.id, matchIds, "load_match_predictions_main", setStage, predictionReadLimit,
     );
     const shardAPredictions = await readPredictions(
-      predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage,
+      predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage, predictionReadLimit,
     );
     const shardBPredictions = await readPredictions(
-      predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage,
+      predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage, predictionReadLimit,
     );
 
     const pageResults = pageView
