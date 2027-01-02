@@ -111,7 +111,7 @@ describe("bounded D1 coupon-generator context queries", () => {
   });
 
   it("returns no prediction or leg reads when the current context has no IDs", () => {
-    expect(buildD1CouponGeneratorPredictionQueries("owner-1", [])).toEqual([]);
+    expect(buildD1CouponGeneratorPredictionQueries("owner-1", [], "MONEYBALL GLOBAL 3.8")).toEqual([]);
     expect(buildD1CouponGeneratorLinkedPredictionQueries("owner-1", [])).toEqual([]);
     expect(buildD1CouponGeneratorLegQueries("owner-1", [])).toEqual([]);
   });
