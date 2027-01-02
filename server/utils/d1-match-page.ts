@@ -1,3 +1,4 @@
+import { isMoneyballMatchInScope } from "../../src/lib/daily-scan";
 import { isGlobalBetaPlaceholderPrediction } from "./d1-global-beta-analysis";
 
 /**
@@ -53,6 +54,30 @@ export const D1_MATCHES_SELECT = `
 export function d1MatchesSelectBindings(ownerId: string, day: string): [string, string, string, string, string] {
   return [ownerId, day, ownerId, day, day];
 }
+
+/**
+ * Apply the exact client-visible page scope before fan-out reads hit all three
+ * prediction stores and API-Football forecast history. EUROPA previously sent
+ * every owner's global fixture ID into those stores, even though the UI then
+ * discarded non-European rows. This is the resource hotspot on the matches
+ * route; keep the same canonical M49/UEFA rule used by the page.
+ *
+ * GLOBAL keeps its existing detection path because a fixture can belong to
+ * GLOBAL through an analysis-only prediction even when its latest scan source
+ * is not Global Beta.
+ */
+export function filterD1MatchRowsForScope(
+  rows: readonly Record<string, unknown>[],
+  scope: "europe" | "europe_tomorrow" | "global" | null,
+): Record<string, unknown>[] {
+  if (scope !== "europe" && scope !== "europe_tomorrow") return [...rows];
+  return rows.filter((row) => isMoneyballMatchInScope({
+    country: row["country"],
+    competition: row["competition"],
+    scanSource: row["scan_source"],
+  }, "europe"));
+}
+
 
 export type D1MatchPredictionRow = Record<string, unknown>;
 

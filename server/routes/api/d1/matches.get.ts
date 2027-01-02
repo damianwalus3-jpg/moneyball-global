@@ -1,6 +1,6 @@
 import { defineHandler } from "nitro";
 import { getD1Environment, getSessionUser, jsonResponse } from "../../../utils/d1-auth";
-import { D1_MATCHES_SELECT, d1MatchesSelectBindings, latestD1MatchPredictions } from "../../../utils/d1-match-page";
+import { D1_MATCHES_SELECT, d1MatchesSelectBindings, filterD1MatchRowsForScope, latestD1MatchPredictions } from "../../../utils/d1-match-page";
 import { classifyD1ApiFootballCooldownReadError, getSafeD1ApiFootballCooldownErrorDetail } from "../../../utils/d1-api-football-circuit-breaker";
 import { withD1PreflightReadRetry } from "../../../utils/d1-preflight-read-retry";
 
@@ -47,6 +47,11 @@ export default defineHandler(async (event) => {
       return jsonResponse({ ok: false, error: "INVALID_DATE" }, 400);
     }
 
+    const rawScope = new URL(request.url).searchParams.get("scope");
+    const requestedScope = rawScope === "europe" || rawScope === "europe_tomorrow" || rawScope === "global"
+      ? rawScope
+      : null;
+
     diagnosticStage = "matches_query";
     const matchResult = await withD1PreflightReadRetry(() =>
       db.prepare(D1_MATCHES_SELECT)
@@ -54,7 +59,12 @@ export default defineHandler(async (event) => {
         .all<Record<string, unknown>>(),
     );
 
-    const matches = matchResult.results ?? [];
+    // Scope the fixture IDs before querying prediction shards and provider
+    // history. The old route fanned out up to 5,000 worldwide fixtures into
+    // three prediction stores, even when the EUROPA page displayed only
+    // European/UEFA fixtures. That unnecessary fan-out could terminate this
+    // Worker before React could render the Matches screen.
+    const matches = filterD1MatchRowsForScope(matchResult.results ?? [], requestedScope);
     const ids = matches.map((match) => String(match["id"]));
     const predictionRows: Record<string, unknown>[] = [];
 
@@ -103,7 +113,6 @@ export default defineHandler(async (event) => {
     }
 
     diagnosticStage = "latest_scan_query";
-    const requestedScope = new URL(request.url).searchParams.get("scope");
     const scanSource = requestedScope === "global"
       ? "API-Football Global Beta · analysis only"
       : requestedScope === "europe_tomorrow"
