@@ -165,7 +165,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
 
-      - name: Apply additive D1 migrations to all four production databases
+      - name: Apply additive D1 migrations to production and Preview databases
         if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
@@ -173,6 +173,7 @@ jobs:
 
           apply_migrations() {
             local database="$1"
+            local config="$2"
             local attempt=1
             local delay=5
             local output_file error_file status
@@ -180,7 +181,7 @@ jobs:
             error_file="$(mktemp)"
 
             while [[ "$attempt" -le 5 ]]; do
-              if bunx wrangler d1 migrations apply "$database" --remote >"$output_file" 2>"$error_file"; then
+              if bunx wrangler d1 migrations apply "$database" --remote --config "$config" >"$output_file" 2>"$error_file"; then
                 cat "$output_file"
                 rm -f "$output_file" "$error_file"
                 return 0
@@ -210,13 +211,21 @@ jobs:
           }
 
           # Apply one database at a time; each additive migration is idempotent.
-          apply_migrations moneyball-global-db
+          apply_migrations moneyball-global-db wrangler.jsonc
           sleep 3
-          apply_migrations moneyball-predictions-a-db
+          apply_migrations moneyball-predictions-a-db wrangler.jsonc
           sleep 3
-          apply_migrations moneyball-predictions-b-db
+          apply_migrations moneyball-predictions-b-db wrangler.jsonc
           sleep 3
-          apply_migrations moneyball-provider-odds-db
+          apply_migrations moneyball-provider-odds-db wrangler.jsonc
+          sleep 3
+          apply_migrations moneyball-preview-main wrangler.preview-migrations.jsonc
+          sleep 3
+          apply_migrations moneyball-preview-predictions-a wrangler.preview-migrations.jsonc
+          sleep 3
+          apply_migrations moneyball-preview-predictions-b wrangler.preview-migrations.jsonc
+          sleep 3
+          apply_migrations moneyball-preview-odds wrangler.preview-migrations.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -228,13 +237,13 @@ jobs:
           apply_archive_search() {
             local database="$1"
             echo "Applying one-time EUROPA trigram search index to $database"
-            bunx wrangler d1 execute "$database" --remote --file cloudflare/migrations-primary/0040_european_archive_team_trigram_fts.sql
+            bunx wrangler d1 execute "$database" --remote --config wrangler.jsonc --file cloudflare/migrations-primary/0040_european_archive_team_trigram_fts.sql
           }
           # Archive text search belongs to the primary history databases only.
           # Never run this FTS rebuild on the high-volume provider ODDS shard.
           apply_archive_search moneyball-global-db
           sleep 3
-          apply_archive_search moneyball-preview-main
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --file cloudflare/migrations-primary/0040_european_archive_team_trigram_fts.sql
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
