@@ -72,12 +72,16 @@ export function europeanArchiveStatusQuery() {
   });
 }
 
-export function d1CouponPageDataQuery(targetDate?: string, historyDate?: string) {
+export function d1CouponPageDataQuery(
+  targetDate?: string,
+  historyDate?: string,
+  historyFrom?: string,
+) {
   return queryOptions({
     queryKey: targetDate
-      ? ["d1-coupon-page-data", targetDate, historyDate ?? "no-extra-day"] as const
+      ? ["d1-coupon-page-data", targetDate, historyDate ?? historyFrom ?? "no-extra-day"] as const
       : ["d1-coupon-page-data"] as const,
-    queryFn: () => fetchD1CouponPageData(targetDate, historyDate),
+    queryFn: () => fetchD1CouponPageData(targetDate, historyDate, historyFrom),
     retry: false,
     staleTime: 2 * 60_000,
     gcTime: 900_000,
