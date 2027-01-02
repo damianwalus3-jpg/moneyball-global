@@ -25,11 +25,15 @@ describe("bounded D1 coupon-generator context queries", () => {
     expect(query.sql).toContain("owner_id = ?");
     expect(query.sql).toContain("kickoff_at >= ? AND kickoff_at < ?");
     expect(query.sql).toContain("kickoff_date BETWEEN ? AND ?");
+    expect(query.sql).toContain("matches_owner_kickoff_idx");
+    expect(query.sql).toContain("matches_owner_kickoff_date_idx");
+    expect(query.sql).toContain("UNION ALL");
     expect(query.sql).toContain("LIMIT ? OFFSET ?");
     expect(query.bindings).toEqual([
       "owner-1",
       "2027-01-02T00:00:00.000Z",
       "2027-01-04T00:00:00.000Z",
+      "owner-1",
       "2027-01-02",
       "2027-01-03",
       D1_COUPON_GENERATOR_MAX_MATCHES + 1,
