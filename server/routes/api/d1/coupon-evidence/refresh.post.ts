@@ -8,7 +8,7 @@ import {
   type D1DatabaseBinding,
   type D1Statement,
 } from "../../../../utils/d1-auth";
-import { D1_MATCHES_SELECT } from "../../../../utils/d1-match-page";
+import { D1_MATCHES_SELECT, d1MatchesSelectBindings } from "../../../../utils/d1-match-page";
 import { readD1ScanCompletion } from "../../../../utils/d1-scan-completion";
 import {
   EUROPEAN_ARCHIVE_MAX_MATCHES_PER_TEAM,
@@ -490,7 +490,7 @@ export default defineHandler(async event => {
 
     diagnosticStage = "MATCHES_QUERY";
     const matchResult = await db.prepare(D1_MATCHES_SELECT)
-      .bind(user.id, today, today).all<Record<string, unknown>>();
+      .bind(...d1MatchesSelectBindings(user.id, today)).all<Record<string, unknown>>();
     const matches = (matchResult.results ?? [])
       .filter(row => isEligibleEuropeanMatch(row as never))
       .filter(row => String(row["status"] ?? "").toLowerCase() === "scheduled")
