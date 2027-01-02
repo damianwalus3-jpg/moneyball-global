@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "moneyball-global-preview-archive-migrations",
+  "compatibility_date": "2026-11-14",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "moneyball-preview-main",
+      "database_id": "925340bc-9356-40b4-adfa-43f7e033f483",
+      "migrations_dir": "cloudflare/migrations-primary",
+      "migrations_table": "d1_european_archive_migrations"
+    }
+  ]
+}
