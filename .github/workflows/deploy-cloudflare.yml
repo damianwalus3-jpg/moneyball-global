@@ -943,24 +943,70 @@ jobs:
           echo "PASS: synthetic credentials validated (5 fields, valid email, password length ${#password})."
           export PROBE_EMAIL="$email" PROBE_PASSWORD="$password"
           cookie_jar="$(mktemp)"
+          cleanup_probe_owner() {
+            local sql="$1"
+            local label="$2"
+            local attempt=1
+            local delay=2
+            local output
+            while [[ "$attempt" -le 5 ]]; do
+              if output="$(bunx wrangler d1 execute moneyball-global-db --remote --command "$sql" 2>&1)"; then
+                echo "$output" | tail -n 8
+                echo "PASS: $label cleanup completed."
+                return 0
+              fi
+              if ! grep -Eqi '7429|D1 DB is overloaded|Too many resources consumed within a 10 second window|SQLITE_BUSY|database is locked' <<<"$output"; then
+                echo "FAIL: $label cleanup returned a non-retryable D1 error:"
+                echo "$output"
+                return 1
+              fi
+              if [[ "$attempt" -eq 5 ]]; then
+                echo "FAIL: $label cleanup remained blocked after five bounded attempts."
+                echo "$output"
+                return 1
+              fi
+              echo "D1 overload during $label cleanup; retry $((attempt + 1))/5 in ${delay}s."
+              sleep "$delay"
+              delay=$((delay * 2))
+              if [[ "$delay" -gt 16 ]]; then delay=16; fi
+              attempt=$((attempt + 1))
+            done
+          }
           cleanup() {
+            local exit_code="$?"
+            trap - EXIT
             if [[ -n "${user_id:-}" ]]; then
-              bunx wrangler d1 execute moneyball-global-db --remote \
-                --command "DELETE FROM app_sessions WHERE user_id = '${user_id}'" >/dev/null 2>&1 || \
-                echo "WARNING: ephemeral auth probe session cleanup needs follow-up."
-              bunx wrangler d1 execute moneyball-global-db --remote \
-                --command "DELETE FROM app_users WHERE id = '${user_id}'" >/dev/null 2>&1 || \
-                echo "WARNING: ephemeral auth probe owner cleanup needs follow-up."
+              # app_sessions.user_id references app_users(id) ON DELETE CASCADE.
+              # A single parent delete removes the synthetic owner and its session.
+              if ! cleanup_probe_owner "DELETE FROM app_users WHERE id = '${user_id}'" "current ephemeral auth probe"; then
+                if [[ "$exit_code" -eq 0 ]]; then exit_code=1; fi
+              fi
+              local remaining
+              remaining="$(bunx wrangler d1 execute moneyball-global-db --remote --json \
+                --command "SELECT COUNT(*) AS remaining FROM app_users WHERE id = '${user_id}'" 2>&1)" || {
+                  echo "FAIL: could not verify ephemeral auth probe removal."
+                  if [[ "$exit_code" -eq 0 ]]; then exit_code=1; fi
+                  remaining=""
+                }
+              if [[ -n "$remaining" ]] && ! grep -Eq '"remaining"[[:space:]]*:[[:space:]]*0' <<<"$remaining"; then
+                echo "FAIL: ephemeral auth probe owner still exists after cleanup."
+                if [[ "$exit_code" -eq 0 ]]; then exit_code=1; fi
+              fi
             fi
             rm -f "${cookie_jar:-}" "${response_file:-}" "${curl_error_file:-}"
+            exit "$exit_code"
           }
           trap cleanup EXIT
-          # Remove only prior synthetic accounts from this deployment smoke test.
-          # The invalid.example domain is reserved for non-deliverable test identities.
-          bunx wrangler d1 execute moneyball-global-db --remote \
-            --command "DELETE FROM app_sessions WHERE user_id IN (SELECT id FROM app_users WHERE email LIKE 'moneyball-session-probe-%@invalid.example')" >/dev/null
-          bunx wrangler d1 execute moneyball-global-db --remote \
-            --command "DELETE FROM app_users WHERE email LIKE 'moneyball-session-probe-%@invalid.example'" >/dev/null
+          # Remove only stale synthetic owners from this smoke-test namespace.
+          # Parent deletion cascades sessions; bounded retries handle transient D1 overload.
+          cleanup_probe_owner "DELETE FROM app_users WHERE email LIKE 'moneyball-session-probe-%@invalid.example'" "stale ephemeral auth probe"
+          remaining_probes="$(bunx wrangler d1 execute moneyball-global-db --remote --json \
+            --command "SELECT COUNT(*) AS remaining FROM app_users WHERE email LIKE 'moneyball-session-probe-%@invalid.example'")"
+          if ! grep -Eq '"remaining"[[:space:]]*:[[:space:]]*0' <<<"$remaining_probes"; then
+            echo "FAIL: stale synthetic auth probe owners remain after cleanup."
+            echo "$remaining_probes"
+            exit 1
+          fi
           bunx wrangler d1 execute moneyball-global-db --remote \
             --command "INSERT INTO app_users (id,email,password_hash,password_salt) VALUES ('${user_id}','${email}','${password_hash}','${password_salt}')"
           roundtrip_file="$(mktemp)"
