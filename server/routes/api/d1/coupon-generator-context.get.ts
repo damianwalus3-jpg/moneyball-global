@@ -21,6 +21,7 @@ import {
   D1_COUPON_PAGE_MAX_PREDICTIONS_PER_STORE,
   D1_COUPON_GENERATOR_MATCH_PAGE_SIZE,
   D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE,
+  shouldLoadTargetMatchContext,
 } from "../../../utils/d1-coupon-generator-context";
 import { withD1PreflightReadRetry } from "../../../utils/d1-preflight-read-retry";
 import { addCalendarDaysToDayKey, brusselsDayKey, brusselsInputToISO } from "../../../../src/lib/time";
@@ -196,17 +197,24 @@ export default defineHandler(async (event) => {
         (!pageView && rawOffset % D1_COUPON_GENERATOR_MATCH_PAGE_SIZE !== 0)) {
       return jsonResponse({ ok: false, error: "INVALID_MATCH_PAGE_OFFSET" }, 400);
     }
+    const loadTargetMatchContext = shouldLoadTargetMatchContext(pageView ? "page" : "generator");
     const matchOffset = rawOffset;
-    const matchLimit = pageView
-      ? D1_COUPON_GENERATOR_MAX_MATCHES + 1
-      : D1_COUPON_GENERATOR_MATCH_PAGE_SIZE + 1;
-    const matchQuery = buildD1CouponGeneratorMatchesQuery(
-      user.id, from, to, targetDay, nextDay, matchLimit, matchOffset,
-    );
-    const matchPage = await readAtStage("load_target_matches", () =>
-      db.prepare(matchQuery.sql).bind(...matchQuery.bindings).all<Record<string, unknown>>(),
-    setStage);
-    const rawMatchRows = matchPage.results ?? [];
+    const matchLimit = D1_COUPON_GENERATOR_MATCH_PAGE_SIZE + 1;
+    // The coupon history screen does not need today's complete fixture list.
+    // Its rows are reconstructed from each saved coupon leg's match_id below.
+    // Skipping this scan prevents 500 current fixtures from triggering a
+    // separate all-predictions read across three D1 databases.
+    const rawMatchRows = loadTargetMatchContext
+      ? (await (async () => {
+          const matchQuery = buildD1CouponGeneratorMatchesQuery(
+            user.id, from, to, targetDay, nextDay, matchLimit, matchOffset,
+          );
+          const matchPage = await readAtStage("load_target_matches", () =>
+            db.prepare(matchQuery.sql).bind(...matchQuery.bindings).all<Record<string, unknown>>(),
+          setStage);
+          return matchPage.results ?? [];
+        })())
+      : [];
     if ((pageView && rawMatchRows.length > D1_COUPON_GENERATOR_MAX_MATCHES) ||
         (!pageView && matchOffset + rawMatchRows.length > D1_COUPON_GENERATOR_MAX_MATCHES)) {
       throw new CouponGeneratorContextError("load_target_matches", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
@@ -329,18 +337,20 @@ export default defineHandler(async (event) => {
       // every settlement status needed by market benchmark construction.
     }
 
-    const predictionReadLimit = pageView
-      ? D1_COUPON_PAGE_MAX_PREDICTIONS_PER_STORE
-      : D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE;
-    const mainPredictions = await readPredictions(
-      db, user.id, matchIds, "load_match_predictions_main", setStage, predictionReadLimit,
-    );
-    const shardAPredictions = await readPredictions(
-      predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage, predictionReadLimit,
-    );
-    const shardBPredictions = await readPredictions(
-      predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage, predictionReadLimit,
-    );
+    // Saved coupon legs already carry their immutable probability, market,
+    // selection, odds and match_id. The history page needs only those snapshots
+    // plus the linked fixture/result rows; loading all today's predictions
+    // (up to 10,000 rows from each shard) was unnecessary and could terminate
+    // this Worker. Generator mode still loads candidate predictions normally.
+    const mainPredictions = loadTargetMatchContext
+      ? await readPredictions(db, user.id, matchIds, "load_match_predictions_main", setStage)
+      : [];
+    const shardAPredictions = loadTargetMatchContext
+      ? await readPredictions(predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage)
+      : [];
+    const shardBPredictions = loadTargetMatchContext
+      ? await readPredictions(predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage)
+      : [];
 
     const pageResults = pageView
       ? await readMatchResults(db, user.id, historyMatchIds, setStage)
@@ -376,6 +386,7 @@ export default defineHandler(async (event) => {
       match_offset: matchOffset,
       has_more_matches: hasMoreMatches,
       prediction_rows_per_store: [mainPredictions.length, shardAPredictions.length, shardBPredictions.length],
+      target_match_context_loaded: loadTargetMatchContext,
     });
 
     return jsonResponse({
