@@ -1,10 +1,16 @@
 name: Moneyball GLOBAL G3 Worker log diagnostic
 
 on:
+  pull_request:
+    paths:
+      - "scripts/d1/query-global-g3-scheduler-logs.py"
+      - "scripts/d1/test_query_global_g3_scheduler_logs.py"
+      - ".github/workflows/global-g3-worker-log-diagnostic.yml"
   push:
     branches: [main]
     paths:
       - "scripts/d1/query-global-g3-scheduler-logs.py"
+      - "scripts/d1/test_query_global_g3_scheduler_logs.py"
       - ".github/workflows/global-g3-worker-log-diagnostic.yml"
   schedule:
     # Query Cloudflare after the Worker’s :00/:30 G3 scheduled step.
@@ -25,7 +31,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Test G3 diagnostic permission handling
+        run: python3 -m unittest discover -s scripts/d1 -p "test_query_global_g3_scheduler_logs.py" -v
+
       - name: Query sanitized Cloudflare G3 scheduled logs
+        if: github.event_name != 'pull_request'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -33,7 +43,7 @@ jobs:
         run: python3 scripts/d1/query-global-g3-scheduler-logs.py
 
       - name: Upload sanitized diagnostic
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: moneyball-global-g3-worker-log-diagnostic-${{ github.run_id }}
