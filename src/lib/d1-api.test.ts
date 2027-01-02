@@ -281,27 +281,47 @@ describe("D1 read client", () => {
     expect(url).toBe("/api/d1/coupon-generator-context?date=2027-01-02&view=page&history_from=2026-12-17");
   });
 
-  it("loads the compact EUROPA generator context from the bounded endpoint", async () => {
-    const data = {
-      matches: [{ id: "match-1" }],
-      predictions: [{ id: "prediction-1" }],
+  it("assembles the complete EUROPA generator context from sequential bounded pages", async () => {
+    const firstPage = {
+      matches: [{ id: "match-1" }, { id: "coupon-linked-match" }],
+      predictions: [{ id: "prediction-1" }, { id: "linked-prediction" }],
       coupons: [{ id: "coupon-1" }],
       legs: [{ id: "leg-1" }],
+      results: [],
     };
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ ok: true, day: "2027-01-02", scope: "europe", data }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      }),
-    );
+    const secondPage = {
+      matches: [{ id: "match-2" }],
+      predictions: [{ id: "prediction-2" }, { id: "linked-prediction" }],
+      coupons: [],
+      legs: [],
+      results: [],
+    };
+    const response = (data: typeof firstPage, hasMore: boolean, nextOffset: number | null) =>
+      new Response(JSON.stringify({
+        ok: true, day: "2027-01-02", scope: "europe", data,
+        has_more_matches: hasMore, next_match_offset: nextOffset,
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(response(firstPage, true, 35))
+      .mockResolvedValueOnce(response(secondPage, false, null));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(fetchD1CouponGeneratorContext("2027-01-02")).resolves.toEqual(data);
-    expect(fetchMock).toHaveBeenCalledOnce();
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("/api/d1/coupon-generator-context?date=2027-01-02");
-    expect(init.credentials).toBe("same-origin");
-    expect(init.cache).toBe("no-store");
+    await expect(fetchD1CouponGeneratorContext("2027-01-02")).resolves.toEqual({
+      matches: [{ id: "match-1" }, { id: "coupon-linked-match" }, { id: "match-2" }],
+      predictions: [{ id: "prediction-1" }, { id: "linked-prediction" }, { id: "prediction-2" }],
+      coupons: [{ id: "coupon-1" }],
+      legs: [{ id: "leg-1" }],
+      results: [],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [firstUrl, firstInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [secondUrl, secondInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(firstUrl).toBe("/api/d1/coupon-generator-context?date=2027-01-02&match_offset=0");
+    expect(secondUrl).toBe("/api/d1/coupon-generator-context?date=2027-01-02&match_offset=35");
+    expect(firstInit.credentials).toBe("same-origin");
+    expect(firstInit.cache).toBe("no-store");
+    expect(secondInit.credentials).toBe("same-origin");
+    expect(secondInit.cache).toBe("no-store");
   });
 
   it("verifies saved coupon IDs and exact legs without downloading coupon history", async () => {
