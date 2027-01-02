@@ -1020,9 +1020,11 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
     }], "EUROPEAN_ARCHIVE");
     expect(sql).not.toContain("mb_global_public_results");
     expect(sql).not.toContain("mb_open_matchday_global_results");
-    expect(sql).toContain("mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx");
+    expect(sql).toContain("mb_european_archive_fixtures_team_fts MATCH");
+    expect(sql).toContain("mb_european_public_results_team_fts MATCH");
+    expect(sql).toContain("p.id=c.result_id");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<?");
-    expect(sql).toContain("p.kickoff_at<?");
+    expect(sql).not.toContain("instr(p.home_team");
   });
 
   it("adds the free Europe results table to broad history with country and as-of bounds", async () => {
@@ -1063,17 +1065,25 @@ describe("separate CC BY 4.0 public results in GLOBAL history only", () => {
       competition: "Jupiler Pro League",
       kickoff_at: "2026-12-30T20:00:00.000Z",
     }], "EUROPEAN_ARCHIVE", 80);
-    expect(sql).toContain("mb_european_public_results p INDEXED BY mb_european_public_results_country_season_kickoff_idx");
-    expect(sql).toContain("p.country IN (?)");
+    expect(sql).toContain("mb_european_archive_fixtures_team_fts MATCH");
+    expect(sql).toContain("mb_european_public_results_team_fts MATCH");
+    expect(sql).toContain("p.id=c.result_id");
     expect(sql).toContain("p.kickoff_at>=? AND p.kickoff_at<?");
     expect(sql).toContain("p.season>=2024");
+    expect(sql).not.toContain("p.country IN (?)");
+    expect(sql).not.toContain("instr(p.home_team");
     expect(sql).not.toContain("mb_global_public_results");
     expect(sql).not.toContain("mb_open_matchday_global_results");
-    expect(bindings).toHaveLength(8);
-    expect(bindings[0]).toBe("Belgium");
+    expect(bindings).toHaveLength(5);
     expect(bindings[1]).toBe("2025-01-01T00:00:00.000Z");
-    expect(bindings[4]).toBe("Belgium");
-    expect(bindings[5]).toBe("2024-01-01T00:00:00.000Z");
+    expect(bindings[2]).toBe("2026-12-30T20:00:00.000Z");
+    expect(bindings[3]).toBe("2024-01-01T00:00:00.000Z");
+    expect(bindings[4]).toBe("2026-12-30T20:00:00.000Z");
+    const searchEntries = JSON.parse(String(bindings[0])) as Array<{ country: string; term: string }>;
+    expect(searchEntries).toEqual(expect.arrayContaining([
+      { country: "Belgium", term: "brugge" },
+      { country: "Belgium", term: "anderlecht" },
+    ]));
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       id: "EUROPEAN_ARCHIVE:-3000000000001",
