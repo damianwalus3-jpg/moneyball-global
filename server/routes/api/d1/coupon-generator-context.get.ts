@@ -190,44 +190,73 @@ export default defineHandler(async (event) => {
     }
     const matchIds = [...new Set(matchRows.map((row) => String(row["id"] ?? "")).filter(Boolean))];
 
-    // Active coupons protect fixtures already in use; the target-day window
-    // also includes same-day settled coupons and tomorrow rows tagged with the target date.
-    const couponQuery = buildD1CouponGeneratorCouponsQuery(user.id, from, to, targetDay);
-    const couponPage = await readAtStage("load_active_and_target_day_coupons", () =>
-      db.prepare(couponQuery.sql).bind(...couponQuery.bindings).all<Record<string, unknown>>(),
-    setStage);
-    let couponRows = couponPage.results ?? [];
-    if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
-      throw new CouponGeneratorContextError("load_active_and_target_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
-    }
-
+    // Daily views read active/target-day coupons. Full-history mode is also
+    // bounded: it starts at the UI's supported history cutoff and has a hard cap.
     const pageView = url.searchParams.get("view") === "page";
     const historyDate = pageView ? url.searchParams.get("history_date") : null;
-    if (historyDate && historyDate !== targetDay) {
-      if (!validDayKey(historyDate)) {
-        return jsonResponse({ ok: false, error: "INVALID_HISTORY_DATE" }, 400);
+    const historyFromKey = pageView ? url.searchParams.get("history_from") : null;
+    if (historyDate && historyFromKey) {
+      return jsonResponse({ ok: false, error: "HISTORY_FILTERS_ARE_MUTUALLY_EXCLUSIVE" }, 400);
+    }
+
+    let couponRows: Record<string, unknown>[];
+    if (historyFromKey) {
+      if (!validDayKey(historyFromKey)) {
+        return jsonResponse({ ok: false, error: "INVALID_HISTORY_START_DATE" }, 400);
       }
-      const historyNextDay = addCalendarDaysToDayKey(historyDate, 1);
-      const historyFrom = brusselsInputToISO(historyDate + "T00:00");
-      const historyTo = brusselsInputToISO(historyNextDay + "T00:00");
-      if (!historyFrom || !historyTo) {
-        return jsonResponse({ ok: false, error: "BRUSSELS_HISTORY_DAY_RANGE_INVALID" }, 400);
+      const historyStartISO = brusselsInputToISO(historyFromKey + "T00:00");
+      if (!historyStartISO) {
+        return jsonResponse({ ok: false, error: "BRUSSELS_HISTORY_START_INVALID" }, 400);
       }
-      const historyPage = await readAtStage("load_selected_history_day_coupons", () =>
+      const historyPage = await readAtStage("load_bounded_coupon_history", () =>
         db.prepare(
           "SELECT * FROM coupons WHERE owner_id = ? AND (" +
-            "(created_at >= ? AND created_at < ?) OR instr(COALESCE(notes, ''), ?) > 0" +
+            "created_at >= ? OR status IN ('pending','open','in_play')" +
           ") ORDER BY created_at DESC, id DESC LIMIT " + (D1_COUPON_GENERATOR_MAX_COUPONS + 1),
-        ).bind(user.id, historyFrom, historyTo, "COUPON_TARGET_DATE_V1:" + historyDate)
-          .all<Record<string, unknown>>(),
+        ).bind(user.id, historyStartISO).all<Record<string, unknown>>(),
       setStage);
-      const couponsById = new Map<string, Record<string, unknown>>();
-      for (const row of [...couponRows, ...(historyPage.results ?? [])]) {
-        couponsById.set(String(row["id"] ?? ""), row);
-      }
-      couponRows = [...couponsById.values()];
+      couponRows = historyPage.results ?? [];
       if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
-        throw new CouponGeneratorContextError("load_selected_history_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+        throw new CouponGeneratorContextError("load_bounded_coupon_history", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+      }
+    } else {
+      // Active coupons protect fixtures already in use; the target-day window
+      // also includes same-day settled coupons and tomorrow rows tagged with the target date.
+      const couponQuery = buildD1CouponGeneratorCouponsQuery(user.id, from, to, targetDay);
+      const couponPage = await readAtStage("load_active_and_target_day_coupons", () =>
+        db.prepare(couponQuery.sql).bind(...couponQuery.bindings).all<Record<string, unknown>>(),
+      setStage);
+      couponRows = couponPage.results ?? [];
+      if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
+        throw new CouponGeneratorContextError("load_active_and_target_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+      }
+
+      if (historyDate && historyDate !== targetDay) {
+        if (!validDayKey(historyDate)) {
+          return jsonResponse({ ok: false, error: "INVALID_HISTORY_DATE" }, 400);
+        }
+        const historyNextDay = addCalendarDaysToDayKey(historyDate, 1);
+        const historyStartISO = brusselsInputToISO(historyDate + "T00:00");
+        const historyEndISO = brusselsInputToISO(historyNextDay + "T00:00");
+        if (!historyStartISO || !historyEndISO) {
+          return jsonResponse({ ok: false, error: "BRUSSELS_HISTORY_DAY_RANGE_INVALID" }, 400);
+        }
+        const historyPage = await readAtStage("load_selected_history_day_coupons", () =>
+          db.prepare(
+            "SELECT * FROM coupons WHERE owner_id = ? AND (" +
+              "(created_at >= ? AND created_at < ?) OR instr(COALESCE(notes, ''), ?) > 0" +
+            ") ORDER BY created_at DESC, id DESC LIMIT " + (D1_COUPON_GENERATOR_MAX_COUPONS + 1),
+          ).bind(user.id, historyStartISO, historyEndISO, "COUPON_TARGET_DATE_V1:" + historyDate)
+            .all<Record<string, unknown>>(),
+        setStage);
+        const couponsById = new Map<string, Record<string, unknown>>();
+        for (const row of [...couponRows, ...(historyPage.results ?? [])]) {
+          couponsById.set(String(row["id"] ?? ""), row);
+        }
+        couponRows = [...couponsById.values()];
+        if (couponRows.length > D1_COUPON_GENERATOR_MAX_COUPONS) {
+          throw new CouponGeneratorContextError("load_selected_history_day_coupons", "COUPON_GENERATOR_CONTEXT_TOO_LARGE");
+        }
       }
     }
 
