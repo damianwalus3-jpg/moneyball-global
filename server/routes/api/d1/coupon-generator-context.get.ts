@@ -152,12 +152,15 @@ export default defineHandler(async (event) => {
   const request = event.req as unknown as Request;
   if (!validOrigin(request)) return jsonResponse({ ok: false, error: "INVALID_ORIGIN" }, 403);
 
+  const url = new URL(request.url);
+  const pageView = url.searchParams.get("view") === "page";
+  const loadTargetMatchContext = shouldLoadTargetMatchContext(pageView ? "page" : "generator");
   const env = getD1Environment(request);
   const db = env?.DB;
   const predictionsA = env?.PREDICTIONS_A;
   const predictionsB = env?.PREDICTIONS_B;
-  if (!db || !predictionsA || !predictionsB) {
-    return jsonResponse({ ok: false, error: "D1_SHARD_BINDING_UNAVAILABLE" }, 503);
+  if (!db || (loadTargetMatchContext && (!predictionsA || !predictionsB))) {
+    return jsonResponse({ ok: false, error: loadTargetMatchContext ? "D1_SHARD_BINDING_UNAVAILABLE" : "D1_BINDING_UNAVAILABLE" }, 503);
   }
 
   let stage = "session_lookup";
@@ -167,7 +170,6 @@ export default defineHandler(async (event) => {
     const user = await readAtStage("session_lookup", () => getSessionUser(db, request), setStage);
     if (!user) return jsonResponse({ ok: false, error: "UNAUTHENTICATED" }, 401);
 
-    const url = new URL(request.url);
     const targetDay = url.searchParams.get("date") ?? brusselsDayKey(new Date());
     if (!validDayKey(targetDay)) {
       return jsonResponse({ ok: false, error: "INVALID_DATE" }, 400);
@@ -183,7 +185,6 @@ export default defineHandler(async (event) => {
 
     // The generator reads target fixtures in small, stable pages. The coupon
     // page view keeps its existing bounded full-window behavior.
-    const pageView = url.searchParams.get("view") === "page";
     const historyDate = pageView ? url.searchParams.get("history_date") : null;
     const historyFromKey = pageView ? url.searchParams.get("history_from") : null;
     if (historyDate && historyFromKey) {
@@ -196,7 +197,6 @@ export default defineHandler(async (event) => {
         (!pageView && rawOffset % D1_COUPON_GENERATOR_MATCH_PAGE_SIZE !== 0)) {
       return jsonResponse({ ok: false, error: "INVALID_MATCH_PAGE_OFFSET" }, 400);
     }
-    const loadTargetMatchContext = shouldLoadTargetMatchContext(pageView ? "page" : "generator");
     const matchOffset = rawOffset;
     const matchLimit = D1_COUPON_GENERATOR_MATCH_PAGE_SIZE + 1;
     // The coupon history screen does not need today's complete fixture list.
@@ -344,10 +344,10 @@ export default defineHandler(async (event) => {
     const mainPredictions = loadTargetMatchContext
       ? await readPredictions(db, user.id, matchIds, "load_match_predictions_main", setStage)
       : [];
-    const shardAPredictions = loadTargetMatchContext
+    const shardAPredictions = loadTargetMatchContext && predictionsA
       ? await readPredictions(predictionsA, user.id, matchIds, "load_match_predictions_shard_a", setStage)
       : [];
-    const shardBPredictions = loadTargetMatchContext
+    const shardBPredictions = loadTargetMatchContext && predictionsB
       ? await readPredictions(predictionsB, user.id, matchIds, "load_match_predictions_shard_b", setStage)
       : [];
 
