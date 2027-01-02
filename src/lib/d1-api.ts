@@ -1444,11 +1444,50 @@ export type D1CouponGeneratorContext = CouponPageData;
 export async function fetchD1CouponGeneratorContext(
   date: string,
 ): Promise<D1CouponGeneratorContext> {
-  const params = new URLSearchParams({ date });
-  const result = await d1Request<D1ApiEnvelope & { data: D1CouponGeneratorContext }>(
-    "/api/d1/coupon-generator-context?" + params.toString(),
-  );
-  return result.data;
+  const matches = new Map<string, D1CouponGeneratorContext["matches"][number]>();
+  const predictions = new Map<string, D1CouponGeneratorContext["predictions"][number]>();
+  let coupons: D1CouponGeneratorContext["coupons"] = [];
+  let legs: D1CouponGeneratorContext["legs"] = [];
+  let results: D1CouponGeneratorContext["results"] = [];
+  let matchOffset = 0;
+  let pageCount = 0;
+
+  // Fetch one small Worker response at a time. This keeps the 128 MB Worker
+  // heap bounded while still returning the complete candidate set to browser
+  // memory, where the existing ranking/calibration pipeline runs unchanged.
+  while (true) {
+    const params = new URLSearchParams({ date, match_offset: String(matchOffset) });
+    const result = await d1Request<D1ApiEnvelope & {
+      data: D1CouponGeneratorContext;
+      has_more_matches?: boolean;
+      next_match_offset?: number | null;
+    }>("/api/d1/coupon-generator-context?" + params.toString());
+
+    for (const match of result.data.matches ?? []) matches.set(match.id, match);
+    for (const prediction of result.data.predictions ?? []) predictions.set(prediction.id, prediction);
+    if (matchOffset === 0) {
+      coupons = result.data.coupons ?? [];
+      legs = result.data.legs ?? [];
+      results = result.data.results ?? [];
+    }
+
+    pageCount += 1;
+    if (result.has_more_matches !== true) break;
+    const nextOffset = Number(result.next_match_offset);
+    if (!Number.isSafeInteger(nextOffset) || nextOffset <= matchOffset ||
+        nextOffset > 500 || pageCount > 15) {
+      throw new Error("COUPON_GENERATOR_CONTEXT_INVALID_PAGE_CURSOR");
+    }
+    matchOffset = nextOffset;
+  }
+
+  return {
+    matches: [...matches.values()],
+    predictions: [...predictions.values()],
+    coupons,
+    legs,
+    results,
+  };
 }
 
 export interface D1CouponBatchVerification {
