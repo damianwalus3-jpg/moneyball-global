@@ -44,7 +44,7 @@ def run(sql_path: Path, output_path: Path, report_path: Path) -> int:
     sql = sql_path.read_text(encoding="utf-8")
     first = next((line.strip() for line in sql.splitlines()
                   if line.strip() and not line.lstrip().startswith("--")), "")
-    if not re.match(r"^SELECT(?:\\s|$)", first, re.IGNORECASE):
+    if not re.match(r"^SELECT(?:\s|$)", first, re.IGNORECASE):
         write_report(report_path, "READ_ONLY_GUARD", 2, "QUERY_REJECTED")
         return 2
 
