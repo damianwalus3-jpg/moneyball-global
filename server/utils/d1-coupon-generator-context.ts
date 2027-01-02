@@ -12,6 +12,15 @@ export const D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE = 1_500;
 export const D1_COUPON_PAGE_MAX_PREDICTIONS_PER_STORE = 10_000;
 export const D1_COUPON_GENERATOR_MATCH_PAGE_SIZE = 20;
 export const D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE = D1_MAX_BOUND_PARAMETERS - 2;
+
+/**
+ * The coupon history screen renders immutable coupon/leg snapshots and
+ * match-linked results. It must not load today's complete prediction universe
+ * from three shards; only generator mode needs those current fixture rows.
+ */
+export function shouldLoadTargetMatchContext(view: "generator" | "page"): boolean {
+  return view === "generator";
+}
 const D1_COUPON_GENERATOR_PREDICTION_COLUMNS = [
   "id", "owner_id", "match_id", "model_version", "market", "selection",
   "probability", "confidence", "verdict", "rationale", "created_at",
