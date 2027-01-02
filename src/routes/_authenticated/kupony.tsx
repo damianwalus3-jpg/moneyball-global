@@ -124,10 +124,12 @@ function Kupony() {
       navigationCouponDate === "all" ? undefined : todayKey,
       pageHistoryDate,
     ),
-    staleTime: 20_000,
+    staleTime: 60_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
-    refetchInterval: 60_000,
+    // Daily coupon context now spans three bounded D1 stores; avoid one-minute
+    // repeated Worker invocations while keeping saved scan mutations instant.
+    refetchInterval: 5 * 60_000,
   });
 
   const matches = query.data?.matches ?? [];
