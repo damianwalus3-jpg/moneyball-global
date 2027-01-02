@@ -148,9 +148,9 @@ describe("latest confirmed pre-match odds history", () => {
     );
 
     expect(capturedSql).toContain("FROM provider_odds_observations");
-    expect(capturedSql).toContain("provider_odds_observations_owner_match_latest_idx");
+    expect(capturedSql).toContain("provider_odds_observations_owner_match_time_idx");
     expect(capturedSql).toContain("ROW_NUMBER() OVER");
-    expect(capturedSql).toContain("PARTITION BY o.match_id,o.mapped_market,o.mapped_selection,o.bookmaker,o.provider");
+    expect(capturedSql).toContain("PARTITION BY o.match_id,o.provider,o.bookmaker,o.mapped_market,o.mapped_selection");
     expect(capturedSql).toContain("WHERE latest_rank=1");
     expect(capturedSql).toContain("ORDER BY match_id,mapped_market,mapped_selection,bookmaker,provider,provider_polled_at DESC");
     expect(capturedSql).toContain("o.owner_id=?");

@@ -165,7 +165,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
 
-      - name: Apply additive D1 migrations to all four production databases
+      - name: Apply additive D1 migrations to production and Preview databases
         if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
@@ -173,6 +173,7 @@ jobs:
 
           apply_migrations() {
             local database="$1"
+            local config="$2"
             local attempt=1
             local delay=5
             local output_file error_file status
@@ -180,7 +181,7 @@ jobs:
             error_file="$(mktemp)"
 
             while [[ "$attempt" -le 5 ]]; do
-              if bunx wrangler d1 migrations apply "$database" --remote >"$output_file" 2>"$error_file"; then
+              if bunx wrangler d1 migrations apply "$database" --remote --config "$config" >"$output_file" 2>"$error_file"; then
                 cat "$output_file"
                 rm -f "$output_file" "$error_file"
                 return 0
@@ -210,13 +211,39 @@ jobs:
           }
 
           # Apply one database at a time; each additive migration is idempotent.
-          apply_migrations moneyball-global-db
+          apply_migrations moneyball-global-db wrangler.jsonc
           sleep 3
-          apply_migrations moneyball-predictions-a-db
+          apply_migrations moneyball-predictions-a-db wrangler.jsonc
           sleep 3
-          apply_migrations moneyball-predictions-b-db
+          apply_migrations moneyball-predictions-b-db wrangler.jsonc
           sleep 3
-          apply_migrations moneyball-provider-odds-db
+          apply_migrations moneyball-provider-odds-db wrangler.jsonc
+          sleep 3
+          apply_migrations moneyball-preview-main wrangler.preview-migrations.jsonc
+          sleep 3
+          apply_migrations moneyball-preview-predictions-a wrangler.preview-migrations.jsonc
+          sleep 3
+          apply_migrations moneyball-preview-predictions-b wrangler.preview-migrations.jsonc
+          sleep 3
+          apply_migrations moneyball-preview-odds wrangler.preview-migrations.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Apply EUROPA trigram archive search indexes to primary D1 databases
+        if: steps.d1-migrations.outputs.required == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apply_archive_search() {
+            local database="$1"
+            echo "Applying one-time EUROPA trigram search index to $database"
+            bunx wrangler d1 execute "$database" --remote --config wrangler.jsonc --file cloudflare/migrations-primary/0040_european_archive_team_trigram_fts.sql
+          }
+          # Archive text search belongs to the primary history databases only.
+          # Never run this FTS rebuild on the high-volume provider ODDS shard.
+          apply_archive_search moneyball-global-db
+          sleep 3
+          bunx wrangler d1 execute moneyball-preview-main --remote --config wrangler.preview-migrations.jsonc --file cloudflare/migrations-primary/0040_european_archive_team_trigram_fts.sql
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -246,6 +273,35 @@ jobs:
 
       - name: Deploy to Cloudflare Workers
         run: bunx nitro deploy --prebuilt
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify EUROPA trigram archive search uses FTS virtual indexes
+        if: steps.d1-migrations.outputs.required == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for table in mb_european_archive_fixtures_team_fts mb_european_public_results_team_fts; do
+            plan="$(bunx wrangler d1 execute moneyball-global-db --remote --command "EXPLAIN QUERY PLAN SELECT rowid FROM $table WHERE $table MATCH '\"arsenal\"' LIMIT 1" --json)"
+            printf '%s\n' "$plan"
+            FTS_PLAN="$plan" python - <<'PY'
+          import json, os
+          payload=json.loads(os.environ["FTS_PLAN"])
+          details=[]
+          def collect(value):
+              if isinstance(value,dict):
+                  if "detail" in value: details.append(str(value.get("detail") or ""))
+                  for child in value.values(): collect(child)
+              elif isinstance(value,list):
+                  for child in value: collect(child)
+          collect(payload)
+          plan="\n".join(details)
+          print(plan)
+          if "VIRTUAL TABLE INDEX" not in plan or "M2" not in plan:
+              raise SystemExit(f"FAIL: trigram table did not use an FTS5 search index: {plan}")
+          PY
+          done
+          echo "PASS: both EUROPA historical name lookups use FTS5 trigram indexes"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -565,12 +621,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - name: Verify append-only odds observation history index
+      - name: Verify append-only odds observation history lookup
         if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
           set -euo pipefail
-          plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT observation_id, ROW_NUMBER() OVER (PARTITION BY match_id,mapped_market,mapped_selection,bookmaker,provider ORDER BY provider_polled_at DESC,captured_at DESC,price_timestamp DESC,observation_id DESC) AS latest_rank FROM provider_odds_observations INDEXED BY provider_odds_observations_owner_match_latest_idx WHERE owner_id='__moneyball_observation_index_probe__' AND match_id='__moneyball_observation_index_probe__' AND record_kind IN ('BASELINE_CACHE','LIVE_OBSERVATION') LIMIT 1" --json)"
+          plan="$(bunx wrangler d1 execute moneyball-provider-odds-db --remote --command "EXPLAIN QUERY PLAN SELECT observation_id, ROW_NUMBER() OVER (PARTITION BY match_id,provider,bookmaker,mapped_market,mapped_selection ORDER BY provider_polled_at DESC,captured_at DESC,price_timestamp DESC,observation_id DESC) AS latest_rank FROM provider_odds_observations INDEXED BY provider_odds_observations_owner_match_time_idx WHERE owner_id='__moneyball_observation_index_probe__' AND match_id='__moneyball_observation_index_probe__' AND record_kind IN ('BASELINE_CACHE','LIVE_OBSERVATION') LIMIT 1" --json)"
           printf '%s\\n' "$plan"
           OBSERVATION_PLAN="$plan" python - <<'PY'
           import json, os
@@ -585,13 +641,11 @@ jobs:
           collect(payload)
           plan='\\n'.join(details)
           print(plan)
-          if 'SEARCH provider_odds_observations' not in plan or 'provider_odds_observations_owner_match_latest_idx' not in plan:
-              raise SystemExit('FAIL: EUROPA latest observation ranking does not use the ordered owner/match index')
+          if 'SEARCH provider_odds_observations' not in plan or 'provider_odds_observations_owner_match_time_idx' not in plan:
+              raise SystemExit('FAIL: append-only odds history lookup does not use the existing selective owner/match/time index')
           if 'SCAN provider_odds_observations' in plan:
               raise SystemExit('FAIL: append-only odds history lookup performs a full table scan')
-          if 'USE TEMP B-TREE FOR ORDER BY' in plan:
-              raise SystemExit('FAIL: EUROPA latest observation window requires a temporary sort despite its ordered index')
-          print('PASS: EUROPA latest observation ranking uses the ordered owner/match index')
+          print('PASS: append-only odds history lookup uses the existing selective owner/match/time index')
           PY
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -699,7 +753,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Verify all four production D1 databases and thirty-eight required migrations
+      - name: Verify all four production D1 databases and thirty-nine required migrations
         if: steps.d1-migrations.outputs.required == 'true'
         shell: bash
         run: |
@@ -781,11 +835,11 @@ jobs:
               db = databases.get(key) or {}
               if db.get("ready") is not True:
                   raise SystemExit(f"FAIL {key}: database is not ready: {db}")
-              if db.get("migrations_applied") != 38 or db.get("migrations_required") != 38:
-                  raise SystemExit(f"FAIL {key}: expected required migration count 38/38, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
+              if db.get("migrations_applied") != 39 or db.get("migrations_required") != 39:
+                  raise SystemExit(f"FAIL {key}: expected required migration count 39/39, got {db.get('migrations_applied')}/{db.get('migrations_required')}")
               if db.get("missing_tables") != []:
                   raise SystemExit(f"FAIL {key}: missing required tables {db.get('missing_tables')}")
-              print(f"PASS {key}: ready, 38/38 required migrations, no missing tables")
+              print(f"PASS {key}: ready, 39/39 required migrations, no missing tables")
           PY
 
       - name: Smoke-test D1 password login backend without a real account

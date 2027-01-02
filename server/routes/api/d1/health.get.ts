@@ -81,6 +81,7 @@ const REQUIRED_MIGRATIONS = [
   "0036_european_coupon_proposals_and_public_results.sql",
   "0037_coupon_page_ledger_lookup.sql",
   "0038_provider_odds_observation_latest_lookup.sql",
+  "0039_drop_memory_heavy_odds_observation_index.sql",
 ] as const;
 
 async function inspectDatabase(
@@ -106,6 +107,18 @@ async function inspectDatabase(
     const present = new Set((tableResult.results ?? []).map((row) => row.name));
     const missingTables = requiredTables.filter((table) => !present.has(table));
     const migrationCount = Number(migrationResult?.count ?? 0);
+    const isPrimaryDatabase = name === "moneyball-global-db" || name === "moneyball-preview-main";
+    const archiveSearchMarkers = isPrimaryDatabase
+      ? await db.prepare(
+        "SELECT COUNT(*) AS count FROM mb_european_archive_fts_migrations WHERE name IN (?,?)",
+      ).bind(
+        "0040_european_archive_fixtures_team_trigram_fts",
+        "0040_european_public_results_team_trigram_fts",
+      ).first<{ count: number }>()
+      : null;
+    if (isPrimaryDatabase && Number(archiveSearchMarkers?.count ?? 0) !== 2) {
+      missingTables.push("archive_team_trigram_fts_migration_markers");
+    }
 
     return {
       name,
@@ -159,6 +172,8 @@ export default defineHandler(async (event) => {
       "mb_european_archive_seasons", "mb_european_archive_fixtures",
       "mb_european_archive_standings", "api_football_forecasts", "mb_european_archive_fixture_stats",
       "mb_global_public_results", "mb_open_matchday_global_results", "mb_european_public_results",
+      "mb_european_archive_fts_migrations", "mb_european_archive_fixtures_team_fts",
+      "mb_european_public_results_team_fts",
       "coupon_proposals", "coupon_proposal_legs",
     ]),
     inspectDatabase(env.PREDICTIONS_A, databaseNames.predictionsA, [

@@ -1,16 +1,5 @@
--- Align the EUROPA latest-prematch observation window with its partition
--- and recency ordering so D1 can rank only the selected owner's fixture rows.
--- The index is additive; immutable observation records are not modified.
-CREATE INDEX IF NOT EXISTS provider_odds_observations_owner_match_latest_idx
-  ON provider_odds_observations(
-    owner_id,
-    match_id,
-    mapped_market,
-    mapped_selection,
-    bookmaker,
-    provider,
-    provider_polled_at DESC,
-    captured_at DESC,
-    price_timestamp DESC,
-    observation_id DESC
-  );
+-- Reserved migration marker for the attempted latest-observation index.
+-- The wide index was not viable on the production ODDS database (SQLITE_NOMEM).
+-- Reads use the existing owner/match/time index instead; keep this no-op so
+-- every database can advance through the same ordered migration history.
+SELECT 1;

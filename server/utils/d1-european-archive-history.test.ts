@@ -292,17 +292,24 @@ describe("shared European archive history integration", () => {
     expect(capturedSql).toContain("xg.status='available'");
 
     expect(capturedSql).toContain("json_each(?)");
+    expect(capturedSql).toContain("mb_european_archive_fixtures_team_fts MATCH");
+    expect(capturedSql).toContain("mb_european_public_results_team_fts MATCH");
+    expect(capturedSql).toContain("FROM archive_candidates c");
+    expect(capturedSql).toContain("FROM public_candidates c CROSS JOIN mb_european_public_results p");
+    expect(capturedSql).toContain("WHERE p.id=c.result_id");
     expect(capturedSql).toContain("ROW_NUMBER() OVER (PARTITION BY country,tracked_team");
     expect(capturedSql).toContain("team_rank<=80");
     expect(capturedSql).toContain("IN ('FT','AET','PEN')");
     expect(capturedSql).toContain("f.fulltime_home IS NOT NULL");
-    expect(capturedSql).toContain("lower(json_extract(search_entry.value,'$.country'))=lower(s.country)");
-    expect(capturedSql).toContain("instr(f.home_team,json_extract(search_entry.value,'$.term'))>0");
-    expect(capturedBindings[0]).toBe("England");
+    expect(capturedSql).not.toContain("instr(f.home_team");
+    expect(capturedSql).not.toContain("instr(p.home_team");
     expect(capturedBindings[1]).toBe("2025-01-01T00:00:00.000Z");
+    expect(capturedBindings[2]).toBe("2026-12-10T20:00:00.000Z");
+    expect(capturedBindings[3]).toBe("2024-01-01T00:00:00.000Z");
+    expect(capturedBindings[4]).toBe("2026-12-10T20:00:00.000Z");
     expect(result.history_start_date).toBe("2025-01-01");
     expect(result.max_matches_per_team).toBe(80);
-    const entries = JSON.parse(String(capturedBindings[3])) as Array<{ country: string; term: string }>;
+    const entries = JSON.parse(String(capturedBindings[0])) as Array<{ country: string; term: string }>;
     expect(entries).toEqual(expect.arrayContaining([
       { country: "England", term: "arsenal" },
       { country: "England", term: "chelsea" },

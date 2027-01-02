@@ -74,7 +74,7 @@ export async function loadLatestConfirmedPrematchQuoteObservations(
                 "PARTITION BY o.match_id,o.mapped_market,o.mapped_selection,o.bookmaker,o.provider " +
                 "ORDER BY o.provider_polled_at DESC,o.captured_at DESC,o.price_timestamp DESC,o.observation_id DESC" +
               ") AS latest_rank " +
-            "FROM provider_odds_observations o INDEXED BY provider_odds_observations_owner_match_latest_idx " +
+            "FROM provider_odds_observations o INDEXED BY provider_odds_observations_owner_match_time_idx " +
             "JOIN matches m ON m.id=o.match_id AND m.owner_id=o.owner_id " +
             "WHERE o.owner_id=? AND o.match_id IN (" + placeholders + ") " +
               "AND o.record_kind IN ('BASELINE_CACHE','LIVE_OBSERVATION') " +
