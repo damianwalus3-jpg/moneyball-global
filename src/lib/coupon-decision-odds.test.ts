@@ -128,7 +128,7 @@ describe("calibrated coupon EV preflight", () => {
     });
 
     const result = assessCouponDecisionCandidateForScope(
-      candidate, 70, "MEGA", historicalNow, "europe",
+      candidate, 70, "MEGA", Date.parse("2026-12-29T10:00:00.000Z"), "europe",
     );
     expect(result.eligible).toBe(true);
     expect(result.quote).toMatchObject({
