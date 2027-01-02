@@ -28,4 +28,4 @@
 
 ## Commit
 - Branch: `fix/g4-sanitized-d1-read-diagnostics-20270102`
-- Final branch HEAD after the SQL-guard regex correction: `6e5b6e3b7eb0b6810aed65a0657fa242eb9cf65b`.\n- Regression tests are committed; exact-SHA CI execution is pending.
+- Final PR head after checkpoint update: `0cd2d6ed088265bbe6f63277f7f7768a7272609c`.\n- PR #925 is open. GitHub Actions has not yet published a pull-request run for this exact SHA at the time of this checkpoint verification; the existing Vercel status is a failure due to the repository's deployment rate limit.
