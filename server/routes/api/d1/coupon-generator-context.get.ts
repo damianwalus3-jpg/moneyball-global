@@ -18,6 +18,7 @@ import {
   D1_COUPON_GENERATOR_MAX_LEGS,
   D1_COUPON_GENERATOR_MAX_MATCHES,
   D1_COUPON_GENERATOR_MAX_PREDICTIONS_PER_STORE,
+  D1_COUPON_GENERATOR_MATCH_PAGE_SIZE,
   D1_COUPON_GENERATOR_PREDICTION_MATCH_ID_CHUNK_SIZE,
 } from "../../../utils/d1-coupon-generator-context";
 import { withD1PreflightReadRetry } from "../../../utils/d1-preflight-read-retry";
