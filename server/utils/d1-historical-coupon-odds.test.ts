@@ -148,9 +148,11 @@ describe("latest confirmed pre-match odds history", () => {
     );
 
     expect(capturedSql).toContain("FROM provider_odds_observations");
+    expect(capturedSql).toContain("provider_odds_observations_owner_match_latest_idx");
     expect(capturedSql).toContain("ROW_NUMBER() OVER");
-    expect(capturedSql).toContain("PARTITION BY o.match_id,o.provider,o.bookmaker,o.mapped_market,o.mapped_selection");
+    expect(capturedSql).toContain("PARTITION BY o.match_id,o.mapped_market,o.mapped_selection,o.bookmaker,o.provider");
     expect(capturedSql).toContain("WHERE latest_rank=1");
+    expect(capturedSql).not.toContain("ORDER BY match_id,provider_polled_at");
     expect(capturedSql).toContain("o.owner_id=?");
     expect(capturedBindings).toEqual(["owner-1", "match-1", new Date(now).toISOString(), 0]);
     expect(result.get("match-1")?.map(row => row.id)).toEqual(["observation-1", "observation-2"]);
